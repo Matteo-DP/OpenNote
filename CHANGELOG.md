@@ -5,6 +5,7 @@
 - Browse, search and edit notebooks offline; edits are merged and sent in the background.
 - Read handwriting, and write it with a pen or the mouse on pages made in Quire.
 - Create, copy and delete pages; view pictures and tables; save attachments.
+- New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Black pens with coloured tips.
 - Hidden lists slide out when the pointer rests at the left edge.
 - One notebook at a time, with a switcher, coloured sections, and lists that can be hidden.

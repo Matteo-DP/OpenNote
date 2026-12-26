@@ -48,13 +48,16 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Ctrl+click | Open a link |
 | Ctrl+D | Switch between drawing and typing |
 | F9 | Show or hide the lists |
+| Ctrl+F1 | Show or hide the tools |
 | F11 | Full page |
 | F5 | Sync now |
 
 ## The window
 
-The arrangement follows OneNote on the iPad: tabs with tools at the top, then the sections of one notebook, its pages,
-and the page. Switch notebooks with the name above the sections. Section colours are Quire's own, because Microsoft does
+The arrangement follows OneNote for the web, in dark colours: tabs in the title bar, one row of tools, then the sections
+of one notebook, its pages, and the page. Click the open tab (or press Ctrl+F1) to hide the tools. Colours adapt to the
+dark page on screen only. Turn **View › Dark page** off for white paper with colours as they are stored; the rest of
+the window stays dark. Switch notebooks with the name above the sections. Section colours are Quire's own, because Microsoft does
 not share the ones chosen in OneNote.
 
 F9 hides the lists. Rest the pointer at the left edge to slide them out over the page; they go away when you leave.

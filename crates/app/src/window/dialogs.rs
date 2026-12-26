@@ -49,6 +49,8 @@ impl Ui {
             ui.engine.take();
             ui.page.take();
             ui.section.borrow_mut().clear();
+            // Choices about notes go with the notes.
+            ui.prefs.clear("note:");
             // The keyring holds the real account; sample notebooks have none.
             let sample = ui.opts.demo || ui.opts.bulk > 0;
             let tokens = if sample { Tokens::file_only(ui.dir.clone()) } else { Tokens::system(ui.dir.clone()) };

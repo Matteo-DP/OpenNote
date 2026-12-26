@@ -18,13 +18,13 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 
 | # | Feature | State | Notes |
 |---|---|---|---|
-| 1.1 | Dark mode for tools, lists and page° | 🔲 | Colours adapt on screen only; what is stored stays the same |
-| 1.2 | Tabs: File, Home, Insert, Draw, View | 🔲 | In the title bar, to save a row |
-| 1.3 | Single-line toolbar° | 🔲 | |
-| 1.4 | Hide the toolbar° | 🔲 | Click the open tab, or Ctrl+F1 |
-| 1.5 | Outline icons in one style° | 🔲 | Drawn for Quire |
+| 1.1 | Dark mode for tools, lists and page° | ✅ | Colours adapt on screen only; what is stored stays the same |
+| 1.2 | Tabs: File, Home, Insert, Draw, View | ✅ | In the title bar, to save a row |
+| 1.3 | Single-line toolbar° | ✅ | |
+| 1.4 | Hide the toolbar° | ✅ | Click the open tab, or Ctrl+F1 |
+| 1.5 | Outline icons in one style° | ✅ | Drawn for Quire |
 | 1.6 | Full page | ✅ | F11 |
-| 1.7 | Status without a bar | 🔲 | A note in the corner that goes away |
+| 1.7 | Status without a bar | ✅ | A note in the corner that goes away |
 | 1.8 | Keyboard shortcut overview | 🔲 | |
 | 1.9 | Autosave, undo, redo | ✅ | |
 | 1.10 | "Tell me" command search° | 🔲 | |
@@ -141,7 +141,7 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 7.3 | Rule lines and grid° | 🏠 🔲 | |
 | 7.4 | Immersive reader° | 🔲 | Large text, spacing, one line at a time |
 | 7.5 | Show authors | ⛔ | The service does not report who wrote what |
-| 7.6 | Page background light or dark° | 🔲 | |
+| 7.6 | Switch the page between dark and light° | ✅ | |
 
 ## 8. File
 

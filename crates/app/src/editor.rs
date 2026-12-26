@@ -3,6 +3,7 @@
 //! Character styles are text tags. Paragraph data lives in `State::metas`, one
 //! entry per buffer line, kept in step by the insert and delete signals. The
 //! buffer always ends in one spare empty line that is not part of the page.
+use crate::paper;
 use gtk::{gdk, glib, graphene, pango, prelude::*, subclass::prelude::*};
 use quire_core::{doc::*, html};
 use std::{
@@ -78,8 +79,8 @@ mod imp {
             let view = self.obj();
             let area = view.visible_rect();
             let (mut it, _) = view.line_at_y(area.y());
-            let ink = gdk::RGBA::new(0.14, 0.19, 0.17, 1.0);
-            let accent = gdk::RGBA::new(0.18, 0.49, 0.36, 1.0);
+            let ink = paper::ink(&gdk::RGBA::new(0.1, 0.1, 0.1, 1.0));
+            let accent = paper::ink(&gdk::RGBA::new(0.18, 0.49, 0.36, 1.0));
             loop {
                 let n = it.line() as usize;
                 let (y, _) = view.line_yrange(&it);
@@ -114,7 +115,7 @@ mod imp {
                         let (w, h) = l.pixel_size();
                         snap.save();
                         snap.translate(&at(r.x() + (14.0 - w as f32) / 2.0, r.y() + (14.0 - h as f32) / 2.0));
-                        snap.append_layout(&l, &gdk::RGBA::WHITE);
+                        snap.append_layout(&l, &paper::text_on(&accent));
                         snap.restore();
                     } else {
                         snap.append_border(&rr, &[1.5; 4], &[accent; 4]);
@@ -169,22 +170,31 @@ fn tag(buf: &gtk::TextBuffer, name: &str) -> gtk::TextTag {
             t.set_scale(0.75);
         }
         "p:ro" => t.set_editable(false),
-        "p:done" => t.set_foreground(Some("#7b8a82")),
+        "p:done" => t.set_foreground(Some("#8b9390")),
         _ => {
             if let Some(n) = name.strip_prefix("p:m") {
                 t.set_left_margin(n.parse().unwrap_or(0));
             } else if let Some(n) = name.strip_prefix("p:h") {
                 t.set_size_points([17.0, 14.0, 12.5, 12.0, 11.0, 11.0][(n.parse().unwrap_or(1) - 1usize).min(5)]);
-                t.set_foreground(Some("#1f5d45"));
+                t.set_foreground_rgba(Some(&seen("#1f5d45")));
                 t.set_pixels_above_lines(8);
             } else if name.starts_with("href:") {
-                t.set_foreground(Some("#1a6fb0"));
+                t.set_foreground_rgba(Some(&seen("#1a6fb0")));
                 t.set_underline(pango::Underline::Single);
             } else if let Some(css) = name.strip_prefix("css:").or(name.strip_prefix("p:css:")) {
                 let colour = |v: &str| gdk::RGBA::parse(v).ok();
+                let mark =
+                    html::css(css).find(|d| matches!(d.0, "background-color" | "background")).and_then(|d| colour(d.1));
+                if let Some(m) = &mark {
+                    t.set_foreground_rgba(Some(&paper::text_on(m)));
+                }
                 for (k, v) in html::css(css) {
                     match k {
-                        "color" => t.set_foreground_rgba(colour(v).as_ref()),
+                        "color" => {
+                            // Marked text lies on the marker, not on the paper.
+                            let c = colour(v).map(|c| if mark.is_some() { c } else { paper::ink(&c) });
+                            t.set_foreground_rgba(c.as_ref())
+                        }
                         "background-color" | "background" => t.set_background_rgba(colour(v).as_ref()),
                         "font-family" => t.set_family(Some(v)),
                         "font-size" => {
@@ -209,6 +219,10 @@ fn tag(buf: &gtk::TextBuffer, name: &str) -> gtk::TextTag {
         t.set_priority(0);
     }
     t
+}
+
+fn seen(c: &str) -> gdk::RGBA {
+    paper::ink(&gdk::RGBA::parse(c).unwrap_or(gdk::RGBA::BLACK))
 }
 
 fn style_tags(s: &Style) -> Vec<String> {

@@ -3,7 +3,7 @@
 use gtk::{gdk, glib, gsk, prelude::*, subclass::prelude::*};
 use std::cell::{Cell, OnceCell, RefCell};
 
-const MIN_WIDTH: i32 = 300;
+const MIN_WIDTH: i32 = 290;
 const MAX_WIDTH: i32 = 700;
 /// Pointer this close to the left edge brings hidden lists out.
 const EDGE: f64 = 8.0;
@@ -92,7 +92,7 @@ impl Drawer {
     pub fn new() -> Drawer {
         let d: Drawer = glib::Object::builder().property("overflow", gtk::Overflow::Hidden).build();
         let i = d.imp();
-        i.width.set(420);
+        i.width.set(360);
         i.shown.set(1.0);
         i.pushed.set(1.0);
         d

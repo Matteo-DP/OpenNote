@@ -1,6 +1,7 @@
 //! Widgets, menus, shortcuts and actions of the main window.
 use super::{
     lists::{list, row, scrolled, tint},
+    ribbon::worded,
     *,
 };
 
@@ -73,42 +74,46 @@ impl Ui {
         // Layout
         let left = gtk::Box::new(gtk::Orientation::Vertical, 0);
         left.add_css_class("sidebar");
-        left.set_size_request(170, -1);
-        left.append(&ui.books);
+        left.set_size_request(130, -1);
         left.append(&scrolled(&tree));
-        let mid = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let mid = gtk::Box::new(gtk::Orientation::Vertical, 0);
         mid.add_css_class("pages");
-        mid.set_size_request(200, -1);
-        for m in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
-            m(ui.search.upcast_ref(), 6);
-        }
-        mid.append(&ui.search);
+        mid.set_size_request(150, -1);
         mid.append(&scrolled(&pages));
-        let add = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        add.append(&gtk::Image::from_icon_name("list-add-symbolic"));
-        add.append(&gtk::Label::new(Some("Page")));
-        mid.append(
-            &gtk::Button::builder()
-                .child(&add)
-                .css_classes(["flat", "add"])
-                .tooltip_text("New page in this section (Ctrl+N)")
-                .action_name("win.new")
-                .focus_on_click(false)
-                .build(),
-        );
+        let add = |label: &str, tip: &str, action: &str| {
+            let b = worded("plus", label, tip, action);
+            b.set_valign(gtk::Align::Fill);
+            b.add_css_class("add");
+            b
+        };
+        mid.append(&add("Page", "New page in this section (Ctrl+N)", "win.new"));
+        ui.search.set_hexpand(true);
+        let top = gtk::Box::builder().spacing(4).css_classes(["listbar"]).build();
+        ui.books.set_size_request(120, -1);
+        top.append(&ui.books);
+        top.append(&ui.search);
+        let desk = gtk::Overlay::builder().child(&ui.scroll).build();
+        desk.add_overlay(&ui.status);
+        ui.status.connect_label_notify(glib::clone!(
+            #[weak]
+            ui,
+            move |_| ui.show_status()
+        ));
         let right = gtk::Box::new(gtk::Orientation::Vertical, 0);
         right.append(&ui.notice);
-        right.append(&ui.scroll);
-        right.append(&ui.status);
-        let lists = gtk::Paned::builder()
+        right.append(&desk);
+        let columns = gtk::Paned::builder()
             .start_child(&left)
             .end_child(&mid)
-            .position(190)
+            .vexpand(true)
+            .position(170)
             .resize_start_child(false)
             .shrink_start_child(false)
             .shrink_end_child(false)
-            .css_classes(["lists"])
             .build();
+        let lists = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["lists"]).build();
+        lists.append(&top);
+        lists.append(&columns);
         ui.drawer.set_vexpand(true);
         ui.drawer.fill(
             &lists,
@@ -263,6 +268,20 @@ impl Ui {
             }
         ));
         ui.win.add_action(&book);
+        act("ribbon", &["<Ctrl>F1"], |u| u.show_ribbon(!u.ribbon.reveals_child()));
+        // Only the page changes; everything around it is always dark.
+        let dark = gio::SimpleAction::new_stateful("dark-page", None, &(!paper::is_light()).to_variant());
+        dark.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |a, _| {
+                let light = ui.prefs.flip("light-paper");
+                a.set_state(&(!light).to_variant());
+                ui.set_light_paper(light);
+            }
+        ));
+        ui.win.add_action(&dark);
+        ui.set_light_paper(paper::is_light());
         act("nav", &["F9"], |u| u.dock_lists(u.drawer.state() != Lists::Docked));
         act("find", &["<Ctrl>f", "<Ctrl>e"], |u| {
             if u.drawer.state() == Lists::Hidden {

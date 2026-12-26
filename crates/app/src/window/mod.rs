@@ -16,6 +16,8 @@ use crate::{
     drawer::{Drawer, Lists},
     editor::{Mark, Outline},
     ink::{InkLayer, Pen},
+    paper,
+    prefs::Prefs,
     zoom::Zoom,
 };
 use gtk::{gdk, gio, glib, prelude::*};
@@ -107,6 +109,10 @@ pub struct Ui {
     pen: Cell<usize>,
     pens_box: gtk::Box,
     tabs: gtk::Stack,
+    ribbon: gtk::Revealer,
+    prefs: Prefs,
+    /// Until the message in the corner goes away.
+    fade: Rc<RefCell<Option<glib::SourceId>>>,
     drawer: Drawer,
     /// Whether the lists were docked before full page view.
     docked: Cell<bool>,
@@ -166,6 +172,11 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
     let single =
         |s: &gio::ListStore| gtk::SingleSelection::builder().model(s).autoselect(false).can_unselect(true).build();
     let (tree, pages) = (gio::ListStore::new::<glib::BoxedAnyObject>(), gio::ListStore::new::<glib::BoxedAnyObject>());
+    let prefs = Prefs::open(config.join("preferences"));
+    paper::set_light(prefs.is("light-paper"));
+    if let Some(s) = gtk::Settings::default() {
+        s.set_gtk_interface_color_scheme(gtk::InterfaceColorScheme::Dark);
+    }
     let book_name = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
     let ui = Rc::new(Ui {
         win: gtk::ApplicationWindow::builder()
@@ -203,6 +214,10 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["status"])
+            .halign(gtk::Align::Start)
+            .valign(gtk::Align::End)
+            .can_target(false)
+            .visible(false)
             .build(),
         page: RefCell::default(),
         focus: RefCell::default(),
@@ -213,6 +228,9 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         config,
         pens_box: gtk::Box::new(gtk::Orientation::Horizontal, 0),
         tabs: gtk::Stack::new(),
+        ribbon: gtk::Revealer::builder().transition_duration(150).build(),
+        prefs,
+        fade: Rc::default(),
         drawer: Drawer::new(),
         docked: Cell::new(true),
         full: Cell::new(false),

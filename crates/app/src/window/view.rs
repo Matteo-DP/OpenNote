@@ -32,6 +32,43 @@ impl Ui {
         self.drawer.show(if on { Lists::Docked } else { Lists::Hidden });
     }
 
+    pub(super) fn set_light_paper(self: &Rc<Self>, on: bool) {
+        paper::set_light(on);
+        if on {
+            self.scroll.add_css_class("light");
+        } else {
+            self.scroll.remove_css_class("light");
+        }
+        // Colours are chosen while the page is built.
+        self.save();
+        let open = self.page.borrow().as_ref().map(|p| (p.id.clone(), p.prev.clone()));
+        if let Some((id, doc)) = open.filter(|o| !o.1.items.is_empty()) {
+            self.show(&id, doc);
+        }
+        self.redraw_pens();
+    }
+
+    /// Show the latest message for a moment. Problems stay until solved.
+    pub(super) fn show_status(&self) {
+        let text = self.status.text();
+        if let Some(t) = self.fade.take() {
+            t.remove();
+        }
+        let quiet = text.is_empty() || text == "Up to date";
+        self.status.set_visible(!quiet);
+        let stays = ["Not sent", "Offline", "Paused", "Signed out", "Not connected", "Could not"];
+        if !quiet && !stays.iter().any(|s| text.starts_with(s)) {
+            let l = self.status.downgrade();
+            let fade = self.fade.clone();
+            *self.fade.borrow_mut() = Some(glib::timeout_add_local_once(Duration::from_secs(4), move || {
+                fade.take();
+                if let Some(l) = l.upgrade() {
+                    l.set_visible(false);
+                }
+            }));
+        }
+    }
+
     /// Zoom around the middle of what is visible.
     pub(super) fn zoom_to(&self, level: f32) {
         self.zoom_at(level, self.scroll.width() as f64 / 2.0, self.scroll.height() as f64 / 2.0);

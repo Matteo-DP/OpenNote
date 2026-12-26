@@ -1,6 +1,23 @@
 //! Showing, editing and saving the open page.
 use super::*;
 
+/// Where the pictures on the page are.
+pub(super) fn picture_areas(canvas: &impl IsA<gtk::Widget>) -> Vec<gtk::graphene::Rect> {
+    fn walk(w: &gtk::Widget, canvas: &gtk::Widget, out: &mut Vec<gtk::graphene::Rect>) {
+        if w.has_css_class("picture") {
+            out.extend(w.compute_bounds(canvas).filter(|r| r.width() > 1.0));
+        }
+        let mut c = w.first_child();
+        while let Some(k) = c {
+            walk(&k, canvas, out);
+            c = k.next_sibling();
+        }
+    }
+    let mut v = vec![];
+    walk(canvas.upcast_ref(), canvas.upcast_ref(), &mut v);
+    v
+}
+
 impl Ui {
     pub(super) fn empty(&self, text: &str) {
         self.notice.set_visible(false);
@@ -145,6 +162,16 @@ impl Ui {
             )),
         );
         canvas.put(&ink, 0.0, 0.0);
+        ink.set_pictures(picture_areas(&canvas));
+        // Pictures inside text find their place only when it is laid out.
+        ink.connect_map(|ink| {
+            let ink = ink.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(c) = ink.parent() {
+                    ink.set_pictures(picture_areas(&c));
+                }
+            });
+        });
         self.pen_input(&canvas, &ink);
         self.desk.set_child(&canvas);
         if self.desk.parent().is_none() {

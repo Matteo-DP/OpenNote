@@ -2,6 +2,7 @@
 //!
 //! Finished strokes become render nodes once and are then reused, so a new
 //! point only redraws the stroke being written.
+use crate::paper;
 use gtk::{gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
 use quire_core::ink::{FULL, PX, Stroke};
 use std::{
@@ -32,6 +33,8 @@ mod imp {
         pub before: RefCell<Option<Vec<Stroke>>>,
         pub live: RefCell<Option<Stroke>>,
         pub last: Cell<Option<(f32, f32)>>,
+        /// Where pictures lie, in page pixels.
+        pub pictures: RefCell<Vec<graphene::Rect>>,
         pub changed: OnceCell<Rc<dyn Fn()>>,
     }
 
@@ -57,16 +60,24 @@ mod imp {
             let mut nodes = self.nodes.borrow_mut();
             for (n, s) in nodes.iter_mut().zip(self.strokes.borrow().iter()) {
                 if n.is_none() {
-                    *n = node(s);
+                    *n = node(s, self.on_picture(s));
                 }
                 if let Some(n) = n {
                     snap.append_node(n);
                 }
             }
-            if let Some(n) = self.live.borrow().as_ref().and_then(node) {
+            if let Some(n) = self.live.borrow().as_ref().and_then(|s| node(s, self.on_picture(s))) {
                 snap.append_node(&n);
             }
         }
+    }
+}
+
+impl imp::InkLayer {
+    fn on_picture(&self, s: &Stroke) -> bool {
+        let Some(p) = s.pts.get(s.pts.len() / 2) else { return false };
+        let p = graphene::Point::new(p.0 as f32 * PX, p.1 as f32 * PX);
+        self.pictures.borrow().iter().any(|r| r.contains_point(&p))
     }
 }
 
@@ -76,8 +87,13 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-fn node(s: &Stroke) -> Option<gsk::RenderNode> {
+fn node(s: &Stroke, on_picture: bool) -> Option<gsk::RenderNode> {
     let mut c = gdk::RGBA::parse(&s.color).unwrap_or(gdk::RGBA::BLACK);
+    // Pictures keep their colours, and so does what is written on them:
+    // black ink made white would vanish on a white slide.
+    if !on_picture {
+        c = paper::ink(&c);
+    }
     let alpha = 1.0 - s.transparency.min(256) as f32 / 256.0;
     c.set_alpha(if s.highlighter { alpha.min(0.45) } else { alpha });
     let path = outline(s)?;
@@ -142,6 +158,13 @@ impl InkLayer {
         *self.imp().strokes.borrow_mut() = s;
         self.queue_resize();
         self.queue_draw();
+    }
+    pub fn set_pictures(&self, r: Vec<graphene::Rect>) {
+        if *self.imp().pictures.borrow() != r {
+            *self.imp().pictures.borrow_mut() = r;
+            self.imp().nodes.borrow_mut().iter_mut().for_each(|n| *n = None);
+            self.queue_draw();
+        }
     }
     pub fn strokes(&self) -> Vec<Stroke> {
         self.imp().strokes.borrow().clone()

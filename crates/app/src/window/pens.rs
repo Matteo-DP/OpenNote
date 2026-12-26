@@ -63,8 +63,9 @@ pub(super) fn read_pens(s: &str) -> Vec<Pen> {
 
 /// Draw one pen, tip up: a black barrel, with the ink's colour on the tip.
 fn draw_pen(cr: &gtk::cairo::Context, w: f64, h: f64, pen: &Pen, held: bool) {
-    use gtk::cairo::{LineCap, LineJoin, LinearGradient};
-    let c = gdk::RGBA::parse(&pen.color).unwrap_or(gdk::RGBA::BLACK);
+    use gtk::cairo::{LineCap, LinearGradient};
+    // As it will look on the page.
+    let c = paper::ink(&gdk::RGBA::parse(&pen.color).unwrap_or(gdk::RGBA::BLACK));
     let ink = |cr: &gtk::cairo::Context| cr.set_source_rgb(c.red() as f64, c.green() as f64, c.blue() as f64);
     let top = if held { 3.0 } else { 9.0 };
     let (mid, half) = (w / 2.0, 7.5);
@@ -95,23 +96,17 @@ fn draw_pen(cr: &gtk::cairo::Context, w: f64, h: f64, pen: &Pen, held: bool) {
         cr.curve_to(mid + half, shoulder - 5.0, mid + neck + 1.0, collar + 5.0, mid + neck, collar);
         cr.close_path();
     };
-    cr.set_line_join(LineJoin::Round);
-    cr.set_line_width(1.0);
-    // Light from the left; the rim keeps black visible on a dark toolbar.
+    // Light from the left keeps black apart from the dark toolbar.
     let shade = LinearGradient::new(mid - half, 0.0, mid + half, 0.0);
-    for (at, v) in [(0.0, 0.13), (0.28, 0.27), (0.5, 0.11), (1.0, 0.03)] {
+    for (at, v) in [(0.0, 0.12), (0.3, 0.36), (0.55, 0.10), (1.0, 0.01)] {
         shade.add_color_stop_rgb(at, v, v, v + 0.01);
     }
     body(cr);
     let _ = cr.set_source(&shade);
-    let _ = cr.fill_preserve();
-    cr.set_source_rgba(0.56, 0.58, 0.6, 0.75);
-    let _ = cr.stroke();
+    let _ = cr.fill();
     tip(cr);
     ink(cr);
-    let _ = cr.fill_preserve();
-    cr.set_source_rgba(0.56, 0.58, 0.6, 0.75);
-    let _ = cr.stroke();
+    let _ = cr.fill();
     // A glint along the barrel
     cr.set_line_cap(LineCap::Round);
     cr.set_line_width(1.2);
@@ -134,7 +129,7 @@ impl Ui {
             self.pens_box.remove(&c);
         }
         for (i, p) in self.pens.borrow().iter().enumerate() {
-            let area = gtk::DrawingArea::builder().content_width(26).content_height(38).build();
+            let area = gtk::DrawingArea::builder().content_width(26).content_height(34).build();
             area.set_draw_func(glib::clone!(
                 #[weak(rename_to = ui)]
                 self,
@@ -158,10 +153,10 @@ impl Ui {
         menu.append(Some("Pen"), Some("win.add-pen(false)"));
         menu.append(Some("Highlighter"), Some("win.add-pen(true)"));
         let add = gtk::MenuButton::builder()
-            .icon_name("list-add-symbolic")
+            .child(&crate::icons::icon("plus"))
             .menu_model(&menu)
             .tooltip_text("Add a pen or highlighter")
-            .css_classes(["flat"])
+            .css_classes(["flat", "tool"])
             .valign(gtk::Align::Center)
             .sensitive(self.pens.borrow().len() < MAX_PENS)
             .build();
@@ -287,7 +282,7 @@ impl Ui {
                 #[weak(rename_to = ui)]
                 self,
                 move |a, cr, w, h| {
-                    let c = gdk::RGBA::parse(color).unwrap_or(gdk::RGBA::BLACK);
+                    let c = paper::ink(&gdk::RGBA::parse(color).unwrap_or(gdk::RGBA::BLACK));
                     let (x, y) = (w as f64 / 2.0, h as f64 / 2.0);
                     cr.set_source_rgb(c.red() as f64, c.green() as f64, c.blue() as f64);
                     cr.arc(x, y, 8.5, 0.0, std::f64::consts::TAU);

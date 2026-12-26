@@ -12,6 +12,14 @@ fn run_for(ms: u64) {
     }
 }
 
+/// Wait for something that should happen soon, however busy the computer is.
+fn until(f: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !f() && start.elapsed() < Duration::from_secs(5) {
+        run_for(10);
+    }
+}
+
 /// The headless display draws one frame and then waits for a viewer that never
 /// comes, so later layouts have to be asked for.
 fn lay_out(ui: &Ui) {
@@ -63,10 +71,10 @@ pub fn run() -> bool {
 
     ui.choose_notebook(&field);
     select(&ui, "Archive");
-    run_for(20);
+    until(|| sections(&ui).len() == 3);
     check!("choosing a group folds it", sections(&ui).len(), 3);
     select(&ui, "Archive");
-    run_for(20);
+    until(|| sections(&ui).len() == 4);
     check!("and unfolds it", sections(&ui).len(), 4);
     ui.choose_notebook(&home);
     let tints: HashSet<_> = (0..200).map(|i| lists::tint(&format!("1-ab{i}"))).collect();
@@ -78,10 +86,10 @@ pub fn run() -> bool {
     );
 
     ui.search.set_text("anemometer");
-    run_for(300);
+    until(|| titles(&ui).len() == 2);
     check!("search finds titles and text", titles(&ui), ["Anemometer calibration", "Field station handover"]);
     ui.search.set_text("");
-    run_for(100);
+    until(|| titles(&ui).len() == 1);
     check!("clearing the search returns to the section", titles(&ui), ["Seed order"]);
 
     ui.choose_notebook(&field);
@@ -94,7 +102,7 @@ pub fn run() -> bool {
     };
     title.set_text("Keys");
     outline.buffer().insert(&mut outline.buffer().start_iter(), "Moved: ");
-    run_for(600);
+    until(|| ui.page.borrow().as_ref().is_some_and(|p| !p.dirty));
     let saved = ui.store.borrow().page("p2").unwrap().unwrap();
     check!("edits save by themselves", (saved.title.as_str(), saved.plain().starts_with("Moved: ")), ("Keys", true));
     check!("a new title shows in the list", titles(&ui)[1], "Keys");
@@ -148,10 +156,32 @@ pub fn run() -> bool {
         gio::prelude::ActionGroupExt::activate_action(&ui.win, name, v.map(|v| v.to_variant()).as_ref())
     };
     let state = || ui.win.action_state("tool").unwrap().get::<String>().unwrap();
-    let title = ui.page.borrow().as_ref().unwrap().title.clone();
+    act("ribbon", None);
+    check!("the toolbar can be hidden", (ui.ribbon.reveals_child(), ui.prefs.is("ribbon-hidden")), (false, true));
+    act("ribbon", None);
+    check!("and shown", ui.ribbon.reveals_child(), true);
+    ui.status.set_text("Saved something");
+    check!("a message shows in the corner", ui.status.is_visible(), true);
+    ui.status.set_text("Up to date");
+    check!("good news needs no message", ui.status.is_visible(), false);
+    let dark = || ui.win.action_state("dark-page").unwrap().get::<bool>().unwrap();
+    check!("pages start dark", (dark(), ui.scroll.has_css_class("light")), (true, false));
+    act("dark-page", None);
+    check!(
+        "a page can be light",
+        (dark(), ui.scroll.has_css_class("light"), ui.prefs.is("light-paper")),
+        (false, true, true)
+    );
+    let scheme = ui.win.settings().gtk_interface_color_scheme();
+    check!("while the window stays dark", scheme, gtk::InterfaceColorScheme::Dark);
+    act("dark-page", None);
+    check!("and dark again", (dark(), ui.scroll.has_css_class("light"), paper::is_light()), (true, false, false));
+    let ink = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
+    check!("the page is still there", ink.strokes().len(), 1);
     act("draw", None);
     check!("Ctrl+D takes a pen and shows the pens", (ui.tool.get(), state()), (Tool::Pen, "0".to_string()));
     check!("the Draw tab opens", ui.tabs.visible_child_name().unwrap(), "Draw");
+    let title = ui.page.borrow().as_ref().unwrap().title.clone();
     check!("the mouse then draws over text", title.can_target(), false);
     ui.open_page("p1");
     check!("also on the next page", ui.page.borrow().as_ref().unwrap().title.can_target(), false);
@@ -198,7 +228,7 @@ pub fn run() -> bool {
     run_for(150);
     check!("nor does passing by the edge", ui.drawer.state(), Lists::Hidden);
     ui.drawer.pointer_at(2.0, false);
-    run_for(150);
+    until(|| ui.drawer.state() == Lists::Floating);
     check!("resting at the edge brings the lists out", ui.drawer.state(), Lists::Floating);
     check!("over the page, which stays in place", place(&ui), (true, Some(0.0)));
     ui.drawer.pointer_at(900.0, false);
@@ -206,14 +236,14 @@ pub fn run() -> bool {
     run_for(350);
     check!("coming back in time keeps them", ui.drawer.state(), Lists::Floating);
     ui.drawer.pointer_at(900.0, false);
-    run_for(350);
+    until(|| ui.drawer.state() == Lists::Hidden);
     check!("leaving puts them away", ui.drawer.state(), Lists::Hidden);
     act("find", None);
     ui.drawer.pointer_at(900.0, false);
     run_for(350);
     check!("searching holds them open", ui.drawer.state(), Lists::Floating);
     ui.toggle_full_page();
-    check!("leaving full page docks them again", (ui.drawer.state(), place(&ui)), (Lists::Docked, (true, Some(420.0))));
+    check!("leaving full page docks them again", (ui.drawer.state(), place(&ui)), (Lists::Docked, (true, Some(360.0))));
     act("nav", None);
     ui.toggle_full_page();
     ui.toggle_full_page();
@@ -221,7 +251,7 @@ pub fn run() -> bool {
     act("nav", None);
 
     ui.import_pdf("/nonexistent.pdf".into());
-    run_for(400);
+    until(|| ui.status.text().starts_with("Not imported"));
     check!("a failed import says so", ui.status.text().starts_with("Not imported"), true);
 
     let n = titles(&ui).len();

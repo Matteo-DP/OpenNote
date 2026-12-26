@@ -3,8 +3,11 @@ mod check;
 mod drawer;
 mod editor;
 mod editor_tests;
+mod icons;
 mod ink;
 mod ink_tests;
+mod paper;
+mod prefs;
 mod window;
 mod zoom;
 
