@@ -1,9 +1,11 @@
 //! Toolkit-independent core: page model, local store, Graph client and sync.
 #![forbid(unsafe_code)]
+pub mod demo;
 pub mod doc;
 pub mod html;
 pub mod ink;
 pub mod merge;
+pub mod store;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
