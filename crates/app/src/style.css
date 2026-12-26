@@ -44,7 +44,7 @@ menubutton.tab { padding: 0; }
 .add { padding: 5px 9px; border-radius: 0; border-top: 1px solid #303030; }
 .grip:hover { background: alpha(@accent, 0.6); }
 
-.canvas, .canvas > * { background: @paper; color: #e8e8e8; }
+.canvas, .canvas > viewport { background: @paper; color: #e8e8e8; }
 .canvas textview, .canvas textview text { background: none; color: #e8e8e8; font-family: Carlito, Calibri, sans-serif; font-size: 11pt; caret-color: @accent; }
 .canvas textview text selection, .canvas .title > selection { background: #2f5c4a; color: #fff; }
 .canvas .title { background: none; border: none; border-bottom: 1px solid #3a3a3a; padding-bottom: 5px; color: #f2f2f2; font-size: 20pt; font-weight: 300; caret-color: @accent; }
@@ -56,7 +56,7 @@ menubutton.tab { padding: 0; }
 .picture { background: #fff; }
 .locked { color: #b4b4b4; background: #262626; border-radius: 4px; padding: 4px 8px; }
 
-.canvas.light, .canvas.light > * { background: #fff; color: #222; }
+.canvas.light, .canvas.light > viewport { background: #fff; color: #222; }
 .canvas.light textview, .canvas.light textview text { color: #222; }
 .canvas.light textview text selection, .canvas.light .title > selection { background: #bfe0cf; color: #222; }
 .canvas.light .title { color: #1c1c1c; border-bottom-color: #d5d5d5; }

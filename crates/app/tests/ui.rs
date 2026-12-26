@@ -36,3 +36,14 @@ fn interface_checks_pass() {
     assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
     assert!(text.contains("all checks passed"), "{text}");
 }
+
+/// GTK draws strips at the edges of anything that scrolls. A background on
+/// them hides part of the page.
+#[test]
+fn styles_do_not_cover_the_edges_of_the_page() {
+    let css = include_str!("../src/style.css");
+    for rule in css.lines().filter(|l| l.contains("background")) {
+        let selectors = rule.split('{').next().unwrap();
+        assert!(!selectors.split(',').any(|s| s.trim().ends_with("> *")), "{rule}");
+    }
+}
