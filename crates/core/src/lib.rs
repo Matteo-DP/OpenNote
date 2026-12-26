@@ -11,6 +11,7 @@ pub mod merge;
 pub mod paste;
 pub mod pdf;
 pub mod picture;
+pub mod split;
 pub mod store;
 pub mod sync;
 pub mod tags;

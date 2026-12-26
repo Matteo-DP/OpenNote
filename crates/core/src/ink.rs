@@ -305,7 +305,7 @@ pub fn join_parts(content_type: &str, body: String) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub fn stroke(x: i32, y: i32) -> Stroke {

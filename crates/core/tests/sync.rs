@@ -689,6 +689,30 @@ fn sections_and_notebooks_can_be_made() {
 }
 
 #[test]
+fn a_page_that_is_too_large_is_sent_in_parts() {
+    let mut r = rig("parts", BODY);
+    let mut d = Doc::blank("Slides");
+    for k in 0..3 {
+        // Text, because the mock reads requests as text.
+        let src = r.w.store.keep_file(format!("{k}").repeat(1_500_000).as_bytes()).unwrap();
+        let body = Body::Opaque(View::Image { src, w: 800.0, h: 500.0, alt: String::new() });
+        let units = vec![Unit { id: format!("new:{k}"), body }];
+        let y = 300.0 + k as f32 * 600.0;
+        d.items.push(Item { id: format!("new:i{k}"), x: 48.0, y, w: 800.0, outline: false, units });
+        d.ink.push(stroke(5000));
+    }
+    let id = r.w.store.add_pages("s", &[d]).unwrap().remove(0);
+    r.sync();
+    let mut titles: Vec<_> = r.w.store.pages("s").unwrap().into_iter().map(|p| p.title).collect();
+    titles.sort();
+    assert_eq!(titles, ["Slides (1 of 2)", "Slides (2 of 2)", "T"]);
+    assert!(r.w.store.page(&id).unwrap().is_none(), "it has its real id now");
+    let sent = |id: &str| html::parse(&r.srv.lock().unwrap().pages[id].0).attachments().len();
+    assert_eq!((sent("made1"), sent("made2")), (2, 1));
+    assert_eq!(r.w.store.pending_count().unwrap(), 0);
+}
+
+#[test]
 fn page_addresses_are_read_and_not_required() {
     let r = rig("links", BODY);
     assert_eq!(r.w.store.links("p").unwrap().0, "https://web/p");

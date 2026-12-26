@@ -5,7 +5,7 @@ use crate::{
     auth::Tokens,
     doc::{Doc, LOCAL_FILE},
     graph::{Client, Priority},
-    html, ink, merge,
+    html, ink, merge, split,
     store::{Node, NodeKind, Pending, Store, now, parse_base},
 };
 use sha2::{Digest, Sha256};
@@ -51,6 +51,8 @@ pub enum Cmd {
 
 pub type Notify = Arc<dyn Fn(Event) + Send + Sync>;
 
+/// Largest request to make, in bytes. The service refuses about 4 MB.
+const UPLOAD: usize = 3_600_000;
 const REFRESH: Duration = Duration::from_secs(60);
 /// Each send costs about four requests out of 380 an hour.
 const PUSH_EVERY: Duration = Duration::from_secs(20);
@@ -253,6 +255,27 @@ impl Worker {
         self.fetch(Priority::Interactive, id)
     }
 
+    /// Cut a new page that is too large for one upload. The first part keeps
+    /// the page, the others follow as pages of their own.
+    fn shorten(&mut self, p: &Pending, local: Doc) -> Result<Doc> {
+        let mut sizes = std::collections::HashMap::new();
+        for a in local.attachments() {
+            sizes.insert(a.to_string(), std::fs::metadata(self.download(a)?)?.len() as usize);
+        }
+        let mut parts = split::split(&local, UPLOAD, |a| sizes.get(a).copied().unwrap_or(0));
+        if parts.len() < 2 {
+            return Ok(local);
+        }
+        let first = parts.remove(0);
+        let ids = self.store.add_pages(&p.section, &parts)?;
+        // Not before all parts are safe: this removes them from the page.
+        self.store.save_local(&p.id, &local, &first)?;
+        (self.notify)(Event::Pages(p.section.clone()));
+        (self.notify)(Event::Page(p.id.clone()));
+        self.status(format!("This page was too large to send and became {} pages", ids.len() + 1));
+        Ok(self.store.page(&p.id)?.unwrap_or(first))
+    }
+
     /// Create a page with everything on it, pictures and files included.
     fn create(&self, section: &str, d: &Doc) -> Result<(String, String)> {
         let files =
@@ -352,6 +375,7 @@ impl Worker {
                 self.store.set_supersedes(id, "")?;
                 self.status("The page also changed on another device, so the original was kept");
             }
+            let local = self.shorten(&p, local)?;
             self.store.mark_pushed(id, None, &local)?;
             let made = self.create(&p.section, &local);
             let (real, modified) = made.inspect_err(|_| {
