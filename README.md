@@ -46,12 +46,17 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Ctrl+plus / minus / 0 | Zoom in, out, reset; also Ctrl+scroll or pinch |
 | Ctrl+9 | Fit the page to the window |
 | Ctrl+click | Open a link |
+| Ctrl+D | Switch between drawing and typing |
+| F11 | Full page |
 | F5 | Sync now |
 
 ## Handwriting
 
-A pen draws straight away, with pressure; its eraser end erases. The **Pen** menu has colours, a highlighter, an
-eraser and drawing with the mouse (Ctrl+D). Ctrl+Z undoes.
+A pen draws straight away, with pressure; its eraser end erases. The **Draw** tab has an eraser and your own set of
+pens and highlighters. Choose a pen a second time to change its colour or thickness, or to remove it; **+** adds one.
+
+With a pen chosen there, the mouse or touchpad draws too, and **Text** goes back to typing (Ctrl+D switches). Fingers
+on a touch screen move the page unless **Draw with touch** is on.
 
 Microsoft documents two calls, both as beta: reading a page's strokes, and creating a *new* page with strokes. There
 is no documented way to change the strokes on an existing page. So:

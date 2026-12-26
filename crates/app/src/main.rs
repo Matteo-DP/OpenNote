@@ -17,13 +17,15 @@ pub struct Options {
     pub bulk: usize,
     /// Page to open first, by its place in the list.
     pub page: u32,
+    /// Tab to show first.
+    pub tab: Option<String>,
     pub screenshot: Option<PathBuf>,
     pub started: Instant,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { demo: false, timing: false, bulk: 0, page: 0, screenshot: None, started: Instant::now() }
+        Options { demo: false, timing: false, bulk: 0, page: 0, tab: None, screenshot: None, started: Instant::now() }
     }
 }
 
@@ -33,6 +35,7 @@ Usage: quire [OPTIONS]
   --demo               open a sample notebook in a temporary store, offline
   --bulk N             like --demo, with N generated pages
   --page N             open the Nth page of the first section (from 0)
+  --tab NAME           start on the Home, Insert, Draw or View tab
   --timing             print startup and page-open times
   --screenshot FILE    save the window as a PNG and exit
   --ink-check          test handwriting on your account, on a new page
@@ -46,6 +49,7 @@ fn main() -> glib::ExitCode {
         match a.as_str() {
             "--demo" => o.demo = true,
             "--page" => o.page = args.next().and_then(|n| n.parse().ok()).unwrap_or(0),
+            "--tab" => o.tab = args.next(),
             "--timing" => o.timing = true,
             "--bulk" => o.bulk = args.next().and_then(|n| n.parse().ok()).unwrap_or(5000),
             "--screenshot" => o.screenshot = args.next().map(PathBuf::from),

@@ -6,13 +6,15 @@ mod lists;
 mod page;
 mod paths;
 mod pen;
+mod pens;
+mod ribbon;
 pub mod tests;
 mod view;
 
 use crate::{
     Options,
     editor::{Mark, Outline},
-    ink::{InkLayer, Tool},
+    ink::{InkLayer, Pen},
     zoom::Zoom,
 };
 use gtk::{gdk, gio, glib, prelude::*};
@@ -47,6 +49,14 @@ struct PageRow {
     title: String,
     snippet: String,
     level: u8,
+}
+
+/// What the mouse does on the page. A pen always writes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tool {
+    Text,
+    Pen,
+    Eraser,
 }
 
 struct Open {
@@ -85,9 +95,15 @@ pub struct Ui {
     page: RefCell<Option<Open>>,
     focus: RefCell<Option<Outline>>,
     tool: Cell<Tool>,
-    /// Draw with the mouse too; a pen always draws.
-    drawing: Cell<bool>,
-    color: RefCell<String>,
+    /// Whether fingers draw too, instead of moving the page.
+    touch_draws: Cell<bool>,
+    pens: RefCell<Vec<Pen>>,
+    /// The pen in use, or used last.
+    pen: Cell<usize>,
+    pens_box: gtk::Box,
+    tabs: gtk::Stack,
+    /// The columns beside the page.
+    nav: RefCell<Vec<gtk::Widget>>,
     ink_last: Cell<bool>,
     /// Pictures and files waiting for a download.
     waiting: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
@@ -153,7 +169,6 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         store: RefCell::new(store),
         engine: RefCell::default(),
         dir,
-        config,
         cache,
         events,
         find,
@@ -175,9 +190,14 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
             .build(),
         page: RefCell::default(),
         focus: RefCell::default(),
-        tool: Cell::new(Tool::Pen),
-        drawing: Cell::new(false),
-        color: RefCell::new(pen::COLORS[0].1.into()),
+        tool: Cell::new(Tool::Text),
+        touch_draws: Cell::new(false),
+        pens: RefCell::new(pens::read_pens(&std::fs::read_to_string(config.join("pens")).unwrap_or_default())),
+        pen: Cell::new(0),
+        config,
+        pens_box: gtk::Box::new(gtk::Orientation::Horizontal, 0),
+        tabs: gtk::Stack::new(),
+        nav: RefCell::default(),
         ink_last: Cell::new(false),
         waiting: RefCell::default(),
         saves: RefCell::default(),
@@ -187,6 +207,9 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
     });
     ui.build(app);
     ui.zoom_input();
+    if let Some(t) = &ui.opts.tab {
+        ui.tabs.set_visible_child_name(t);
+    }
     ui.load_tree();
     ui.first_section();
 

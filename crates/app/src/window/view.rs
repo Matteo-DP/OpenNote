@@ -1,4 +1,4 @@
-//! How the page is shown: zoom.
+//! How the page is shown: zoom and full page.
 use super::*;
 
 impl Ui {
@@ -13,6 +13,13 @@ impl Ui {
             a.set_upper((a.upper() * ratio).max(a.page_size()));
             a.set_value(to);
         }
+    }
+
+    /// Only the page and the tools, on the whole screen.
+    pub(super) fn toggle_full_page(&self) {
+        let full = self.nav.borrow().first().is_some_and(|w| w.get_visible());
+        self.nav.borrow().iter().for_each(|w| w.set_visible(!full));
+        self.win.set_fullscreened(full);
     }
 
     /// Zoom around the middle of what is visible.

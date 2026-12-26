@@ -1,8 +1,6 @@
 //! Pen and mouse input for handwriting.
 use super::*;
-
-pub(super) const COLORS: [(&str, &str); 5] =
-    [("Ink blue", "#1d3f8c"), ("Black", "#20262a"), ("Red", "#c0392b"), ("Green", "#2f7d5b"), ("Yellow", "#f2c832")];
+use crate::ink::Pen;
 
 impl Ui {
     pub(super) fn pen_input(self: &Rc<Self>, canvas: &gtk::Fixed, ink: &InkLayer) {
@@ -18,14 +16,11 @@ impl Ui {
                     return;
                 }
                 let flipped = g.device_tool().is_some_and(|t| t.tool_type() == gdk::DeviceToolType::Eraser);
-                let tool = if flipped { Tool::Eraser } else { ui.tool.get() };
-                ink.begin(
-                    tool,
-                    &ui.color.borrow(),
-                    x as f32,
-                    y as f32,
-                    g.axis(gdk::AxisUse::Pressure).unwrap_or(0.5) as f32,
-                );
+                let force = g.axis(gdk::AxisUse::Pressure).unwrap_or(0.5) as f32;
+                let erase = flipped || ui.tool.get() == Tool::Eraser;
+                ink.begin((!erase).then(|| ui.pen_in_hand()).as_ref(), x as f32, y as f32, force);
+                // Bring out the pens; someone holding one wants them.
+                ui.tabs.set_visible_child_name("Draw");
             }
         ));
         pen.connect_motion(glib::clone!(
@@ -80,38 +75,74 @@ impl Ui {
             #[weak]
             ink,
             move |g, x, y| {
-                if !ui.drawing.get() || ink.busy() {
+                let finger = g.current_event().is_some_and(|e| e.event_type() == gdk::EventType::TouchBegin);
+                if ui.tool.get() == Tool::Text || ink.busy() || (finger && !ui.touch_draws.get()) {
+                    g.set_state(gtk::EventSequenceState::Denied);
                     return;
                 }
                 g.set_state(gtk::EventSequenceState::Claimed);
                 if ui.may_ink() {
-                    ink.begin(ui.tool.get(), &ui.color.borrow(), x as f32, y as f32, 0.5);
+                    let pen = (ui.tool.get() == Tool::Pen).then(|| ui.pen_in_hand());
+                    ink.begin(pen.as_ref(), x as f32, y as f32, 0.5);
                 }
             }
         ));
         mouse.connect_drag_update(glib::clone!(
-            #[weak(rename_to = ui)]
-            self,
             #[weak]
             ink,
             move |g, dx, dy| {
-                if let Some((x, y)) = g.start_point().filter(|_| ui.drawing.get() && ink.busy()) {
+                if let Some((x, y)) = g.start_point().filter(|_| ink.busy()) {
                     ink.extend((x + dx) as f32, (y + dy) as f32, 0.5);
                 }
             }
         ));
         mouse.connect_drag_end(glib::clone!(
-            #[weak(rename_to = ui)]
-            self,
             #[weak]
             ink,
             move |_, _, _| {
-                if ui.drawing.get() {
-                    ink.finish();
-                }
+                ink.finish();
             }
         ));
         canvas.add_controller(mouse);
+    }
+
+    fn pen_in_hand(&self) -> Pen {
+        let pens = self.pens.borrow();
+        pens[self.pen.get().min(pens.len() - 1)].clone()
+    }
+
+    /// `text`, `eraser`, or the number of a pen in the toolbox.
+    pub(super) fn choose_tool(&self, name: &str) {
+        self.tool.set(match name {
+            "text" => Tool::Text,
+            "eraser" => Tool::Eraser,
+            _ => {
+                let Some(i) = name.parse().ok().filter(|i| *i < self.pens.borrow().len()) else { return };
+                self.pen.set(i);
+                Tool::Pen
+            }
+        });
+        if let Some(a) = self.win.lookup_action("tool").and_downcast::<gio::SimpleAction>() {
+            a.set_state(&name.to_variant());
+        }
+        self.redraw_pens();
+        self.apply_tool();
+    }
+
+    /// While drawing, the mouse goes to the paper, not to what lies on it.
+    pub(super) fn apply_tool(&self) {
+        let page = self.page.borrow();
+        let Some(ink) = page.as_ref().and_then(|p| p.ink.as_ref()) else { return };
+        let Some(canvas) = ink.parent() else { return };
+        let text = self.tool.get() == Tool::Text;
+        canvas.set_cursor_from_name(if text { None } else { Some("crosshair") });
+        let mut w = canvas.first_child();
+        while let Some(c) = w {
+            if &c != ink.upcast_ref::<gtk::Widget>() {
+                c.set_can_target(text);
+            }
+            w = c.next_sibling();
+        }
     }
 
     /// Whether the open page takes ink; if not, offer a copy that does.

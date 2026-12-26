@@ -1,67 +1,13 @@
 //! Widgets, menus, shortcuts and actions of the main window.
 use super::{
     lists::{list, row, scrolled},
-    pen::COLORS,
     *,
 };
 
 impl Ui {
     pub(super) fn build(self: &Rc<Self>, app: &gtk::Application) {
         let ui = self;
-        // Header
-        let header = gtk::HeaderBar::new();
-        let button = |icon: &str, tip: &str, action: &str| {
-            gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(action).focus_on_click(false).build()
-        };
-        header.pack_start(&button("document-new-symbolic", "New page (Ctrl+N)", "win.new"));
-        let tools = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        tools.add_css_class("linked");
-        for (icon, tip, act) in [
-            ("format-text-bold-symbolic", "Bold (Ctrl+B)", "win.bold"),
-            ("format-text-italic-symbolic", "Italic (Ctrl+I)", "win.italic"),
-            ("format-text-underline-symbolic", "Underline (Ctrl+U)", "win.underline"),
-            ("format-text-strikethrough-symbolic", "Strikethrough", "win.strike"),
-            ("view-list-bullet-symbolic", "Bulleted list (Ctrl+.)", "win.bullet"),
-            ("view-list-ordered-symbolic", "Numbered list (Ctrl+/)", "win.number"),
-            ("checkbox-checked-symbolic", "To-do (Ctrl+1)", "win.todo"),
-        ] {
-            tools.append(&button(icon, tip, act));
-        }
-        let heads = gio::Menu::new();
-        for (l, a) in
-            [("Heading 1", "win.h1"), ("Heading 2", "win.h2"), ("Heading 3", "win.h3"), ("Normal text", "win.para")]
-        {
-            heads.append(Some(l), Some(a));
-        }
-        tools.append(&gtk::MenuButton::builder().label("Style").menu_model(&heads).build());
-        header.pack_start(&tools);
-        let pens = gio::Menu::new();
-        let tools = gio::Menu::new();
-        for (l, t) in [("Pen", "pen"), ("Highlighter", "highlighter"), ("Eraser", "eraser")] {
-            tools.append(Some(l), Some(&format!("win.tool::{t}")));
-        }
-        pens.append_section(None, &tools);
-        let colors = gio::Menu::new();
-        for (l, c) in COLORS {
-            colors.append(Some(l), Some(&format!("win.color::{c}")));
-        }
-        pens.append_section(None, &colors);
-        let mouse = gio::Menu::new();
-        mouse.append(Some("Draw with the mouse"), Some("win.draw"));
-        pens.append_section(None, &mouse);
-        header.pack_start(&gtk::MenuButton::builder().label("Pen").menu_model(&pens).build());
-        let menu = gio::Menu::new();
-        for (l, a) in [
-            ("Connect account…", "win.connect"),
-            ("Import PDF…", "win.import"),
-            ("Sync now", "win.sync"),
-            ("Delete page…", "win.delete"),
-            ("Sign out…", "win.signout"),
-        ] {
-            menu.append(Some(l), Some(a));
-        }
-        header.pack_end(&gtk::MenuButton::builder().icon_name("open-menu-symbolic").menu_model(&menu).build());
-        ui.win.set_titlebar(Some(&header));
+        let ribbon = ui.build_ribbon();
 
         // Lists
         let tree = list(&ui.tree_sel, |o, a, _| {
@@ -152,7 +98,14 @@ impl Ui {
                 .build()
         };
         let inner = pane(mid.upcast_ref(), right.upcast_ref(), 260);
-        ui.win.set_child(Some(&pane(left.upcast_ref(), inner.upcast_ref(), 210)));
+        let body = pane(left.upcast_ref(), inner.upcast_ref(), 210);
+        body.set_vexpand(true);
+        let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        all.append(&ribbon);
+        all.append(&body);
+        ui.win.set_child(Some(&all));
+
+        ui.nav.replace(vec![left.upcast(), mid.upcast()]);
 
         // Actions
         let act = |name: &str, keys: &[&str], f: fn(&Rc<Ui>)| {
@@ -205,43 +158,46 @@ impl Ui {
         act("zoom-out", &["<Ctrl>KP_Subtract", "<Ctrl>minus"], |u| u.zoom_to(u.desk.level() / 1.25));
         act("zoom-reset", &["<Ctrl>0"], |u| u.zoom_to(1.0));
         act("zoom-fit", &["<Ctrl>9"], |u| u.zoom_fit());
-        let state = gio::SimpleAction::new_stateful("tool", Some(glib::VariantTy::STRING), &"pen".to_variant());
-        state.connect_activate(glib::clone!(
+        let tool = gio::SimpleAction::new_stateful("tool", Some(glib::VariantTy::STRING), &"text".to_variant());
+        tool.connect_activate(glib::clone!(
             #[weak]
             ui,
             move |a, v| {
                 let Some(name) = v.and_then(|v| v.get::<String>()) else { return };
-                ui.tool.set(match name.as_str() {
-                    "highlighter" => Tool::Highlighter,
-                    "eraser" => Tool::Eraser,
-                    _ => Tool::Pen,
-                });
-                a.set_state(&name.to_variant());
+                let again = a.state().and_then(|s| s.get::<String>()).as_ref() == Some(&name);
+                match name.parse() {
+                    Ok(i) if again => ui.pen_settings(i),
+                    _ => ui.choose_tool(&name),
+                }
             }
         ));
-        ui.win.add_action(&state);
-        let color = gio::SimpleAction::new_stateful("color", Some(glib::VariantTy::STRING), &COLORS[0].1.to_variant());
-        color.connect_activate(glib::clone!(
-            #[weak]
-            ui,
-            move |a, v| {
-                let Some(c) = v.and_then(|v| v.get::<String>()) else { return };
-                a.set_state(&c.to_variant());
-                *ui.color.borrow_mut() = c;
-            }
-        ));
-        ui.win.add_action(&color);
-        let draw = gio::SimpleAction::new_stateful("draw", None, &false.to_variant());
-        draw.connect_activate(glib::clone!(
+        ui.win.add_action(&tool);
+        let touch = gio::SimpleAction::new_stateful("touch", None, &false.to_variant());
+        touch.connect_activate(glib::clone!(
             #[weak]
             ui,
             move |a, _| {
-                ui.drawing.set(!ui.drawing.get());
-                a.set_state(&ui.drawing.get().to_variant());
+                ui.touch_draws.set(!ui.touch_draws.get());
+                a.set_state(&ui.touch_draws.get().to_variant());
             }
         ));
-        ui.win.add_action(&draw);
-        app.set_accels_for_action("win.draw", &["<Ctrl>d"]);
+        ui.win.add_action(&touch);
+        let add = gio::SimpleAction::new("add-pen", Some(glib::VariantTy::BOOLEAN));
+        add.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |_, v| ui.add_pen(v.and_then(|v| v.get()).unwrap_or(false))
+        ));
+        ui.win.add_action(&add);
+        act("draw", &["<Ctrl>d"], |u| {
+            if u.tool.get() == Tool::Text {
+                u.tabs.set_visible_child_name("Draw");
+                u.choose_tool(&u.pen.get().to_string());
+            } else {
+                u.choose_tool("text");
+            }
+        });
+        act("full-page", &["F11"], |u| u.toggle_full_page());
         act("find", &["<Ctrl>f", "<Ctrl>e"], |u| {
             u.search.grab_focus();
         });

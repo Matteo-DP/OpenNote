@@ -19,3 +19,17 @@
 .locked { color: #55625c; background: #f1f2ec; border-radius: 4px; padding: 4px 8px; }
 .notice { background: #f5e7bf; color: #4d3f12; padding: 6px 14px; }
 .empty { font-size: 1.1em; opacity: 0.6; }
+
+.topbar { background: #1f5642; color: #fff; min-height: 40px; border-bottom: none; box-shadow: none; }
+.topbar:backdrop { background: #2b5a49; color: #dfe9e4; }
+.topbar button { background: none; border: none; box-shadow: none; color: inherit; }
+.topbar button:hover { background: alpha(#fff, 0.13); }
+.topbar stackswitcher button { padding: 4px 14px; min-width: 0; border-radius: 6px; font-weight: 500; }
+.topbar stackswitcher button:checked { background: #fff; color: #1f5642; }
+.ribbon { border-bottom: 1px solid alpha(currentColor, 0.14); }
+.strip { min-height: 46px; padding: 0 8px; }
+.pen { padding: 0; margin: 4px 0 0; min-width: 32px; border-radius: 6px 6px 0 0; }
+.pen:checked { background: alpha(#2f7d5b, 0.24); }
+.swatch { padding: 1px; min-width: 0; min-height: 0; border-radius: 50%; }
+.strip menubutton.flat > button { background: none; border: none; box-shadow: none; }
+.strip menubutton.flat > button:hover { background: alpha(currentColor, 0.08); }

@@ -82,16 +82,17 @@ pub fn run() -> bool {
     ui.open_page("p2");
     check!("an edited page reopens as saved", ui.page.borrow().as_ref().unwrap().title.text(), "Keys");
 
+    let blue = Pen { color: "#1d3f8c".into(), width: 50, highlighter: false };
     ui.new_page();
     let id = open_id(&ui);
     let ink = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
     check!("a new page takes handwriting", (id.starts_with("local:"), ui.may_ink()), (true, true));
-    ink.begin(Tool::Pen, "#1d3f8c", 100.0, 200.0, 0.5);
+    ink.begin(Some(&blue), 100.0, 200.0, 0.5);
     ink.extend(180.0, 240.0, 0.9);
     ui.open_page("p1"); // leaving in mid-stroke must not lose the page
     ui.open_page(&id);
     let ink = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
-    ink.begin(Tool::Pen, "#1d3f8c", 100.0, 200.0, 0.5);
+    ink.begin(Some(&blue), 100.0, 200.0, 0.5);
     ink.extend(180.0, 240.0, 0.9);
     ink.finish();
     ui.open_page("p1");
@@ -121,6 +122,46 @@ pub fn run() -> bool {
     check!("fit to width leaves nothing to the side", h.upper() <= h.page_size(), true);
     ui.zoom_to(1.0);
     ui.open_page(&id);
+
+    // Drawing tools
+    let act = |name: &str, v: Option<&str>| {
+        gio::prelude::ActionGroupExt::activate_action(&ui.win, name, v.map(|v| v.to_variant()).as_ref())
+    };
+    let state = || ui.win.action_state("tool").unwrap().get::<String>().unwrap();
+    let title = ui.page.borrow().as_ref().unwrap().title.clone();
+    act("draw", None);
+    check!("Ctrl+D takes a pen and shows the pens", (ui.tool.get(), state()), (Tool::Pen, "0".to_string()));
+    check!("the Draw tab opens", ui.tabs.visible_child_name().unwrap(), "Draw");
+    check!("the mouse then draws over text", title.can_target(), false);
+    ui.open_page("p1");
+    check!("also on the next page", ui.page.borrow().as_ref().unwrap().title.can_target(), false);
+    ui.open_page(&id);
+    act("tool", Some("eraser"));
+    act("tool", Some("2"));
+    check!("choosing a pen", (ui.tool.get(), ui.pen.get()), (Tool::Pen, 2));
+    act("tool", Some("77"));
+    check!("a pen that does not exist changes nothing", (state(), ui.pen.get()), ("2".to_string(), 2));
+    act("tool", Some("2"));
+    let open = |ui: &Ui| {
+        let b = ui.pens_box.observe_children().item(2).and_downcast::<gtk::Widget>().unwrap();
+        b.last_child().and_downcast::<gtk::Popover>().is_some_and(|p| p.is_visible())
+    };
+    check!("choosing it again opens its settings", open(&ui), true);
+    ui.change_pen(2, |p| (p.width, p.color) = (200, "#138a86".into()));
+    let n = ui.pens.borrow().len();
+    ui.add_pen(true);
+    check!("a new highlighter is in hand", (ui.pens.borrow().len(), ui.pen.get()), (n + 1, n));
+    ui.delete_pen(n);
+    check!("and can be removed", (ui.pens.borrow().len(), ui.pen.get()), (n, n - 1));
+    let kept = pens::read_pens(&std::fs::read_to_string(ui.config.join("pens")).unwrap());
+    check!("the toolbox is remembered", (&kept, kept[2].width), (&*ui.pens.borrow(), 200));
+    ui.tabs.set_visible_child_name("Home");
+    check!("the Home tab goes back to typing", (ui.tool.get(), state()), (Tool::Text, "text".to_string()));
+    ui.toggle_full_page();
+    let shown = |ui: &Ui| ui.nav.borrow().iter().filter(|w| w.get_visible()).count();
+    check!("full page hides the lists", shown(&ui), 0);
+    ui.toggle_full_page();
+    check!("and brings them back", shown(&ui), 2);
 
     ui.import_pdf("/nonexistent.pdf".into());
     run_for(400);

@@ -152,6 +152,7 @@ impl Ui {
         }
         *self.page.borrow_mut() =
             Some(Open { id: id.into(), prev: doc, title, outlines, ink: Some(ink), dirty: false });
+        self.apply_tool();
     }
 
     /// Read-only widget for content the editor does not change.

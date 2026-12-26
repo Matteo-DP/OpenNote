@@ -9,11 +9,14 @@ use std::{
     rc::Rc,
 };
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Tool {
-    Pen,
-    Highlighter,
-    Eraser,
+/// A pen or highlighter from the toolbox.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Pen {
+    /// `#rrggbb`
+    pub color: String,
+    /// In hundredths of a millimetre.
+    pub width: u32,
+    pub highlighter: bool,
 }
 
 mod imp {
@@ -147,21 +150,19 @@ impl InkLayer {
         self.imp().before.borrow().is_some()
     }
 
-    /// Pen down, in page pixels; pressure 0–1.
-    pub fn begin(&self, tool: Tool, color: &str, x: f32, y: f32, force: f32) {
+    /// Pen down, in page pixels; pressure 0–1. Without a pen, erase.
+    pub fn begin(&self, pen: Option<&Pen>, x: f32, y: f32, force: f32) {
         let i = self.imp();
         *i.before.borrow_mut() = Some(i.strokes.borrow().clone());
         i.last.set(Some((x, y)));
-        if tool != Tool::Eraser {
-            let hl = tool == Tool::Highlighter;
-            let width = if hl { 420 } else { 60 };
+        if let Some(p) = pen {
             *i.live.borrow_mut() = Some(Stroke {
                 pts: vec![],
-                width,
-                height: width,
-                color: color.into(),
-                transparency: if hl { 128 } else { 0 },
-                highlighter: hl,
+                width: p.width,
+                height: p.width,
+                color: p.color.clone(),
+                transparency: if p.highlighter { 128 } else { 0 },
+                highlighter: p.highlighter,
                 rect: false,
             });
         }
