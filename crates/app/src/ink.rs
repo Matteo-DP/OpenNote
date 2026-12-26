@@ -98,6 +98,8 @@ mod imp {
         pub last: Cell<Option<(f32, f32)>>,
         /// Where pictures lie, in page pixels.
         pub pictures: RefCell<Vec<graphene::Rect>>,
+        /// Top and bottom of what has to be drawn, in page pixels.
+        pub view: Cell<Option<(f32, f32)>>,
         pub changed: OnceCell<Rc<dyn Fn()>>,
     }
 
@@ -128,7 +130,14 @@ mod imp {
             let picked = self.picked.borrow();
             let strokes = self.strokes.borrow();
             let corner = self.obj().selection();
+            let (top, end) = self.view.get().unwrap_or((f32::MIN, f32::MAX));
             for (k, (n, s)) in nodes.iter_mut().zip(strokes.iter()).enumerate() {
+                let (_, a, _, b) = s.bounds();
+                // Selected ones may be dragged here from elsewhere.
+                let far = (b as f32 * PX) < top - 40.0 || a as f32 * PX > end + 40.0;
+                if far && picked.binary_search(&k).is_err() {
+                    continue;
+                }
                 if n.is_none() {
                     *n = node(s, self.on_picture(s));
                 }
@@ -317,6 +326,17 @@ impl InkLayer {
             self.imp().nodes.borrow_mut().iter_mut().for_each(|n| *n = None);
             self.queue_draw();
         }
+    }
+    /// Draw only what reaches between these heights.
+    pub fn look_at(&self, top: f32, end: f32) {
+        let i = self.imp();
+        if i.view.replace(Some((top, end))) != Some((top, end)) {
+            self.queue_draw();
+        }
+    }
+    /// How many strokes were prepared for drawing.
+    pub fn drawn(&self) -> usize {
+        self.imp().nodes.borrow().iter().flatten().count()
     }
     pub fn strokes(&self) -> Vec<Stroke> {
         self.imp().strokes.borrow().iter().map(|s| (**s).clone()).collect()

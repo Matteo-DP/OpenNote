@@ -183,6 +183,15 @@ impl Ui {
                 move || ui.page.borrow().as_ref().and_then(|p| p.ink.as_ref()).is_some_and(|i| i.busy())
             ),
         );
+        for a in [ui.scroll.vadjustment(), ui.scroll.hadjustment()] {
+            let near = glib::clone!(
+                #[weak]
+                ui,
+                move |_: &gtk::Adjustment| ui.near_soon()
+            );
+            a.connect_value_changed(near.clone());
+            a.connect_page_size_notify(near);
+        }
         // What held the lists open may let go while the pointer is elsewhere.
         let release = glib::clone!(
             #[weak(rename_to = d)]

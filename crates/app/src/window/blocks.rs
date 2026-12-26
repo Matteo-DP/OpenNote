@@ -35,7 +35,15 @@ impl Open {
     /// The page as it is on screen. `tidy` leaves out text boxes that were
     /// emptied, which is only right where blocks can be removed.
     pub fn doc(&self, tidy: bool) -> Doc {
-        let mut d = Doc { title: self.title.text().into(), items: vec![], ink: vec![], ..self.prev.clone() };
+        let mut d = self.blocks(tidy);
+        d.ink = self.ink.as_ref().map_or_else(|| self.prev.ink.clone(), |i| i.strokes());
+        d
+    }
+
+    /// The same without the handwriting, which can be a lot to copy.
+    pub fn blocks(&self, tidy: bool) -> Doc {
+        let title = self.title.text().into();
+        let mut d = Doc { title, items: vec![], ink: vec![], has_hidden: self.prev.has_hidden };
         for p in &self.parts {
             d.items.push(match p {
                 Part::Text(o) => o.item(),
@@ -51,7 +59,6 @@ impl Open {
             left -= (drop && i.outline) as usize;
             !drop
         });
-        d.ink = self.ink.as_ref().map_or_else(|| self.prev.ink.clone(), |i| i.strokes());
         d
     }
 }

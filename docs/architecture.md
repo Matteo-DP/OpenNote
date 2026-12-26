@@ -27,6 +27,10 @@ The interface reads and writes only the local store. An edit is saved there with
 background thread. Downloads go into the store, and the interface is told what changed. Nothing in the interface
 waits for the network.
 
+A page can hold a dozen slides and thousands of strokes. Saving it therefore runs on a thread of its own while the
+user writes (`window/saving.rs`); leaving a page waits for it. Pictures are decoded, and strokes prepared for drawing,
+only near the part in view (`window/near.rs`).
+
 Two threads share one client. `sync-user` serves what the user is waiting for; `sync-back` keeps the store up to
 date. Background work may use 240 of the 400 requests allowed per hour, so opening a page always finds room.
 

@@ -13,6 +13,7 @@ mod links;
 mod lists;
 mod look;
 mod media;
+mod near;
 mod notes;
 mod page;
 mod paths;
@@ -22,6 +23,7 @@ mod picture;
 mod print;
 mod reader;
 mod ribbon;
+mod saving;
 mod select;
 mod spelling;
 pub mod tests;
@@ -94,7 +96,7 @@ type Query = (String, String);
 struct Open {
     id: String,
     /// What the store and this editor last agreed on.
-    prev: Doc,
+    prev: Arc<Doc>,
     title: gtk::Text,
     parts: Vec<Part>,
     ink: Option<InkLayer>,
@@ -168,8 +170,18 @@ pub struct Ui {
     brush: RefCell<Option<Brush>>,
     /// Pictures of the open page, ready to draw.
     textures: RefCell<HashMap<String, gdk::Texture>>,
-    /// Pictures and files waiting for a download.
-    waiting: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
+    /// The pictures on the open page.
+    pics: RefCell<Vec<near::Pic>>,
+    /// Decoded pictures that are not needed now, longest first.
+    spare: RefCell<Vec<String>>,
+    /// Pictures being decoded.
+    waiting: RefCell<HashSet<String>>,
+    /// Printing needs them all.
+    all_pics: Cell<bool>,
+    near_due: Cell<bool>,
+    saving: RefCell<Option<saving::Saving>>,
+    /// The store as used by the thread that saves.
+    saver: RefCell<Option<Arc<std::sync::Mutex<Store>>>>,
     /// What to do with files after their download.
     wanted: RefCell<HashMap<String, Vec<media::Then>>>,
     /// The picture or file that was right-clicked.
@@ -304,7 +316,13 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         finder: find::FindBar::new(),
         spelling: Default::default(),
         textures: RefCell::default(),
+        pics: RefCell::default(),
+        spare: RefCell::default(),
         waiting: RefCell::default(),
+        all_pics: Cell::new(false),
+        near_due: Cell::new(false),
+        saving: RefCell::default(),
+        saver: RefCell::default(),
         wanted: RefCell::default(),
         pointed: RefCell::default(),
         player: RefCell::default(),
@@ -418,7 +436,8 @@ impl Ui {
                 }
             }
             Event::Page(id) => {
-                if self.page.borrow().as_ref().is_some_and(|p| p.id == id && p.ink.as_ref().is_some_and(|i| i.busy())) {
+                let open = self.open_id().as_ref() == Some(&id);
+                if open && (self.unsaved() || self.ink().is_some_and(|i| i.busy())) {
                     // Do not swap the page out from under the pen.
                     glib::timeout_add_local_once(
                         Duration::from_millis(700),
@@ -430,11 +449,13 @@ impl Ui {
                     );
                     return;
                 }
-                if self.page.borrow().as_ref().is_some_and(|p| p.id == id) {
-                    self.save();
+                if open {
                     self.reload();
                 }
-                self.retitle(&id);
+                let title = self.store.borrow().title(&id);
+                if let Ok(Some(t)) = title {
+                    self.retitle(&id, &t);
+                }
             }
             Event::Made(n) => self.made(&n),
             Event::Renamed(old, new) => {

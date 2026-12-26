@@ -1,5 +1,5 @@
 //! Core timings: `cargo run --release -p quire-core --example bench -- 5000`
-use quire_core::{demo, html, merge, store::Store};
+use quire_core::{demo, doc::Doc, html, merge, store::Store};
 use std::{hint::black_box, time::Instant};
 
 fn time(name: &str, n: usize, mut f: impl FnMut(usize)) {
@@ -40,6 +40,24 @@ fn main() {
         let mut e = prev.clone();
         e.title.push('!');
         s.save_local(&id, &prev, &e).unwrap();
+    });
+    // Twelve slides, each with 500 strokes.
+    let id = s.create_page("s", "Slides").unwrap();
+    let mut full = s.page(&id).unwrap().unwrap();
+    full.ink = (0..84).flat_map(|k| demo::scribble(12, k)).take(6000).collect();
+    let points: usize = full.ink.iter().map(|s| s.pts.len()).sum();
+    println!("a page with {} strokes, {points} points", full.ink.len());
+    s.save_local(&id, &Doc::blank("Slides"), &full).unwrap();
+    time("  open", 20, |_| {
+        black_box(s.page(&id).unwrap());
+    });
+    time("  copy", 20, |_| {
+        black_box(full.clone());
+    });
+    time("  save one more stroke", 20, |i| {
+        let prev = full.clone();
+        full.ink.push(prev.ink[i].clone());
+        s.save_local(&id, &prev, &full).unwrap();
     });
     let mut e = d.clone();
     e.items[0].units.remove(3);

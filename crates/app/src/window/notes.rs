@@ -269,7 +269,7 @@ impl Ui {
 
     /// Keep the state of a page before it is changed, away from the
     /// interface. The store decides whether it is time for another.
-    pub(super) fn keep_version(&self, id: &str, was: &Doc) {
+    pub(super) fn keep_version(&self, id: &str, was: &Arc<Doc>) {
         let mut kept = self.kept.borrow_mut();
         if kept.get(id).is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
             return;

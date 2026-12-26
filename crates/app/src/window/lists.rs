@@ -293,12 +293,11 @@ impl Ui {
     }
 
     /// Refresh one title in the page list without rebuilding it.
-    pub(super) fn retitle(&self, id: &str) {
-        let Ok(Some(d)) = self.store.borrow().page(id) else { return };
+    pub(super) fn retitle(&self, id: &str, title: &str) {
         for i in 0..self.pages.n_items() {
             let Some(mut r) = row::<PageRow>(self.pages.item(i)).filter(|r| r.id == id) else { continue };
-            if r.title != d.title {
-                r.title = d.title;
+            if r.title != title {
+                r.title = title.into();
                 let sel = self.pages_sel.selected();
                 self.quiet.set(true);
                 self.pages.splice(i, 1, &[glib::BoxedAnyObject::new(r)]);

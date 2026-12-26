@@ -279,6 +279,10 @@ impl Store {
             .unwrap_or(false))
     }
 
+    pub fn title(&self, id: &str) -> Result<Option<String>> {
+        Ok(self.db.prepare_cached("SELECT title FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0)).optional()?)
+    }
+
     pub fn section_of(&self, id: &str) -> Result<Option<String>> {
         Ok(self.db.prepare_cached("SELECT section FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0)).optional()?)
     }

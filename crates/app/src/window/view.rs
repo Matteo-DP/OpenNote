@@ -9,7 +9,7 @@ impl Ui {
     }
 
     /// Zoom while the point (x, y) of the visible area stays where it is.
-    pub(super) fn zoom_at(&self, level: f32, x: f64, y: f64) {
+    pub(super) fn zoom_at(self: &Rc<Self>, level: f32, x: f64, y: f64) {
         let old = self.desk.level();
         let ratio = (self.desk.set_level(level) / old) as f64;
         for (a, p) in [(self.scroll.hadjustment(), x), (self.scroll.vadjustment(), y)] {
@@ -19,6 +19,7 @@ impl Ui {
             a.set_upper((a.upper() * ratio).max(a.page_size()));
             a.set_value(to);
         }
+        self.near_soon();
     }
 
     /// Only the page and the tools, on the whole screen.
@@ -47,7 +48,7 @@ impl Ui {
         }
         // Colours are chosen while the page is built.
         self.save();
-        let open = self.page.borrow().as_ref().map(|p| (p.id.clone(), p.prev.clone()));
+        let open = self.page.borrow().as_ref().map(|p| (p.id.clone(), Doc::clone(&p.prev)));
         if let Some((id, doc)) = open.filter(|o| !o.1.items.is_empty()) {
             self.show(&id, doc);
         }
@@ -76,12 +77,12 @@ impl Ui {
     }
 
     /// Zoom around the middle of what is visible.
-    pub(super) fn zoom_to(&self, level: f32) {
+    pub(super) fn zoom_to(self: &Rc<Self>, level: f32) {
         self.zoom_at(level, self.scroll.width() as f64 / 2.0, self.scroll.height() as f64 / 2.0);
     }
 
     /// Make everything on the page fit the width of the window.
-    pub(super) fn zoom_fit(&self) {
+    pub(super) fn zoom_fit(self: &Rc<Self>) {
         let wide = self.page.borrow().as_ref().map_or(0.0, |p| {
             let items = p.prev.items.iter().map(|i| {
                 let pic = i.units.iter().map(|u| match &u.body {

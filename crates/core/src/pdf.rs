@@ -171,36 +171,6 @@ mod tests {
     use super::*;
     use crate::demo;
 
-    /// A minimal PDF with one line of text per page.
-    pub fn sample(pages: usize) -> Vec<u8> {
-        let mut out = b"%PDF-1.4\n".to_vec();
-        let mut at = vec![];
-        let mut obj = |out: &mut Vec<u8>, body: String| {
-            at.push(out.len());
-            out.extend(format!("{} 0 obj\n{body}\nendobj\n", at.len()).bytes());
-        };
-        let kids: String = (0..pages).map(|i| format!("{} 0 R ", 4 + i * 2)).collect();
-        obj(&mut out, "<</Type/Catalog/Pages 2 0 R>>".into());
-        obj(&mut out, format!("<</Type/Pages/Count {pages}/Kids[{kids}]>>"));
-        obj(&mut out, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".into());
-        for i in 0..pages {
-            let text = format!("BT /F 40 Tf 60 200 Td (Glacier slide {}) Tj ET", i + 1);
-            obj(
-                &mut out,
-                format!(
-                    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 640 360]/Resources<</Font<</F 3 0 R>>>>/Contents {} 0 R>>",
-                    5 + i * 2
-                ),
-            );
-            obj(&mut out, format!("<</Length {}>>stream\n{text}\nendstream", text.len()));
-        }
-        let xref = out.len();
-        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", at.len() + 1).bytes());
-        at.iter().for_each(|a| out.extend(format!("{a:010} 00000 n \n").bytes()));
-        out.extend(format!("trailer<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF", at.len() + 1).bytes());
-        out
-    }
-
     #[test]
     fn slides_become_searchable_pages_in_order() {
         let dir = std::env::temp_dir().join(format!("quire-pdf-{}", std::process::id()));
@@ -208,7 +178,7 @@ mod tests {
         let mut s = Store::open(&dir.join("db")).unwrap();
         demo::seed(&mut s).unwrap();
         let file = dir.join("-Lecture.pdf"); // a name that looks like an option
-        std::fs::write(&file, sample(14)).unwrap();
+        std::fs::write(&file, demo::pdf(14)).unwrap();
         let ids = import(&mut s, "s4", &file).unwrap();
         let docs: Vec<_> = ids.iter().map(|i| s.page(i).unwrap().unwrap()).collect();
         assert_eq!([&*docs[0].title, &*docs[1].title], ["-Lecture, 1–12", "-Lecture, 13–14"]);

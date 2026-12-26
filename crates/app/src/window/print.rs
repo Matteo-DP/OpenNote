@@ -47,19 +47,23 @@ impl Ui {
         if dark {
             self.set_light_paper(true);
         }
+        self.all_pics.set(true);
+        self.load_near();
         // Tables need some frames to find their height, pictures to load.
         for n in 0..200 {
             glib::timeout_future(Duration::from_millis(25)).await;
-            if n > 20 && self.waiting.borrow().is_empty() {
+            if n > 20 && self.pictures_ready() {
                 break;
             }
         }
         let d = if self.open_id().as_ref() == Some(&id) { self.drawing() } else { None };
+        self.all_pics.set(false);
         if dark {
             self.set_light_paper(false);
             self.scroll.hadjustment().set_value(place.0);
             self.scroll.vadjustment().set_value(place.1);
         }
+        self.near_soon();
         d
     }
 

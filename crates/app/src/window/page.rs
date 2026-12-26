@@ -33,7 +33,6 @@ impl Ui {
     pub(super) fn open_page(self: &Rc<Self>, id: &str) {
         self.leave_sound();
         self.save();
-        self.textures.borrow_mut().clear();
         let t = Instant::now();
         let doc = self.store.borrow().page(id);
         match doc {
@@ -51,10 +50,11 @@ impl Ui {
                 self.scroll.vadjustment().set_value(0.0);
             }
             Ok(None) => {
+                self.pics.borrow_mut().clear();
                 // Remember the page, so it appears when it arrives.
                 *self.page.borrow_mut() = Some(Open {
                     id: id.into(),
-                    prev: Doc::default(),
+                    prev: Arc::default(),
                     title: gtk::Text::new(),
                     parts: vec![],
                     ink: None,
@@ -70,23 +70,41 @@ impl Ui {
         }
     }
 
-    /// The store has a newer copy of the open page.
+    /// The store has a newer copy of the open page. It is read on another
+    /// thread, as pages can be large.
     pub(super) fn reload(self: &Rc<Self>) {
-        let Some((id, prev, focus)) = self.page.borrow().as_ref().map(|p| {
+        let Some(id) = self.open_id() else { return };
+        let Ok(store) = self.store.borrow().sibling() else { return };
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let of = id.clone();
+            let d = gio::spawn_blocking(move || store.page(&of)).await;
+            let Some(ui) = weak.upgrade().filter(|u| u.open_id().as_ref() == Some(&id)) else { return };
+            // Edited meanwhile: this copy is old already.
+            if ui.unsaved() || ui.ink().is_some_and(|i| i.busy()) {
+                return ui.event(Event::Page(id));
+            }
+            if let Ok(Ok(Some(d))) = d {
+                ui.show_newer(&id, d);
+            }
+        });
+    }
+
+    fn show_newer(self: &Rc<Self>, id: &str, d: Doc) {
+        let Some((prev, focus)) = self.page.borrow().as_ref().map(|p| {
             let focus = p
                 .outlines()
                 .position(|o| o.view.has_focus())
                 .map(|i| (i, p.outlines().nth(i).unwrap().buffer().cursor_position()));
-            (p.id.clone(), p.prev.clone(), focus)
+            (p.prev.clone(), focus)
         }) else {
             return;
         };
-        let Ok(Some(d)) = self.store.borrow().page(&id) else { return };
         if d.same(&prev) {
             return; // only ids changed; saving translates them
         }
         let scroll = self.scroll.vadjustment().value();
-        self.show(&id, d);
+        self.show(id, d);
         // Earlier states do not have what just arrived.
         self.reset_history();
         let o = focus.and_then(|(i, at)| Some((self.page.borrow().as_ref()?.outlines().nth(i)?.clone(), at)));
@@ -100,6 +118,7 @@ impl Ui {
 
     pub(super) fn show(self: &Rc<Self>, id: &str, doc: Doc) {
         self.waiting.borrow_mut().clear();
+        self.pics.borrow_mut().clear();
         self.clear_marks();
         self.notice.set_visible(doc.has_hidden);
         self.notice.set_text("This page has handwriting or other content that Microsoft does not share with other apps. It is safe, but not shown here.");
@@ -199,6 +218,9 @@ impl Ui {
             } else {
                 if let Some(Unit { id, body: Body::Opaque(v) }) = item.units.first() {
                     self.fixed_frame(&canvas, item, &self.embed(id, v));
+                    if let (View::Image { h, .. }, Some(p)) = (v, self.pics.borrow_mut().last_mut()) {
+                        p.at = Some((item.y, item.y + h.max(200.0)));
+                    }
                 }
                 parts.push(Part::Fixed(item.clone()));
             }
@@ -267,11 +289,13 @@ impl Ui {
         if self.desk.parent().is_none() {
             self.scroll.set_child(Some(&self.desk));
         }
-        *self.page.borrow_mut() = Some(Open { id: id.into(), prev: doc, title, parts, ink: Some(ink), dirty: false });
+        *self.page.borrow_mut() =
+            Some(Open { id: id.into(), prev: Arc::new(doc), title, parts, ink: Some(ink), dirty: false });
         self.apply_tool();
         self.show_format();
         self.check_spelling();
         self.place_pictures();
+        self.load_near();
     }
 
     /// Read-only widget for content the editor does not change.
@@ -286,16 +310,11 @@ impl Ui {
                     .alternative_text(alt)
                     .css_classes(["picture"])
                     .build();
-                let here = self.store.borrow().local_file(src);
-                if let Some(t) = self.textures.borrow().get(src) {
-                    p.set_paintable(Some(t));
-                } else if let Some(path) = here {
-                    self.waiting.borrow_mut().entry(src.clone()).or_default().push(p.downgrade());
-                    self.resource_ready(src, path);
-                } else if src.starts_with("http") {
-                    self.waiting.borrow_mut().entry(src.clone()).or_default().push(p.downgrade());
+                self.pics.borrow_mut().push(near::Pic { src: src.clone(), widget: p.downgrade(), at: None });
+                if src.starts_with("http") && self.file_here(src).is_none() {
                     self.send(Cmd::Resource(src.clone()));
                 }
+                self.near_soon();
                 self.picture_frame(id, &p)
             }
             View::File { name, url, mime } => self.file_widget(id, name, url, mime),
@@ -348,19 +367,7 @@ impl Ui {
     pub(super) fn resource_ready(self: &Rc<Self>, url: &str, path: PathBuf) {
         let wanted = self.wanted.borrow_mut().remove(url);
         wanted.into_iter().flatten().for_each(|f| f(self, &path));
-        let Some(pics) = self.waiting.borrow_mut().remove(url) else { return };
-        let url = url.to_string();
-        let weak = Rc::downgrade(self);
-        glib::spawn_future_local(async move {
-            // Decode away from the interface thread.
-            let t = gio::spawn_blocking(move || gdk::Texture::from_filename(path)).await;
-            if let Ok(Ok(t)) = t {
-                pics.iter().filter_map(|p| p.upgrade()).for_each(|p| p.set_paintable(Some(&t)));
-                if let Some(ui) = weak.upgrade() {
-                    ui.textures.borrow_mut().insert(url, t);
-                }
-            }
-        });
+        self.near_soon();
     }
 
     pub(super) fn choose_pdf(self: &Rc<Self>) {
@@ -425,57 +432,6 @@ impl Ui {
     pub(super) fn browse(&self, url: &str) {
         if ["https://", "http://"].iter().any(|p| url.starts_with(p)) {
             gtk::UriLauncher::new(url).launch(Some(&self.win), gio::Cancellable::NONE, |_| {});
-        }
-    }
-
-    /// The open page was edited; save after a short pause.
-    pub(super) fn touch(self: &Rc<Self>) {
-        if let Some(p) = self.page.borrow_mut().as_mut() {
-            p.dirty = true;
-        }
-        if self.timer.borrow().is_none() {
-            let id = glib::timeout_add_local_once(
-                Duration::from_millis(400),
-                glib::clone!(
-                    #[weak(rename_to = ui)]
-                    self,
-                    move || {
-                        ui.timer.take();
-                        ui.pause();
-                        ui.check_spelling();
-                        ui.save();
-                    }
-                ),
-            );
-            *self.timer.borrow_mut() = Some(id);
-        }
-    }
-
-    pub(super) fn save(&self) {
-        let tidy = self.can_rewrite();
-        let mut cur = self.page.borrow_mut();
-        let Some(p) = cur.as_mut().filter(|p| p.dirty) else { return };
-        let doc = p.doc(tidy);
-        if doc == p.prev {
-            p.dirty = false;
-            return;
-        }
-        self.keep_version(&p.id, &p.prev);
-        let r = self.store.borrow_mut().save_local(&p.id, &p.prev, &doc);
-        match r {
-            Ok(true) => {
-                let id = p.id.clone();
-                let renamed = p.prev.title != doc.title;
-                p.prev = doc;
-                p.dirty = false;
-                drop(cur);
-                if renamed {
-                    self.retitle(&id);
-                }
-                self.send(Cmd::Push);
-            }
-            Ok(false) => {} // being renamed; saved again when that event arrives
-            Err(e) => self.status.set_text(&format!("Could not save: {e}")),
         }
     }
 

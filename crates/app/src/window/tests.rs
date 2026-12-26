@@ -746,6 +746,38 @@ pub fn run() -> bool {
         (n - 1, true)
     );
 
+    // A large PDF: only what is near is loaded, and saving does not wait
+    let pdf = ui.dir.join("Lecture.pdf");
+    std::fs::write(&pdf, demo::pdf(30)).unwrap();
+    if std::process::Command::new("pdftoppm").arg("-v").output().is_ok() {
+        ui.import_pdf(pdf);
+        until(|| ui.status.text().starts_with("Imported"));
+        check!("a long PDF becomes several pages", ui.status.text().as_str(), "Imported as 3 pages");
+        until(|| ui.pictures_ready());
+        let loaded =
+            |ui: &Ui| ui.pics.borrow().iter().filter(|p| p.widget.upgrade().unwrap().paintable().is_some()).count();
+        check!("only pictures in view are loaded", (ui.pics.borrow().len(), (1..9).contains(&loaded(&ui))), (12, true));
+        let ink = ui.ink().unwrap();
+        let line = |y: f32| {
+            ui.choose_tool("0");
+            ui.ink_begin(&ink, false, 100.0, y, 0.5);
+            (1..20).for_each(|k| ink.extend(100.0 + 5.0 * k as f32, y, 0.5));
+            ui.ink_finish(&ink);
+        };
+        let id = open_id(&ui);
+        let stored = |ui: &Ui, id: &str| ui.store.borrow().page(id).unwrap().unwrap().ink.len();
+        line(200.0);
+        until(|| !ui.unsaved());
+        check!("writing is saved aside", stored(&ui, &id), 1);
+        line(230.0);
+        until(|| ui.saving.borrow().is_some());
+        line(260.0);
+        ui.open_page("p1");
+        check!("leaving during a save loses nothing", (stored(&ui, &id), ui.unsaved()), (3, false));
+        ui.open_page(&id);
+        check!("and it is there again", ui.ink().unwrap().strokes().len(), 3);
+    }
+
     let dir = ui.dir.clone();
     ui.win.close();
     check!("sample data is removed on closing", dir.exists(), false);

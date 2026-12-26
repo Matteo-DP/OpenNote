@@ -51,7 +51,7 @@ impl Ui {
     fn snap(&self) -> (Snap, Place) {
         let page = self.page.borrow();
         let Some(p) = page.as_ref().filter(|p| p.ink.is_some()) else { return Default::default() };
-        let d = p.doc(false);
+        let d = p.blocks(false);
         (Snap { title: d.title, items: d.items }, self.place())
     }
 
