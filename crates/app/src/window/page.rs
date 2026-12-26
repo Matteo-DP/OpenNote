@@ -103,7 +103,7 @@ impl Ui {
         self.clear_marks();
         self.notice.set_visible(doc.has_hidden);
         self.notice.set_text("This page has handwriting or other content that Microsoft does not share with other apps. It is safe, but not shown here.");
-        let canvas = gtk::Fixed::new();
+        let canvas: gtk::Fixed = self.sheet_for(id).upcast();
         let title = gtk::Text::builder()
             .text(&doc.title)
             .placeholder_text("Untitled page")
@@ -112,6 +112,7 @@ impl Ui {
             .enable_undo(false) // see history.rs
             .build();
         canvas.put(&title, 48.0, 48.0);
+        canvas.put(&self.date_label(id), 48.0, 92.0);
         title.connect_changed(glib::clone!(
             #[weak(rename_to = ui)]
             self,
@@ -384,7 +385,7 @@ impl Ui {
 
     /// Import into the open section, without blocking the interface.
     pub(super) fn import_pdf(self: &Rc<Self>, pdf: PathBuf) {
-        let section = self.section.borrow().clone();
+        let section = self.section_here();
         if section.is_empty() {
             self.status.set_text("Choose a section first");
             return;
@@ -478,9 +479,20 @@ impl Ui {
         }
     }
 
+    /// The section where new pages go: the chosen one, or that of the open
+    /// page while the lists are still loading. Can be empty.
+    pub(super) fn section_here(&self) -> String {
+        let s = self.section.borrow().clone();
+        if !s.is_empty() {
+            return s;
+        }
+        self.open_id().and_then(|id| self.store.borrow().section_of(&id).ok().flatten()).unwrap_or_default()
+    }
+
     pub(super) fn new_page(self: &Rc<Self>) {
-        let sec = self.section.borrow().clone();
+        let sec = self.section_here();
         if sec.is_empty() {
+            self.say("Choose a section first");
             return;
         }
         self.save();
@@ -488,8 +500,11 @@ impl Ui {
         match made {
             Ok(id) => {
                 self.search.set_text("");
+                self.prefs.set(&format!("note:lines:{id}"), &self.prefs.get("new-lines").unwrap_or_default());
                 self.open_page(&id);
                 self.load_pages();
+                let o = self.focus.borrow().clone();
+                o.inspect(|o| self.begin_style(o));
                 if let Some(p) = &*self.page.borrow() {
                     p.title.grab_focus();
                 }

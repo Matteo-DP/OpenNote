@@ -90,7 +90,7 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 4.1 | Click anywhere and type | ✅ | New version |
 | 4.2 | Move and resize text boxes | ✅ | New version; drag the bar above or the right edge |
 | 4.3 | Delete a text box | ✅ | New version; an emptied box goes away |
-| 4.4 | Page date under the title | 🔲 | |
+| 4.4 | Page date under the title | ✅ | Hidden for pages whose date is not known yet |
 | 4.5 | Page grows as needed | ✅ | |
 | 4.6 | Several authors at once | ✅ | Changes are merged by paragraph |
 
@@ -137,9 +137,9 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | # | Feature | State | Notes |
 |---|---|---|---|
 | 7.1 | Zoom, fit to width | ✅ | |
-| 7.2 | Page colour° | 🏠 🔲 | |
-| 7.3 | Rule lines and grid° | 🏠 🔲 | |
-| 7.4 | Immersive reader° | 🔲 | Large text, spacing, one line at a time |
+| 7.2 | Page colour° | 🏠 ✅ | Kept on this computer; OneNote does not share it |
+| 7.3 | Rule lines and grid° | 🏠 ✅ | Three line and three grid sizes. Kept on this computer |
+| 7.4 | Immersive reader° | ✅ | Text size, spacing, one line at a time, three papers. Typed text only |
 | 7.5 | Show authors | ⛔ | The service does not report who wrote what |
 | 7.6 | Switch the page between dark and light° | ✅ | |
 
@@ -147,9 +147,9 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 
 | # | Feature | State | Notes |
 |---|---|---|---|
-| 8.1 | Print, export as PDF | 🔲 | |
-| 8.2 | Export as HTML or text | 🔲 | |
-| 8.3 | Page templates | 🏠 🔲 | |
+| 8.1 | Print, export as PDF | ✅ | Text and ink stay sharp; sheets are cut between lines |
+| 8.2 | Export as HTML or text | ✅ | The web page is one file, with pictures and handwriting |
+| 8.3 | Page templates | 🏠 ✅ | Five given, and your own |
 | 8.4 | Share a notebook | ⛔ | Needs rights to all your files; open it in the browser instead (2.11) |
 | 8.5 | Sync now | ✅ | |
-| 8.6 | Settings: default font | 🏠 🔲 | |
+| 8.6 | Settings: default font | 🏠 ✅ | Font, size and lines for new pages |

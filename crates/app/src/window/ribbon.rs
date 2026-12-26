@@ -196,17 +196,30 @@ impl Ui {
     }
 
     fn file_menu(&self) -> gio::Menu {
-        sections(&[
-            &[("New page", "win.new"), ("Import PDF…", "win.import")],
+        let m = gio::Menu::new();
+        let new = menu(&[("New page", "win.new")]);
+        self.fill_templates();
+        new.append_submenu(Some("New from template"), &self.templates);
+        new.append(Some("Import PDF…"), Some("win.import"));
+        m.append_section(None, &new);
+        let rest = sections(&[
+            &[
+                ("Print… (Ctrl+P)", "win.export::print"),
+                ("Export as PDF…", "win.export::pdf"),
+                ("Export as web page…", "win.export::html"),
+                ("Export as text…", "win.export::txt"),
+            ],
             &[
                 ("Copy link to page", "win.open-page::link"),
                 ("Open in the browser", "win.open-page::browse"),
                 ("Page versions", "win.open-page::versions"),
             ],
             &[("Sync now", "win.sync"), ("Delete page…", "win.delete")],
-            &[("Commands and shortcuts (F1)", "win.commands")],
+            &[("Settings…", "win.settings"), ("Commands and shortcuts (F1)", "win.commands")],
             &[("Connect account…", "win.connect"), ("Sign out…", "win.signout")],
-        ])
+        ]);
+        m.append_section(None, &rest);
+        m
     }
 
     fn insert_tab(self: &Rc<Self>) -> gtk::Box {
@@ -304,6 +317,9 @@ impl Ui {
             choice("moon", "Dark page. Off: white paper, with colours as they are stored", "win.dark-page", None);
         dark.set_child(Some(&labelled("moon", "Dark page")));
         s.append(&dark);
+        self.look_buttons().iter().for_each(|b| s.append(b));
+        s.append(&divider());
+        s.append(&worded("book", "Reader", "Read the text of this page without distraction", "win.reader"));
         s
     }
 }

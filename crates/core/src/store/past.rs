@@ -86,7 +86,7 @@ impl Store {
         self.db
             .prepare_cached("INSERT INTO past(page,section,title,at,deleted,files,doc) VALUES(?1,?2,?3,?4,?5,?6,?7)")?
             .execute(params![pk, section, d.title, now(), deleted, d.attachments().join(" "), pack(d)?])?;
-        self.db.execute("DELETE FROM past WHERE at<?1", [now() - DAYS * 24 * 3600])?;
+        self.db.execute("DELETE FROM past WHERE at<?1 AND deleted<2", [now() - DAYS * 24 * 3600])?;
         Ok(())
     }
 
@@ -121,6 +121,30 @@ impl Store {
         self.keep_attachments(&mut d, find);
         self.db
             .execute("UPDATE past SET doc=?2,files=?3 WHERE pk=?1", params![k, pack(&d)?, d.attachments().join(" ")])?;
+        Ok(())
+    }
+
+    // ---- the user's own templates ----
+
+    /// Keep a page to start others from, under its title.
+    pub fn keep_template(&self, d: &Doc, find: impl Fn(&str) -> Option<PathBuf>) -> Result<()> {
+        let mut d = d.clone();
+        self.keep_attachments(&mut d, find);
+        self.db.execute("DELETE FROM past WHERE deleted=2 AND title=?1", [&d.title])?;
+        self.db.execute(
+            "INSERT INTO past(page,section,title,at,deleted,files,doc) VALUES(0,'',?1,?2,2,?3,?4)",
+            params![d.title, now(), d.attachments().join(" "), pack(&d)?],
+        )?;
+        Ok(())
+    }
+    /// Ids and names of kept templates.
+    pub fn templates(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self.db.prepare_cached("SELECT pk,title FROM past WHERE deleted=2 ORDER BY title")?;
+        let r = st.query_map([], |r| Ok((format!("{PAST}{}", r.get::<_, i64>(0)?), r.get(1)?)))?;
+        Ok(r.collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn forget_template(&self, id: &str) -> Result<()> {
+        self.db.execute("DELETE FROM past WHERE deleted=2 AND pk=?1", [id.trim_start_matches(PAST)])?;
         Ok(())
     }
 

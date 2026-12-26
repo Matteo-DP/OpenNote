@@ -33,6 +33,7 @@ connecting. There is no client secret. A work or school tenant may require an ad
 |---|---|
 | F1 or Alt+Q | Search all commands and shortcuts |
 | Ctrl+N | New page |
+| Ctrl+P | Print |
 | Ctrl+O | Import a PDF |
 | Ctrl+E | Search notes; `"exact words"` in quotes, `tag:` for tagged lines |
 | Ctrl+F, Ctrl+H | Find and replace on the page; F3 and Shift+F3 for the next and previous |

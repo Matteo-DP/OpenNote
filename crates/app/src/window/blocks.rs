@@ -198,6 +198,8 @@ impl Ui {
             self.pause();
         }
         self.focus_box(&id);
+        let o = self.focus.borrow().clone();
+        o.inspect(|o| self.begin_style(o));
     }
 
     /// Wrap a text box so it can be moved by its bar and widened at its edge.

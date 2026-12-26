@@ -171,6 +171,7 @@ impl Ui {
         let moved = self.store.borrow_mut().move_page(&id, section);
         match moved {
             Ok(Some(new)) => {
+                self.carry_look(&id, &new);
                 if self.open_id().as_ref() == Some(&id) && new != id {
                     self.open_page(&new);
                 }

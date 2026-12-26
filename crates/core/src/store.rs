@@ -335,8 +335,8 @@ impl Store {
         let d = Doc::blank(title);
         let tx = self.tx()?;
         tx.execute(
-            "INSERT INTO pages(id,section,title,ord,local)
-             SELECT ?1,?2,?3,COALESCE(MAX(ord),0)+1,?4 FROM pages WHERE section=?2",
+            "INSERT INTO pages(id,section,title,ord,local,created)
+             SELECT ?1,?2,?3,COALESCE(MAX(ord),0)+1,?4,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM pages WHERE section=?2",
             params![id, section, title, json(&d)?],
         )?;
         Self::index(&tx, &id, &d)?;
@@ -648,6 +648,12 @@ impl Store {
         Ok(r.optional()?.unwrap_or_default())
     }
 
+    /// When a page was made, as the service writes times. Can be empty.
+    pub fn created(&self, id: &str) -> Result<String> {
+        let r = self.db.prepare_cached("SELECT created FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0));
+        Ok(r.optional()?.unwrap_or_default())
+    }
+
     /// Addresses of a page for the browser and for the OneNote apps.
     pub fn links(&self, id: &str) -> Result<(String, String)> {
         let r = self
@@ -883,6 +889,14 @@ mod tests {
         let id = s.revive(&gone[0].id, "").unwrap().unwrap();
         assert!(s.page(&id).unwrap().unwrap().same(&d) && s.search("deleted:", "", 9).unwrap().is_empty());
         assert_eq!(s.section_of(&id).unwrap(), s.section_of("p1").unwrap());
+        s.keep_template(&d, none).unwrap();
+        s.keep_template(&d, none).unwrap();
+        let t = s.templates().unwrap();
+        assert_eq!((t.len(), t[0].1.as_str()), (1, d.title.as_str()));
+        assert_eq!(s.page(&t[0].0).unwrap().unwrap(), d);
+        assert!(s.search("deleted:", "", 9).unwrap().is_empty());
+        s.forget_template(&t[0].0).unwrap();
+        assert!(s.templates().unwrap().is_empty());
         let blank = s.create_page("x", "").unwrap();
         s.delete_page(&blank).unwrap();
         assert!(s.search("deleted:", "", 9).unwrap().is_empty(), "an empty page is not worth keeping");

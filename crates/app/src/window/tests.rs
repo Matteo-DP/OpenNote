@@ -491,6 +491,81 @@ pub fn run() -> bool {
         ui.go_to_page(&here);
     }
 
+    // Paper, templates, settings and export
+    {
+        let here = open_id(&ui);
+        ui.set_look("lines", "grid");
+        ui.set_look("paper", "blue");
+        let looks = |ui: &Ui| {
+            let s = |a: &str| ui.win.action_state(a).unwrap().get::<String>().unwrap();
+            (s("lines"), s("paper"), ui.scroll.has_css_class("paper-blue"))
+        };
+        check!("a page takes lines and a colour", looks(&ui), ("grid".to_string(), "blue".to_string(), true));
+        let chosen = ui.section.replace(String::new());
+        check!("new pages have a section before the lists load", ui.section_here(), chosen);
+        ui.new_from_template("Lecture notes");
+        *ui.section.borrow_mut() = chosen;
+        let boxes = doc().items.iter().filter(|i| i.outline).count();
+        check!("a template makes a page", (boxes, looks(&ui)), (3, ("college".to_string(), String::new(), false)));
+        ui.carry_look(&here, "elsewhere");
+        check!("the look follows a page to its new id", ui.prefs.get("note:lines:elsewhere").as_deref(), Some("grid"));
+        ui.carry_look("elsewhere", &here);
+        ui.keep_template();
+        let own = ui.store.borrow().templates().unwrap();
+        check!("a page can become a template", (own.len(), ui.templates.n_items()), (1, 3));
+        ui.new_from_template(&own[0].0);
+        check!("and be used", doc().items.iter().filter(|i| i.outline).count(), 3);
+        ui.prefs.set("font", "Serif");
+        ui.prefs.set("font-size", "14");
+        ui.new_page();
+        first().buffer().insert_at_cursor("in my font");
+        let css = doc().items[0].units[0].lines()[0].runs[0].style.css.clone();
+        check!("new pages use the chosen font", (css.contains("Serif"), css.contains("14pt")), (true, true));
+        check!("they show their date", ui.date_label(&open_id(&ui)).text().len() > 10, true);
+        ui.prefs.set("font", "");
+        ui.prefs.set("font-size", "");
+        ui.settings_dialog();
+
+        ui.go_to_page("p3");
+        let (pdf, web, txt) = (ui.dir.join("a.pdf"), ui.dir.join("a.html"), ui.dir.join("a.txt"));
+        ui.export_to("html", &web);
+        ui.export_to("txt", &txt);
+        let read = |p: &PathBuf| std::fs::read_to_string(p).unwrap();
+        check!(
+            "a page saves as web page and text",
+            (read(&web).contains("<svg"), read(&txt).contains("First snow")),
+            (true, true)
+        );
+        let done = Rc::new(Cell::new(None));
+        glib::spawn_future_local(glib::clone!(
+            #[strong]
+            done,
+            #[strong]
+            ui,
+            #[strong]
+            pdf,
+            async move { done.set(Some(ui.print_page(Some(pdf)).await)) }
+        ));
+        until(|| done.get().is_some());
+        let bytes = std::fs::read(&pdf).unwrap_or_default();
+        check!("and as PDF", (done.get(), bytes.starts_with(b"%PDF"), bytes.len() > 3000), (Some(true), true, true));
+        check!(
+            "after which the page is dark again",
+            (paper::is_light(), ui.scroll.has_css_class("light")),
+            (false, false)
+        );
+        if let Ok(o) = std::process::Command::new("pdftotext").arg(&pdf).arg("-").output() {
+            check!("with its text as text", String::from_utf8_lossy(&o.stdout).contains("First snow"), true);
+        }
+        ui.go_to_page("p1");
+        let w = ui.open_reader();
+        check!("the reader opens", w.is_some(), true);
+        w.unwrap().close();
+        ui.go_to_page(&here);
+        ui.set_look("lines", "");
+        ui.set_look("paper", "");
+    }
+
     // Every command exists and takes the value it is given
     for (_, name, action) in commands::COMMANDS {
         let (n, v) = gio::Action::parse_detailed_name(action).unwrap();

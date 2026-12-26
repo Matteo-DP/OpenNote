@@ -4,6 +4,7 @@ pub mod auth;
 pub mod demo;
 pub mod doc;
 pub mod draw;
+pub mod export;
 pub mod graph;
 pub mod html;
 pub mod ink;
@@ -15,6 +16,7 @@ pub mod split;
 pub mod store;
 pub mod sync;
 pub mod tags;
+pub mod templates;
 
 pub type Result<T> = std::result::Result<T, Error>;
 

@@ -406,6 +406,28 @@ impl Ui {
             move |_, v| ui.set_sort(v.and_then(|v| v.str()).unwrap_or_default())
         ));
         ui.win.add_action(&sort);
+        for (name, f) in [
+            ("lines", (|u: &Rc<Ui>, v: &str| u.set_look("lines", v)) as fn(&Rc<Ui>, &str)),
+            ("paper", |u, v| u.set_look("paper", v)),
+        ] {
+            let a = gio::SimpleAction::new_stateful(name, Some(glib::VariantTy::STRING), &"".to_variant());
+            a.connect_activate(glib::clone!(
+                #[weak]
+                ui,
+                move |_, v| f(&ui, v.and_then(|v| v.str()).unwrap_or_default())
+            ));
+            ui.win.add_action(&a);
+        }
+        act("reader", &[], |u| drop(u.open_reader()));
+        act("settings", &[], |u| u.settings_dialog());
+        act_on("export", Ui::export_action);
+        app.set_accels_for_action("win.export::print", &["<Ctrl>p"]);
+        act_on("template", Ui::new_from_template);
+        act("keep-template", &[], |u| u.keep_template());
+        act_on("forget-template", |u, id| {
+            let _ = u.store.borrow().forget_template(id);
+            u.fill_templates();
+        });
         act("words", &[], |u| u.count_words());
         act("paste-plain", &["<Ctrl><Shift>v"], |u| u.paste(true));
         act("paste", &[], |u| u.paste(false));

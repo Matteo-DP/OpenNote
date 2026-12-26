@@ -18,6 +18,10 @@
 - Versions of a page and deleted pages, kept on this computer and restorable.
 - Recent pages, links to pages, and Quire opens where you left off.
 - F1 lists and searches every command, with its shortcut.
+- Lines, grids and colours for pages; the date under the title.
+- Print, and export as PDF, web page or text.
+- Page templates, a reader, and settings for new pages.
+- Copies of pages over about 4 MB are sent as several pages, cut between slides.
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Fonts, sizes, colours, highlighting, sub- and superscript, alignment, more styles, clear formatting, and a painter
   that copies a look. The toolbar shows the style at the cursor.

@@ -48,6 +48,16 @@ like `past:12` and cannot be edited, only restored.
 A page moves to another section by being written again there. The original stays, hidden, until the new page is
 complete, and is kept when another device changed it in the meantime.
 
+A request may hold about 4 MB. A new page that is larger is cut between its blocks into several pages
+(`split.rs`); handwriting stays with the slide it is on.
+
+Printing (`window/print.rs`) draws the page's own widgets on white paper into the printer's canvas. There is no second
+layout that could differ from the screen, and ink stays on the text it belongs to. `export.rs` writes web pages and
+plain text without the interface.
+
+The service has no place for page colours, lines, section colours and sort order. They are settings on this computer,
+and follow a page when it gets another id.
+
 Pictures that exist only here (imported slides) are kept in `files/` next to the store, not in the cache, and are
 referred to as `quire:<sha256>`. They are removed an hour after no unsent page needs them.
 

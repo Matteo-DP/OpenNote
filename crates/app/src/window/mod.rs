@@ -11,6 +11,7 @@ mod history;
 mod insert;
 mod links;
 mod lists;
+mod look;
 mod media;
 mod notes;
 mod page;
@@ -18,6 +19,8 @@ mod paths;
 mod pen;
 mod pens;
 mod picture;
+mod print;
+mod reader;
 mod ribbon;
 mod select;
 mod spelling;
@@ -127,6 +130,7 @@ pub struct Ui {
     /// Shown above a deleted page or an old version.
     past_bar: gtk::Box,
     past_text: gtk::Label,
+    templates: gio::Menu,
     /// The page whose versions are listed.
     versions_of: RefCell<String>,
     /// When versions of pages were kept last.
@@ -263,6 +267,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         notice: gtk::Label::builder().visible(false).wrap(true).xalign(0.0).css_classes(["notice"]).build(),
         past_bar: gtk::Box::builder().visible(false).spacing(12).css_classes(["notice"]).build(),
         past_text: gtk::Label::builder().wrap(true).xalign(0.0).build(),
+        templates: gio::Menu::new(),
         versions_of: RefCell::default(),
         kept: RefCell::default(),
         status: gtk::Label::builder()
@@ -433,6 +438,7 @@ impl Ui {
             }
             Event::Made(n) => self.made(&n),
             Event::Renamed(old, new) => {
+                self.carry_look(&old, &new);
                 if self.prefs.get("note:last").as_ref() == Some(&old) {
                     self.prefs.set("note:last", &new);
                 }

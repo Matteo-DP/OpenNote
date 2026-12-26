@@ -50,7 +50,7 @@ menubutton.tab { padding: 0; }
 .canvas textview, .canvas textview text { background: none; color: #e8e8e8; font-family: Carlito, Calibri, sans-serif; font-size: 11pt; caret-color: @accent; }
 .canvas textview.no-caret, .canvas textview.no-caret text { caret-color: transparent; }
 .canvas textview text selection, .canvas .title > selection { background: #2f5c4a; color: #fff; }
-.canvas .title { background: none; border: none; border-bottom: 1px solid #3a3a3a; padding-bottom: 5px; color: #f2f2f2; font-size: 20pt; font-weight: 300; caret-color: @accent; }
+.canvas .title { background: none; border: none; box-shadow: inset 0 -1px #3a3a3a; padding-bottom: 6px; color: #f2f2f2; font-size: 20pt; font-weight: 300; caret-color: @accent; }
 .outline { border: 1px solid transparent; border-radius: 4px; }
 .outline:hover { border-color: #343434; }
 .outline:focus-within { border-color: #4a4a4a; }
@@ -71,7 +71,7 @@ menubutton.tab { padding: 0; }
 .canvas.light, .canvas.light > viewport { background: #fff; color: #222; }
 .canvas.light textview, .canvas.light textview text { color: #222; }
 .canvas.light textview text selection, .canvas.light .title > selection { background: #bfe0cf; color: #222; }
-.canvas.light .title { color: #1c1c1c; border-bottom-color: #d5d5d5; }
+.canvas.light .title { color: #1c1c1c; box-shadow: inset 0 -1px #d5d5d5; }
 .canvas.light .outline:hover { border-color: #e2e2e2; }
 .canvas.light .outline:focus-within { border-color: #c4c4c4; }
 .canvas.light .ntable, .canvas.light .ntable > label, .canvas.light .ntable > .cell { border-color: #bbb; }
@@ -109,3 +109,22 @@ menubutton.held > button { background: alpha(@accent, .28); }
 .form { padding: 18px; }
 button.symbol { min-width: 28px; min-height: 28px; padding: 0; font-size: 1.1em; }
 .commands > row { padding: 5px 8px; border-radius: 5px; }
+
+.date { font-size: 0.8em; opacity: 0.55; }
+/* Paper colours, dark and light. */
+.canvas.paper-yellow > viewport { background: #26231a; }
+.canvas.paper-green > viewport { background: #1a241d; }
+.canvas.paper-blue > viewport { background: #192129; }
+.canvas.paper-purple > viewport { background: #211c29; }
+.canvas.paper-pink > viewport { background: #281c22; }
+.canvas.paper-grey > viewport { background: #262626; }
+.canvas.light.paper-yellow > viewport { background: #fdf8dc; }
+.canvas.light.paper-green > viewport { background: #e9f6ea; }
+.canvas.light.paper-blue > viewport { background: #e8f1fb; }
+.canvas.light.paper-purple > viewport { background: #f2ecfa; }
+.canvas.light.paper-pink > viewport { background: #fdecf2; }
+.canvas.light.paper-grey > viewport { background: #efefef; }
+
+.reader textview, .reader textview text { background: #161616; color: #e6e6e6; }
+.reader.sepia textview, .reader.sepia textview text { background: #f4ecd8; color: #3b3226; }
+.reader.white textview, .reader.white textview text { background: #fff; color: #1a1a1a; }
