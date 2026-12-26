@@ -42,6 +42,7 @@ pub struct State {
     typing: RefCell<Option<(i32, Style)>>,
     /// Left, top and width on the page.
     place: Cell<(f32, f32, f32)>,
+    hooks: OnceCell<Rc<Hooks>>,
     /// Set for table cells, which hold plain paragraphs only.
     parent: Option<WeakTable>,
 }
@@ -53,9 +54,8 @@ pub struct Hooks {
     pub embed: Box<dyn Fn(&Unit, &View) -> gtk::Widget>,
     pub changed: Box<dyn Fn()>,
     pub focused: Box<dyn Fn(&Outline)>,
-    /// Called before (false) and after (true) rows, columns or the look of a
-    /// table change.
-    pub reshaped: Box<dyn Fn(bool)>,
+    /// Called before and after a change that is a step of its own in undo.
+    pub reshaped: Box<dyn Fn()>,
     /// Added to the right-click menu of table cells.
     pub cell_menu: gtk::gio::Menu,
 }
@@ -66,7 +66,7 @@ impl Hooks {
             embed: Box::new(|_, _| gtk::Label::new(None).upcast()),
             changed: Box::new(|| {}),
             focused: Box::new(|_| {}),
-            reshaped: Box::new(|_| {}),
+            reshaped: Box::new(|| {}),
             cell_menu: gtk::gio::Menu::new(),
         }
     }
@@ -386,6 +386,7 @@ impl Outline {
     /// `embed` supplies the widget that shows an opaque unit.
     pub fn new(item: &Item, table: &gtk::TextTagTable, hooks: Rc<Hooks>, parent: Option<WeakTable>) -> Outline {
         let buf = gtk::TextBuffer::new(Some(table));
+        buf.set_enable_undo(false); // the window keeps one history for everything
         let view: NoteView = glib::Object::builder()
             .property("buffer", &buf)
             .property("wrap-mode", gtk::WrapMode::WordChar)
@@ -400,6 +401,7 @@ impl Outline {
             view.set_extra_menu(Some(&hooks.cell_menu));
         }
         let st = Rc::new(State { place: Cell::new((item.x, item.y, item.w)), parent, ..State::default() });
+        let _ = st.hooks.set(hooks.clone());
         let _ = view.imp().state.set(st.clone());
         let o = Outline { view, item: Item { units: vec![], ..item.clone() }, st };
         o.load(&item.units, &hooks);
@@ -455,6 +457,9 @@ impl Outline {
         let metas = self.st.metas.borrow();
         metas.iter().find(|m| m.table.as_ref().is_some_and(|o| o.widget() == t.widget())).map(|m| m.unit.clone())
     }
+    pub fn table_of(&self, unit: &str) -> Option<TableView> {
+        self.st.metas.borrow().iter().find(|m| m.unit == unit)?.table.clone()
+    }
     /// Index of the unit with the cursor, and whether it is an empty line.
     pub fn cursor_unit(&self) -> (usize, bool) {
         let b = self.buffer();
@@ -471,7 +476,6 @@ impl Outline {
     fn load(&self, units: &[Unit], hooks: &Rc<Hooks>) {
         let buf = self.buffer();
         self.st.loading.set(true);
-        buf.begin_irreversible_action();
         let mut metas = vec![];
         for u in units {
             if let Body::Opaque(v) = &u.body {
@@ -512,7 +516,6 @@ impl Outline {
         let n = metas.len();
         *self.st.metas.borrow_mut() = metas;
         self.restyle(0, n);
-        buf.end_irreversible_action();
         self.st.loading.set(false);
     }
 
@@ -652,7 +655,7 @@ impl Outline {
             o.view.queue_draw();
             (hooks.changed)();
             let me = o.downgrade();
-            // Outside the signal, so undo history stays consistent.
+            // Outside the signal, which is about another edit.
             glib::idle_add_local_once(move || {
                 let Some(o) = me.upgrade() else { return };
                 let buf = o.buffer();
@@ -776,7 +779,20 @@ impl Outline {
         }
     }
 
+    /// Make what `f` does one step of its own in undo.
+    fn step(&self, f: impl FnOnce()) {
+        let hooks = self.st.hooks.get().unwrap();
+        (hooks.reshaped)();
+        f();
+        (hooks.changed)();
+        (hooks.reshaped)();
+    }
+
     fn edit_lines(&self, a: usize, b: usize, f: impl Fn(&mut Line)) {
+        self.step(|| self.change_lines(a, b, f));
+    }
+
+    fn change_lines(&self, a: usize, b: usize, f: impl Fn(&mut Line)) {
         for m in self.st.metas.borrow_mut().iter_mut().take(b + 1).skip(a).filter(|m| m.opaque.is_none()) {
             let was = m.line.kind;
             f(&mut m.line);
@@ -800,7 +816,7 @@ impl Outline {
             buf.place_cursor(&buf.iter_at_offset(at));
         }
         self.restyle(a, b + 1);
-        buf.emit_by_name::<()>("changed", &[]);
+        self.view.queue_draw();
     }
 
     /// Toggle a paragraph kind on the selected lines.
@@ -862,12 +878,7 @@ impl Outline {
         // On unless the whole selection already has it.
         let mut end = a;
         let all = a.has_tag(&t) && (!end.forward_to_tag_toggle(Some(&t)) || end >= b);
-        if all {
-            buf.remove_tag(&t, &a, &b)
-        } else {
-            buf.apply_tag(&t, &a, &b)
-        }
-        buf.emit_by_name::<()>("changed", &[]);
+        self.step(|| if all { buf.remove_tag(&t, &a, &b) } else { buf.apply_tag(&t, &a, &b) });
     }
 
     /// Read the outline back into the page model.

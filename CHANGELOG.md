@@ -8,6 +8,7 @@
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Insert and edit tables: rows, columns, shading, borders; Tab moves through the cells.
 - Click anywhere on a page to type there; move and resize text boxes. Undo covers this too.
+- One undo history for text, formatting, layout and handwriting, in the order you made the changes.
 - Black pens with coloured tips.
 - Hidden lists slide out when the pointer rests at the left edge.
 - One notebook at a time, with a switcher, coloured sections, and lists that can be hidden.

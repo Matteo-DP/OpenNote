@@ -26,13 +26,13 @@ impl Ui {
 
     pub(super) fn open_page(self: &Rc<Self>, id: &str) {
         self.save();
-        *self.layouts.borrow_mut() = Default::default();
         self.textures.borrow_mut().clear();
         let t = Instant::now();
         let doc = self.store.borrow().page(id);
         match doc {
             Ok(Some(d)) => {
                 self.show(id, d);
+                self.reset_history();
                 // Start at the top, not where the last page was left.
                 self.scroll.hadjustment().set_value(0.0);
                 self.scroll.vadjustment().set_value(0.0);
@@ -72,10 +72,10 @@ impl Ui {
         if d.same(&prev) {
             return; // only ids changed; saving translates them
         }
-        // Earlier arrangements do not have what just arrived.
-        *self.layouts.borrow_mut() = Default::default();
         let scroll = self.scroll.vadjustment().value();
         self.show(&id, d);
+        // Earlier states do not have what just arrived.
+        self.reset_history();
         let o = focus.and_then(|(i, at)| Some((self.page.borrow().as_ref()?.outlines().nth(i)?.clone(), at)));
         if let Some((o, at)) = o {
             o.buffer().place_cursor(&o.buffer().iter_at_offset(at));
@@ -95,12 +95,13 @@ impl Ui {
             .placeholder_text("Untitled page")
             .css_classes(["title"])
             .width_request(620)
+            .enable_undo(false) // see history.rs
             .build();
         canvas.put(&title, 48.0, 48.0);
         title.connect_changed(glib::clone!(
             #[weak(rename_to = ui)]
             self,
-            move |_| ui.touch()
+            move |_| ui.edited()
         ));
         let weak = Rc::downgrade(self);
         let hooks = Rc::new(Hooks {
@@ -115,20 +116,16 @@ impl Ui {
                 let weak = weak.clone();
                 move || {
                     if let Some(ui) = weak.upgrade() {
-                        ui.touch();
+                        ui.edited();
                     }
                 }
             }),
             reshaped: Box::new({
                 let weak = weak.clone();
-                move |done| match weak.upgrade() {
-                    Some(ui) if done => ui.last_edit.set(Last::Layout),
-                    Some(ui) => {
-                        if let Some(d) = ui.current() {
-                            ui.remember(d);
-                        }
+                move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.checkpoint();
                     }
-                    None => {}
                 }
             }),
             focused: Box::new(move |o| {
@@ -206,7 +203,7 @@ impl Ui {
                 ui,
                 move || {
                     ui.touch();
-                    ui.last_edit.set(Last::Ink);
+                    ui.ink_edited();
                 }
             )),
         );
@@ -411,7 +408,6 @@ impl Ui {
 
     /// The open page was edited; save after a short pause.
     pub(super) fn touch(self: &Rc<Self>) {
-        self.last_edit.set(Last::Text);
         if let Some(p) = self.page.borrow_mut().as_mut() {
             p.dirty = true;
         }
@@ -423,6 +419,7 @@ impl Ui {
                     self,
                     move || {
                         ui.timer.take();
+                        ui.pause();
                         ui.save();
                     }
                 ),

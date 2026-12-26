@@ -189,6 +189,33 @@ pub fn run() -> bool {
     ui.step_history(true);
     check!("and moved back", doc().items.last().unwrap().y, 390.0);
 
+    // One history for everything
+    let o = || ui.page.borrow().as_ref().unwrap().outlines().next().unwrap().clone();
+    let (text, inks) = (
+        || o().buffer().text(&o().buffer().start_iter(), &o().buffer().end_iter(), false).to_string(),
+        || doc().ink.len(),
+    );
+    let (start, drawn) = (text(), inks());
+    o().buffer().insert(&mut o().buffer().start_iter(), "one ");
+    let layer = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
+    let pen = crate::ink::Pen { color: "#1f1f1f".into(), width: 50, highlighter: false };
+    layer.begin(Some(&pen), 100.0, 600.0, 0.5);
+    layer.extend(120.0, 620.0, 0.5);
+    layer.finish();
+    o().buffer().select_range(&o().buffer().start_iter(), &o().buffer().iter_at_offset(3));
+    o().toggle_mark(Mark::Bold);
+    let bold = || doc().items[0].units[0].lines()[0].runs[0].style.bold;
+    check!("three kinds of edits", (text().starts_with("one "), inks(), bold()), (true, drawn + 1, true));
+    ui.step_history(true);
+    check!("undo takes the last first", (bold(), inks()), (false, drawn + 1));
+    ui.step_history(true);
+    check!("then the ink", (inks(), text().starts_with("one ")), (drawn, true));
+    ui.step_history(true);
+    check!("then the text", text(), start);
+    (0..3).for_each(|_| ui.step_history(false));
+    check!("redo brings back all of it", (text().starts_with("one "), inks(), bold()), (true, drawn + 1, true));
+    (0..3).for_each(|_| ui.step_history(true));
+
     // Drawing tools
     let act = |name: &str, v: Option<&str>| {
         gio::prelude::ActionGroupExt::activate_action(&ui.win, name, v.map(|v| v.to_variant()).as_ref())

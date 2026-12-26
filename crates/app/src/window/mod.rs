@@ -3,6 +3,7 @@
 mod blocks;
 mod build;
 mod dialogs;
+mod history;
 mod insert;
 mod lists;
 mod page;
@@ -65,14 +66,6 @@ enum Tool {
     Eraser,
 }
 
-/// What undo should take back first.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Last {
-    Text,
-    Ink,
-    Layout,
-}
-
 struct Open {
     id: String,
     /// What the store and this editor last agreed on.
@@ -128,9 +121,7 @@ pub struct Ui {
     /// Whether the lists were docked before full page view.
     docked: Cell<bool>,
     full: Cell<bool>,
-    last_edit: Cell<Last>,
-    /// Earlier and later arrangements of the open page.
-    layouts: RefCell<(Vec<Doc>, Vec<Doc>)>,
+    history: RefCell<history::History>,
     /// Pictures of the open page, ready to draw.
     textures: RefCell<HashMap<String, gdk::Texture>>,
     /// Pictures and files waiting for a download.
@@ -249,8 +240,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         drawer: Drawer::new(),
         docked: Cell::new(true),
         full: Cell::new(false),
-        last_edit: Cell::new(Last::Text),
-        layouts: RefCell::default(),
+        history: RefCell::default(),
         textures: RefCell::default(),
         waiting: RefCell::default(),
         saves: RefCell::default(),

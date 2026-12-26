@@ -1,6 +1,6 @@
 //! The blocks on the page: text boxes, and pictures or files beside them.
 //! Changes to their arrangement edit the page model and show it again, which
-//! takes a millisecond or two and gives undo for free.
+//! takes a millisecond or two.
 use super::*;
 
 /// Room above a text box for the bar to drag it by.
@@ -67,16 +67,6 @@ impl Ui {
         self.page.borrow().as_ref().filter(|p| p.ink.is_some()).map(|p| p.doc(false))
     }
 
-    /// Remember the arrangement before a change, for undo.
-    pub(super) fn remember(&self, before: Doc) {
-        let mut u = self.layouts.borrow_mut();
-        u.0.push(before);
-        u.1.clear();
-        if u.0.len() > 50 {
-            u.0.remove(0);
-        }
-    }
-
     /// Change the page model and show the result.
     pub(super) fn restructure(self: &Rc<Self>, f: impl FnOnce(&mut Doc)) {
         let Some(before) = self.current() else { return };
@@ -85,8 +75,8 @@ impl Ui {
         if d == before {
             return;
         }
-        self.remember(before);
         self.replace(d);
+        self.rearranged(before);
     }
 
     /// Show another state of the open page, and save it.
@@ -106,21 +96,6 @@ impl Ui {
         self.scroll.hadjustment().set_value(at.0);
         self.scroll.vadjustment().set_value(at.1);
         self.touch();
-        self.last_edit.set(Last::Layout);
-    }
-
-    /// Step through arrangements. Returns false when there are none.
-    pub(super) fn step_layout(self: &Rc<Self>, back: bool) -> bool {
-        let Some(now) = self.current() else { return false };
-        let to = {
-            let u = &mut *self.layouts.borrow_mut();
-            let (from, to) = if back { (&mut u.0, &mut u.1) } else { (&mut u.1, &mut u.0) };
-            let Some(d) = from.pop() else { return false };
-            to.push(now);
-            d
-        };
-        self.replace(to);
-        true
     }
 
     /// Put a block in the text at the cursor, or on the page by itself.
@@ -197,7 +172,7 @@ impl Ui {
             d.items.push(item);
             // An empty box is no change yet, so there is nothing to undo.
             self.replace(d);
-            self.last_edit.set(Last::Text);
+            self.pause();
         }
         self.focus_box(&id);
     }
@@ -374,9 +349,8 @@ impl Ui {
         if self.current().is_none_or(|d| d == before) {
             return;
         }
-        self.remember(before);
+        self.rearranged(before);
         self.touch();
-        self.last_edit.set(Last::Layout);
         self.place_pictures();
     }
 

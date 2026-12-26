@@ -104,9 +104,6 @@ pub fn run() -> bool {
     b.delete(&mut b.iter_at_line(0).unwrap(), &mut b.iter_at_line(1).unwrap());
     settle();
     check!("deleting a whole line keeps the next one", show(&o)[0].starts_with("p1 "), true);
-    b.undo();
-    settle();
-    check!("undo restores the text", show(&o)[0].contains("Head"), true);
 
     let (_, o) = outline();
     let b = o.buffer();

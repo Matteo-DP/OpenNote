@@ -106,7 +106,7 @@ impl TableView {
     }
 
     fn change(&self, at: (usize, usize), f: impl FnOnce(&mut Table)) {
-        (self.0.hooks.reshaped)(false);
+        (self.0.hooks.reshaped)();
         let mut t = self.get();
         f(&mut t);
         self.set(t);
@@ -120,7 +120,7 @@ impl TableView {
             });
         }
         (self.0.hooks.changed)();
-        (self.0.hooks.reshaped)(true);
+        (self.0.hooks.reshaped)();
     }
 
     pub fn insert_row(&self, y: usize) {

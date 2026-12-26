@@ -8,20 +8,6 @@ impl Ui {
         self.show_status();
     }
 
-    /// Undo or redo the last kind of change that was made.
-    pub(super) fn step_history(self: &Rc<Self>, back: bool) {
-        let ink = self.page.borrow().as_ref().and_then(|p| p.ink.clone());
-        let done = match self.last_edit.get() {
-            Last::Ink => ink.is_some_and(|i| if back { i.undo() } else { i.redo() }),
-            Last::Layout => self.step_layout(back),
-            Last::Text => false,
-        };
-        let focus = self.focus.borrow().clone();
-        if let Some(o) = focus.filter(|_| !done) {
-            if back { o.buffer().undo() } else { o.buffer().redo() }
-        }
-    }
-
     /// Zoom while the point (x, y) of the visible area stays where it is.
     pub(super) fn zoom_at(&self, level: f32, x: f64, y: f64) {
         let old = self.desk.level();
