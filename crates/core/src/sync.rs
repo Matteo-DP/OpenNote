@@ -1,0 +1,429 @@
+//! Sync engine. Two worker threads share one client and one request budget:
+//! one serves the user (open, send, images), one keeps the store up to date.
+use crate::{
+    Error, Result,
+    auth::Tokens,
+    doc::Doc,
+    graph::{Client, Priority},
+    html, ink, merge,
+    store::{Pending, Store, now, parse_base},
+};
+use sha2::{Digest, Sha256};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    },
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Tree,
+    Pages(String),
+    Page(String),
+    Renamed(String, String),
+    Resource {
+        url: String,
+        path: PathBuf,
+    },
+    Status(String),
+    SignedOut,
+    /// Open this address in a browser.
+    Browse(String),
+}
+
+pub enum Cmd {
+    Open(String),
+    Section(String),
+    Resource(String),
+    /// Local edits are waiting.
+    Push,
+    SignIn,
+    Refresh,
+}
+
+pub type Notify = Arc<dyn Fn(Event) + Send + Sync>;
+
+const REFRESH: Duration = Duration::from_secs(60);
+/// Each send costs about four requests out of 380 an hour.
+const PUSH_EVERY: Duration = Duration::from_secs(20);
+/// Wait for a pause in writing before replacing a page.
+pub const INK_QUIET: i64 = 45;
+const RELIST: i64 = 30 * 60;
+
+pub struct Engine {
+    front: Sender<Cmd>,
+    back: Sender<()>,
+    live: Arc<AtomicBool>,
+}
+
+impl Drop for Engine {
+    /// Stops downloads from reaching the store, e.g. after signing out.
+    fn drop(&mut self) {
+        self.live.store(false, Ordering::Relaxed);
+    }
+}
+
+impl Engine {
+    pub fn start(client: Client, store: &Store, cache: PathBuf, notify: Notify) -> Result<Engine> {
+        std::fs::create_dir_all(&cache)?;
+        let client = Arc::new(client);
+        let (front, rx) = channel();
+        let (back, brx) = channel();
+        let ready = Arc::new(AtomicBool::new(true));
+        let mk = |store: Store| Worker {
+            client: client.clone(),
+            store,
+            cache: cache.clone(),
+            notify: notify.clone(),
+            signed_in: ready.clone(),
+            ink_quiet: INK_QUIET,
+        };
+        let (mut a, mut b) = (mk(store.sibling()?), mk(store.sibling()?));
+        let wake = back.clone();
+        std::thread::Builder::new().name("sync-user".into()).spawn(move || a.serve(rx, wake))?;
+        std::thread::Builder::new().name("sync-back".into()).spawn(move || b.background(brx))?;
+        Ok(Engine { front, back, live: ready })
+    }
+    pub fn send(&self, c: Cmd) {
+        if matches!(c, Cmd::Refresh) {
+            let _ = self.back.send(());
+        }
+        let _ = self.front.send(c);
+    }
+}
+
+pub struct Worker {
+    pub client: Arc<Client>,
+    pub store: Store,
+    pub cache: PathBuf,
+    pub notify: Notify,
+    pub signed_in: Arc<AtomicBool>,
+    /// Seconds without edits before handwriting is sent.
+    pub ink_quiet: i64,
+}
+
+pub fn cache_path(dir: &Path, url: &str) -> PathBuf {
+    dir.join(Sha256::digest(url).iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+impl Worker {
+    fn check_live(&self) -> Result<()> {
+        if self.signed_in.load(Ordering::Relaxed) { Ok(()) } else { Err(Error::SignedOut) }
+    }
+
+    fn status(&self, s: impl Into<String>) {
+        (self.notify)(Event::Status(s.into()));
+    }
+
+    fn report(&self, r: Result<()>) {
+        match r {
+            Ok(()) => {}
+            Err(Error::SignedOut) => {
+                if self.signed_in.swap(false, Ordering::Relaxed) {
+                    (self.notify)(Event::SignedOut);
+                }
+            }
+            Err(Error::Offline(_)) => self.status("Offline. Changes are saved here and sent later"),
+            Err(Error::Budget) => self.status("Paused by the hourly request limit"),
+            Err(e) => self.status(e.to_string()),
+        }
+    }
+
+    fn serve(&mut self, rx: Receiver<Cmd>, wake: Sender<()>) {
+        let mut last_push = Instant::now() - Duration::from_secs(60);
+        loop {
+            // Batch keystrokes: wait for a pause before sending.
+            let cmd = match rx.recv_timeout(Duration::from_secs(3)) {
+                Ok(c) => Some(c),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            let r = match cmd {
+                Some(Cmd::SignIn) => {
+                    let n = self.notify.clone();
+                    let r = self.client.sign_in(|u| n(Event::Browse(u.into())));
+                    if r.is_ok() {
+                        self.signed_in.store(true, Ordering::Relaxed);
+                        self.status("Signed in");
+                        let _ = wake.send(());
+                    }
+                    r
+                }
+                _ if !self.signed_in.load(Ordering::Relaxed) => continue,
+                Some(Cmd::Open(id)) => self.open(&id),
+                Some(Cmd::Section(id)) => self.list(Priority::Interactive, &id, ""),
+                Some(Cmd::Resource(url)) => self.resource(&url),
+                Some(Cmd::Push | Cmd::Refresh) => continue,
+                None if last_push.elapsed() >= PUSH_EVERY => {
+                    let r = self.push_all();
+                    last_push = Instant::now();
+                    r
+                }
+                None => continue,
+            };
+            self.report(r);
+        }
+    }
+
+    fn background(&mut self, rx: Receiver<()>) {
+        loop {
+            if self.signed_in.load(Ordering::Relaxed) {
+                let r = self.refresh();
+                if r.is_ok() {
+                    self.summary();
+                }
+                self.report(r);
+            }
+            if let Err(RecvTimeoutError::Disconnected) = rx.recv_timeout(REFRESH) {
+                return;
+            }
+        }
+    }
+
+    fn summary(&self) {
+        let s = match (self.store.pending_count(), self.store.errors()) {
+            (_, Ok(Some(e))) => format!("Not sent: {e}"),
+            (Ok(0), _) => "Up to date".into(),
+            (Ok(n), _) => format!("{n} page{} waiting to be sent", if n == 1 { "" } else { "s" }),
+            _ => return,
+        };
+        self.status(s);
+    }
+
+    /// One background pass: hierarchy, changed page lists, changed pages.
+    pub fn refresh(&mut self) -> Result<()> {
+        let nodes = self.client.nodes(Priority::Background)?;
+        self.check_live()?;
+        if self.store.set_nodes(&nodes)? {
+            (self.notify)(Event::Tree);
+        }
+        for (id, modified) in self.store.stale_sections(RELIST)? {
+            self.list(Priority::Background, &id, &modified)?;
+        }
+        loop {
+            let stale = self.store.stale_pages(20)?;
+            if stale.is_empty() {
+                return Ok(());
+            }
+            for id in stale {
+                match self.fetch(Priority::Background, &id) {
+                    Err(Error::Http(s, m)) => self.store.defer(&id, 900, if s == 404 { "" } else { &m })?,
+                    r => r?,
+                }
+            }
+        }
+    }
+
+    fn list(&mut self, p: Priority, section: &str, seen: &str) -> Result<()> {
+        let pages = self.client.pages(p, section)?;
+        self.check_live()?;
+        if self.store.set_pages(section, seen, &pages)? {
+            (self.notify)(Event::Pages(section.into()));
+        }
+        Ok(())
+    }
+
+    fn fetch(&mut self, p: Priority, id: &str) -> Result<()> {
+        // Read the stamp first: a change during the download triggers another.
+        let modified = self.store.modified(id)?;
+        let html = self.client.content(p, id)?;
+        self.check_live()?;
+        if self.store.set_base(id, &html, &modified)? {
+            (self.notify)(Event::Page(id.into()));
+        }
+        Ok(())
+    }
+
+    fn open(&mut self, id: &str) -> Result<()> {
+        if id.starts_with("local:") || self.store.is_current(id)? {
+            return Ok(());
+        }
+        self.fetch(Priority::Interactive, id)
+    }
+
+    fn resource(&mut self, url: &str) -> Result<()> {
+        let path = cache_path(&self.cache, url);
+        if !path.exists() {
+            let data = self.client.resource(url)?;
+            let tmp = path.with_extension("tmp");
+            std::fs::write(&tmp, data)?;
+            std::fs::rename(&tmp, &path)?;
+        }
+        (self.notify)(Event::Resource { url: url.into(), path });
+        Ok(())
+    }
+
+    pub fn push_all(&mut self) -> Result<()> {
+        let work = self.store.pending()?;
+        if work.is_empty() {
+            return Ok(());
+        }
+        for p in work {
+            let id = p.id.clone();
+            match self.push(p) {
+                Err(Error::Http(_, m)) => {
+                    self.store.unmark_pushed(&id)?;
+                    self.store.defer(&id, 300, &m)?;
+                }
+                r => r?,
+            }
+        }
+        self.summary();
+        Ok(())
+    }
+
+    fn push(&mut self, mut p: Pending) -> Result<()> {
+        let id = &p.id;
+        let new = id.starts_with("local:");
+        if p.deleted && !new {
+            self.client.delete(id)?;
+            // Also the older version, if it was still waiting to be replaced.
+            if !p.supersedes.is_empty() {
+                self.client.delete(&p.supersedes)?;
+            }
+            return self.store.forget_page(id);
+        }
+        if p.pushed.is_some() {
+            if new {
+                // Creation was interrupted. Repeating it may duplicate the
+                // page, which is better than losing it.
+                return self.store.unmark_pushed(id);
+            }
+            return self.confirm(&p);
+        }
+        let Some(local) = p.local.take() else { return Ok(()) };
+        if new {
+            if p.deleted {
+                return self.store.forget_page(id);
+            }
+            self.store.mark_pushed(id, None, &local)?;
+            let made = self.client.create(&p.section, &html::render_page(&local), &local.ink);
+            let (real, modified) = made.inspect_err(|_| {
+                let _ = self.store.unmark_pushed(id);
+            })?;
+            self.store.rename_page(id, &real, &modified)?;
+            self.store.mark_acked(&real)?;
+            (self.notify)(Event::Renamed(id.clone(), real));
+            return Ok(());
+        }
+        let base = p.base.as_deref().map(parse_base).transpose()?.unwrap_or_default();
+        if !ink::same(&base.ink, &local.ink) {
+            return self.push_ink(&p, local);
+        }
+        // Someone else may have added ink the service does not show us, so
+        // this page can no longer be rewritten safely.
+        if !p.owned.is_empty() && self.client.stamp(id)? != p.owned {
+            self.store.set_owned(id, "")?;
+        }
+        let fresh_html = self.client.content(Priority::Interactive, id)?;
+        let fresh = html::parse(&fresh_html);
+        let ops = merge::plan(&base, &local, &fresh);
+        // Once the server differs from the pre-update copy, we have landed.
+        self.store.mark_pushed(id, Some(&fresh_html), &local)?;
+        if ops.is_empty() {
+            self.store.settle(id, &fresh_html)?;
+            (self.notify)(Event::Page(id.clone()));
+            return Ok(());
+        }
+        match self.client.patch(id, &ops) {
+            Ok(()) => self.store.mark_acked(id),
+            // The request may have arrived; `confirm` finds out.
+            Err(e @ Error::Offline(_)) => Err(e),
+            Err(e) => {
+                self.store.unmark_pushed(id)?;
+                Err(e)
+            }
+        }
+    }
+
+    /// Handwriting can be sent only with a new page. So write a new version,
+    /// verify it (see `confirm`), and only then delete the old one.
+    fn push_ink(&mut self, p: &Pending, mut local: Doc) -> Result<()> {
+        if p.owned.is_empty() {
+            self.store.defer(&p.id, 3600, "this page cannot take handwriting; make a copy of it")?;
+            return Ok(());
+        }
+        let quiet = now() - p.edited_at;
+        if quiet < self.ink_quiet {
+            return self.store.defer(&p.id, self.ink_quiet - quiet, "");
+        }
+        let current = self.client.stamp(&p.id)? == p.owned;
+        if !current && !local.title.ends_with("(Quire)") {
+            // Changed elsewhere: leave that version alone and keep both.
+            let was = local.clone();
+            local.title = format!("{} (Quire)", local.title).trim().into();
+            self.store.save_local(&p.id, &was, &local)?;
+        }
+        let (real, modified) = self.client.create(&p.section, &html::render_page(&local), &local.ink)?;
+        self.store.mark_pushed(&p.id, None, &local)?;
+        self.store.rename_page(&p.id, &real, &modified)?;
+        self.store.set_owned(&real, "")?;
+        self.store.set_supersedes(&real, if current { &p.id } else { "" })?;
+        self.store.mark_acked(&real)?;
+        (self.notify)(Event::Renamed(p.id.clone(), real));
+        if !current {
+            self.status("This page also changed on another device. Both versions were kept");
+        }
+        Ok(())
+    }
+
+    /// The service applies updates with a delay. Wait until they show up
+    /// rather than letting the old text flash back.
+    fn confirm(&mut self, p: &Pending) -> Result<()> {
+        let html = match self.client.content(Priority::Interactive, &p.id) {
+            // A page that was just created may not be readable yet.
+            Err(Error::Http(404, _)) if p.acked && now() - p.pushed_at < 120 => {
+                return self.store.defer(&p.id, 5, "");
+            }
+            r => r?,
+        };
+        let landed = match &p.sent_over {
+            Some(b) => !html::parse(b).same(&html::parse(&html)),
+            None => true,
+        };
+        let age = now() - p.pushed_at;
+        let created = p.sent_over.is_none();
+        if let Some(sent) = p.pushed.as_ref().filter(|_| created) {
+            // Until every stroke is on the server, our copy is the only one.
+            let got = html::parse(&html);
+            let words = |d: &Doc| d.plain().split_whitespace().map(String::from).collect::<Vec<_>>();
+            if !ink::covers(&got.ink, &sent.ink) || words(&got) != words(sent) {
+                return if age < 300 {
+                    self.store.defer(&p.id, (age / 2).clamp(3, 60), "")
+                } else {
+                    self.store.defer(&p.id, 3600, "the server copy is incomplete; nothing was deleted")
+                };
+            }
+            let stamp = self.client.stamp(&p.id)?;
+            if !p.supersedes.is_empty() {
+                self.client.delete(&p.supersedes)?;
+                self.store.set_supersedes(&p.id, "")?;
+            }
+            self.store.set_owned(&p.id, &stamp)?;
+        } else if landed && !p.owned.is_empty() {
+            let stamp = self.client.stamp(&p.id)?;
+            self.store.set_owned(&p.id, &stamp)?;
+        }
+        if landed || (p.acked && age > 600) {
+            self.store.settle(&p.id, &html)?;
+            (self.notify)(Event::Page(p.id.clone()));
+            Ok(())
+        } else if !p.acked && age > 60 {
+            self.store.unmark_pushed(&p.id) // it never arrived: send again
+        } else {
+            self.store.defer(&p.id, (age / 2).clamp(3, 60), "")
+        }
+    }
+}
+
+/// Remove the sign-in and every note stored on this computer.
+pub fn sign_out(tokens: &Tokens, cache: &Path, store: &mut Store) -> Result<()> {
+    tokens.clear();
+    let _ = std::fs::remove_dir_all(cache);
+    std::fs::create_dir_all(cache)?;
+    store.wipe()
+}

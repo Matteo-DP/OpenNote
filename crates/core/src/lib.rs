@@ -8,6 +8,7 @@ pub mod html;
 pub mod ink;
 pub mod merge;
 pub mod store;
+pub mod sync;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
