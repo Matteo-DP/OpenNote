@@ -414,6 +414,12 @@ impl Worker {
                     self.store.defer(&p.id, 3600, "the server copy is incomplete; nothing was deleted")
                 };
             }
+            // The new version has new addresses for the pictures we already
+            // have. Keep our copies: requests are scarce, and the originals
+            // do not lose quality by being converted again and again.
+            for (ours, theirs) in sent.matching_attachments(&got) {
+                let _ = std::fs::hard_link(cache_path(&self.cache, ours), cache_path(&self.cache, theirs));
+            }
             let stamp = self.client.stamp(&p.id)?;
             if !p.supersedes.is_empty() {
                 self.client.delete(&p.supersedes)?;

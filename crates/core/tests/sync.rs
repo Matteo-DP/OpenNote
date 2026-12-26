@@ -29,6 +29,7 @@ struct Server {
     requests: usize,
     ink: HashMap<String, String>,
     files: HashMap<String, String>,
+    file_reads: usize,
     drop_ink: bool,
     made: usize,
 }
@@ -130,10 +131,13 @@ impl Server {
                 let v = if self.paged { &v[1..] } else { &v[..] };
                 (200, serde_json::json!({ "value": v }).to_string())
             }
-            ("GET", ["resources", id, ..]) => match self.files.get(*id) {
-                Some(f) => (200, f.clone()),
-                None => (404, "{}".into()),
-            },
+            ("GET", ["resources", id, ..]) => {
+                self.file_reads += 1;
+                match self.files.get(*id) {
+                    Some(f) => (200, f.clone()),
+                    None => (404, "{}".into()),
+                }
+            }
             ("GET", ["pages", id, "content", ..]) => match self.pages.get(*id) {
                 Some(p) if self.ink.contains_key(*id) => (
                     200,
@@ -622,8 +626,6 @@ fn pictures_and_files_survive_copying_and_every_new_version() {
     r.draw(&id, |i| i.push(stroke(100)));
     r.sync();
     assert_eq!(r.texts("made1"), ["text"]);
-    // The next version must read the pictures of this one, not of the original.
-    r.srv.lock().unwrap().files.retain(|k, _| k.starts_with("made1-"));
     let prev = r.doc("made1");
     r.draw("made1", |i| i.push(stroke(3000)));
     r.w.push_all().unwrap();
@@ -639,7 +641,8 @@ fn pictures_and_files_survive_copying_and_every_new_version() {
     let s = r.srv.lock().unwrap();
     let mut files: Vec<_> = s.files.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     files.sort();
-    assert_eq!(files, [("made3-0", "PHOTO"), ("made3-1", "NOTES")]);
+    assert_eq!(files, [("a", "PHOTO"), ("b", "NOTES"), ("made3-0", "PHOTO"), ("made3-1", "NOTES")]);
+    assert_eq!(s.file_reads, 2, "each picture is downloaded once, not for every version");
     assert_eq!((s.pages.len(), last.items[1].x), (2, 9.0));
 }
 

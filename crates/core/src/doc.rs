@@ -158,6 +158,20 @@ fn same_text(a: &str, b: &str) -> bool {
     a.chars().map(n).eq(b.chars().map(n))
 }
 
+impl View {
+    /// Looks the same. Addresses and descriptions are left out: the service
+    /// changes them with every version of a page.
+    pub fn same(&self, o: &View) -> bool {
+        match (self, o) {
+            (View::Image { w, h, .. }, View::Image { w: w2, h: h2, .. }) => {
+                (w - w2).abs() <= 2.0 && (h - h2).abs() <= 2.0
+            }
+            (View::File { name, .. }, View::File { name: n2, .. }) => name == n2,
+            _ => self == o,
+        }
+    }
+}
+
 impl Unit {
     pub fn lines(&self) -> &[Line] {
         match &self.body {
@@ -175,7 +189,7 @@ impl Unit {
     /// Same content, ignoring ids.
     pub fn same(&self, o: &Unit) -> bool {
         match (&self.body, &o.body) {
-            (Body::Opaque(a), Body::Opaque(b)) => a == b,
+            (Body::Opaque(a), Body::Opaque(b)) => a.same(b),
             (Body::Text(a), Body::Text(b)) => a.same(b),
             (Body::List(a), Body::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same(b)),
             _ => false,
@@ -234,6 +248,28 @@ impl Doc {
             })
             .collect()
     }
+    /// Pairs of (address here, address there) for resources that are certainly
+    /// the same in another version: same kind, size, place and order.
+    pub fn matching_attachments<'a>(&'a self, o: &'a Doc) -> Vec<(&'a str, &'a str)> {
+        let list = |d: &'a Doc| {
+            d.items
+                .iter()
+                .flat_map(|i| i.units.iter().map(move |u| (i, u)))
+                .filter_map(|(i, u)| match &u.body {
+                    Body::Opaque(v @ (View::Image { src: a, .. } | View::File { url: a, .. })) => {
+                        Some((i, v, a.as_str()))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let (a, b) = (list(self), list(o));
+        if a.len() != b.len() {
+            return vec![];
+        }
+        let near = |a: &Item, b: &Item| (a.x - b.x).abs() <= 2.0 && (a.y - b.y).abs() <= 2.0;
+        a.iter().zip(&b).filter(|(a, b)| near(a.0, b.0) && a.1.same(b.1)).map(|(a, b)| (a.2, b.2)).collect()
+    }
     /// Whether a new page can hold everything on this one.
     pub fn portable(&self) -> bool {
         self.units().all(|u| !matches!(u.body, Body::Opaque(View::Text(_))))
@@ -290,5 +326,26 @@ mod tests {
         l.push("", Style { bold: true, ..Default::default() });
         l.push("c", Style { bold: true, ..Default::default() });
         assert_eq!((l.runs.len(), l.text().as_str()), (2, "abc"));
+    }
+
+    #[test]
+    fn attachments_match_only_when_certain() {
+        let pic = |src: &str, y: f32, w: f32| Item {
+            y,
+            units: vec![Unit {
+                id: String::new(),
+                body: Body::Opaque(View::Image { src: src.into(), w, h: 10.0, alt: String::new() }),
+            }],
+            ..Default::default()
+        };
+        let doc = |v: Vec<Item>| Doc { items: v, ..Default::default() };
+        let a = doc(vec![pic("1", 0.0, 50.0), pic("2", 90.0, 50.0)]);
+        assert_eq!(
+            a.matching_attachments(&doc(vec![pic("x", 1.0, 50.0), pic("y", 90.0, 51.0)])),
+            [("1", "x"), ("2", "y")]
+        );
+        assert_eq!(a.matching_attachments(&doc(vec![pic("y", 90.0, 50.0), pic("x", 0.0, 50.0)])), [], "swapped");
+        assert_eq!(a.matching_attachments(&doc(vec![pic("x", 0.0, 50.0)])), [], "one is missing");
+        assert!(a.same(&doc(vec![pic("x", 0.0, 50.0), pic("y", 90.0, 50.0)])), "new addresses are not a change");
     }
 }
