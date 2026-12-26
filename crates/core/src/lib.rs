@@ -3,6 +3,7 @@
 pub mod doc;
 pub mod html;
 pub mod ink;
+pub mod merge;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
