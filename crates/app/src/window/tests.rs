@@ -165,6 +165,8 @@ pub fn run() -> bool {
         b.last_child().and_downcast::<gtk::Popover>().is_some_and(|p| p.is_visible())
     };
     check!("choosing it again opens its settings", open(&ui), true);
+    let pop = ui.pens_box.observe_children().item(2).and_downcast::<gtk::Widget>().unwrap().last_child().unwrap();
+    check!("on a solid background", pop.has_css_class("background"), true);
     ui.change_pen(2, |p| (p.width, p.color) = (200, "#138a86".into()));
     let n = ui.pens.borrow().len();
     ui.add_pen(true);

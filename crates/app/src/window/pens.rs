@@ -61,62 +61,63 @@ pub(super) fn read_pens(s: &str) -> Vec<Pen> {
     if v.is_empty() { default_pens() } else { v }
 }
 
-/// Draw one pen, tip up. The tip and band show its colour, the tip its width.
+/// Draw one pen, tip up: a black barrel, with the ink's colour on the tip.
 fn draw_pen(cr: &gtk::cairo::Context, w: f64, h: f64, pen: &Pen, held: bool) {
+    use gtk::cairo::{LineCap, LineJoin, LinearGradient};
     let c = gdk::RGBA::parse(&pen.color).unwrap_or(gdk::RGBA::BLACK);
     let ink = |cr: &gtk::cairo::Context| cr.set_source_rgb(c.red() as f64, c.green() as f64, c.blue() as f64);
     let top = if held { 3.0 } else { 9.0 };
-    let (mid, half) = (w / 2.0, 7.0);
-    let shoulder = top + 13.0;
-    let shape = |cr: &gtk::cairo::Context, points: &[(f64, f64)]| {
-        points.iter().for_each(|p| cr.line_to(p.0, p.1));
+    let (mid, half) = (w / 2.0, 7.5);
+    // Where the tip ends and where the barrel reaches its full width.
+    let (collar, shoulder) = (top + 9.0, top + 19.0);
+    let neck = if pen.highlighter { 5.0 } else { 3.6 };
+    let tip = |cr: &gtk::cairo::Context| {
+        if pen.highlighter {
+            cr.move_to(mid - neck, collar);
+            cr.line_to(mid - neck, top + 4.0);
+            cr.line_to(mid + neck, top);
+            cr.line_to(mid + neck, collar);
+        } else {
+            let r = 0.7 + (pen.width as f64 / 100.0).min(3.5) * 0.6;
+            cr.move_to(mid - neck, collar);
+            cr.line_to(mid - r, top + r);
+            cr.arc(mid, top + r, r, std::f64::consts::PI, 0.0);
+            cr.line_to(mid + neck, collar);
+        }
         cr.close_path();
     };
-    // Barrel
-    cr.rectangle(mid - half, shoulder, half * 2.0, h - shoulder);
-    if pen.highlighter {
-        ink(cr)
-    } else {
-        cr.set_source_rgb(0.93, 0.94, 0.92)
-    }
-    let _ = cr.fill();
-    cr.rectangle(mid + half - 4.0, shoulder, 4.0, h - shoulder);
-    cr.set_source_rgba(0.0, 0.0, 0.0, 0.13);
-    let _ = cr.fill();
-    // Cone
-    let tip = if pen.highlighter { 4.0 } else { 1.0 + (pen.width as f64 / 100.0).min(3.5) * 0.8 };
-    shape(cr, &[(mid - half, shoulder), (mid - tip, top + 4.0), (mid + tip, top + 4.0), (mid + half, shoulder)]);
-    cr.set_source_rgb(0.76, 0.79, 0.77);
-    let _ = cr.fill();
-    // Tip: slanted for a highlighter, round for a pen
-    ink(cr);
-    if pen.highlighter {
-        shape(cr, &[(mid - tip, top + 4.0), (mid - tip, top + 1.0), (mid + tip, top - 2.0), (mid + tip, top + 4.0)]);
-    } else {
-        cr.arc(mid, top + 4.0, tip, std::f64::consts::PI, 0.0);
-    }
-    let _ = cr.fill();
-    cr.rectangle(mid - half, shoulder + 3.0, half * 2.0, 5.0);
-    if pen.highlighter {
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.6)
-    } else {
-        ink(cr)
-    }
-    let _ = cr.fill();
-    // Outline, so white and dark pens show on any background
-    shape(
-        cr,
-        &[
-            (mid - half, h + 1.0),
-            (mid - half, shoulder),
-            (mid - tip, top + 4.0),
-            (mid + tip, top + 4.0),
-            (mid + half, shoulder),
-            (mid + half, h + 1.0),
-        ],
-    );
-    cr.set_source_rgba(0.35, 0.4, 0.38, 0.8);
+    let body = |cr: &gtk::cairo::Context| {
+        cr.move_to(mid - neck, collar);
+        cr.curve_to(mid - neck - 1.0, collar + 5.0, mid - half, shoulder - 5.0, mid - half, shoulder);
+        cr.line_to(mid - half, h + 2.0);
+        cr.line_to(mid + half, h + 2.0);
+        cr.line_to(mid + half, shoulder);
+        cr.curve_to(mid + half, shoulder - 5.0, mid + neck + 1.0, collar + 5.0, mid + neck, collar);
+        cr.close_path();
+    };
+    cr.set_line_join(LineJoin::Round);
     cr.set_line_width(1.0);
+    // Light from the left; the rim keeps black visible on a dark toolbar.
+    let shade = LinearGradient::new(mid - half, 0.0, mid + half, 0.0);
+    for (at, v) in [(0.0, 0.13), (0.28, 0.27), (0.5, 0.11), (1.0, 0.03)] {
+        shade.add_color_stop_rgb(at, v, v, v + 0.01);
+    }
+    body(cr);
+    let _ = cr.set_source(&shade);
+    let _ = cr.fill_preserve();
+    cr.set_source_rgba(0.56, 0.58, 0.6, 0.75);
+    let _ = cr.stroke();
+    tip(cr);
+    ink(cr);
+    let _ = cr.fill_preserve();
+    cr.set_source_rgba(0.56, 0.58, 0.6, 0.75);
+    let _ = cr.stroke();
+    // A glint along the barrel
+    cr.set_line_cap(LineCap::Round);
+    cr.set_line_width(1.2);
+    cr.move_to(mid - half + 3.2, shoulder + 1.0);
+    cr.line_to(mid - half + 3.2, h + 2.0);
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.16);
     let _ = cr.stroke();
 }
 
@@ -234,7 +235,7 @@ impl Ui {
     /// Thickness, colour and removal of one pen.
     pub(super) fn pen_settings(self: &Rc<Self>, i: usize) {
         let (Some(button), Some(pen)) = (self.pen_button(i), self.pens.borrow().get(i).cloned()) else { return };
-        let pop = gtk::Popover::builder().css_classes(["pen-settings"]).build();
+        let pop = gtk::Popover::new();
         pop.set_parent(&button);
         pop.connect_closed(|p| {
             let p = p.clone();
@@ -260,7 +261,7 @@ impl Ui {
             let mm = format!("{} mm", w as f32 / 100.0);
             let b = gtk::ToggleButton::builder()
                 .child(&dot)
-                .css_classes(["flat"])
+                .css_classes(["flat", "width"])
                 .tooltip_text(&mm)
                 .active(w == pen.width)
                 .build();
