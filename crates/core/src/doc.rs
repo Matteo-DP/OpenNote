@@ -44,8 +44,18 @@ pub enum Body {
 /// How to display a unit that we do not edit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum View {
-    Image { src: String, w: f32, h: f32, alt: String },
-    File { name: String, url: String },
+    Image {
+        src: String,
+        w: f32,
+        h: f32,
+        alt: String,
+    },
+    File {
+        name: String,
+        url: String,
+        #[serde(default)]
+        mime: String,
+    },
     Table(Vec<Vec<String>>),
     Text(String),
 }
@@ -213,6 +223,30 @@ impl Doc {
     }
     pub fn units(&self) -> impl Iterator<Item = &Unit> {
         self.items.iter().flat_map(|i| &i.units)
+    }
+    /// Resources a new version of this page must carry along, in page order.
+    pub fn attachments(&self) -> Vec<&str> {
+        self.units()
+            .filter_map(|u| match &u.body {
+                Body::Opaque(View::Image { src, .. }) => Some(src.as_str()),
+                Body::Opaque(View::File { url, .. }) => Some(url.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+    /// Whether a new page can hold everything on this one.
+    pub fn portable(&self) -> bool {
+        self.units().all(|u| !matches!(u.body, Body::Opaque(View::Text(_))))
+            && self.attachments().iter().all(|a| !a.is_empty())
+    }
+    /// The words on the page, without picture descriptions and file names,
+    /// which the service may change.
+    pub fn words(&self) -> Vec<String> {
+        let mut s = String::new();
+        self.units()
+            .filter(|u| !matches!(u.body, Body::Opaque(View::Image { .. } | View::File { .. })))
+            .for_each(|u| u.plain(&mut s));
+        s.split_whitespace().map(String::from).collect()
     }
     pub fn plain(&self) -> String {
         let mut s = String::new();

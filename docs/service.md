@@ -12,6 +12,8 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 | Creating a page with a `presentation-onenote-inkml` part works on `/beta` | live |
 | Strokes come back with the same coordinates, also beyond 32767 units (33 cm) | live |
 | Adding InkML to an update of an existing page is accepted and **ignored** | live |
+| A request may be at most 4 MB (error 413), and a page can hold 150 pictures | doc |
+| Pictures and files on a page are only reachable through that version of the page | assumed; the code copies them every time |
 | Ink from some versions of the Windows app is not returned | doc |
 
 InkML coordinates are in himetric (0.01 mm) from the top left of the page: 96 / 2540 pixels each.

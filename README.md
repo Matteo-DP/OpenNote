@@ -55,7 +55,10 @@ is no documented way to change the strokes on an existing page. So:
 - **Pages made in Quire** can be written on freely. After 45 seconds without edits Quire creates a new version, checks
   that every stroke and word arrived, and only then deletes the old version. Links to the page and its version history
   do not survive this.
-- **Pages made in OneNote** show their handwriting, but to write on one you make a copy. The original is not touched.
+- **Pages made in OneNote** show their handwriting, but to write on one you make a copy. The copy has the pictures,
+  files and handwriting; tables lose their styling. The original is not touched.
+- **Microsoft accepts about 4 MB per page.** A page with more pictures or very dense writing stays on this computer,
+  and the status line says so.
 - If a page also changed on another device, both versions are kept.
 - Microsoft notes that some ink from the Windows desktop app is not returned. Such strokes are missing in Quire, and
   the page may not say so.

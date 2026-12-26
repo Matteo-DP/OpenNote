@@ -5,7 +5,7 @@
 | Subject | Where |
 |---|---|
 | HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
-| Sync end to end: edits, conflicts, handwriting, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service |
+| Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service |
 | Editor, handwriting layer, window | `quire --self-test`, run headless by `crates/app/tests/ui.rs` |
 | Speed | `cargo run --release -p quire-core --example bench`, and `quire --bulk 5000 --timing` |
 

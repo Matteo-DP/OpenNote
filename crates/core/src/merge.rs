@@ -71,7 +71,12 @@ fn align<'b>(a: &Doc, b: &'b Doc, loose: bool) -> HashMap<String, &'b Unit> {
     let right: Vec<&'b Unit> = b.units().filter(|u| !u.id.is_empty() && !used.contains(u.id.as_str())).collect();
     let text = |u: &Unit| {
         let mut s = String::new();
-        u.plain(&mut s);
+        match &u.body {
+            // The service may reword descriptions; match these by order.
+            Body::Opaque(View::Image { .. }) => s.push_str("\u{1}image"),
+            Body::Opaque(View::File { .. }) => s.push_str("\u{1}file"),
+            _ => u.plain(&mut s),
+        }
         s.split_whitespace().collect::<Vec<_>>().join(" ")
     };
     let (lt, rt): (Vec<_>, Vec<_>) = if loose {
@@ -126,6 +131,16 @@ pub fn rebase(prev: &Doc, local: &Doc, fresh: &Doc) -> (Doc, Doc) {
     let server: HashMap<&str, &Unit> = fresh.units().map(|u| (u.id.as_str(), u)).collect();
     // Adopt the server's spelling of styles where the text agrees.
     let mut adopted: HashMap<String, (Unit, &Unit)> = HashMap::new();
+    // Resources belong to one version of the page: use the new addresses.
+    for u in [&mut base, &mut local].into_iter().flat_map(|d| &mut d.items).flat_map(|i| &mut i.units) {
+        // Without an id there is no telling which picture is which.
+        let new = server.get(u.id.as_str()).filter(|f| !f.id.is_empty()).map(|f| &f.body);
+        if let (Body::Opaque(old), Some(Body::Opaque(new))) = (&mut u.body, new)
+            && std::mem::discriminant(old) == std::mem::discriminant(new)
+        {
+            old.clone_from(new);
+        }
+    }
     for b in base.items.iter_mut().flat_map(|i| &mut i.units) {
         if let Some(f) = server.get(b.id.as_str()).filter(|f| !f.is_opaque() && !f.same(b) && text(f) == text(b)) {
             let old = std::mem::replace(b, (*f).clone());
@@ -355,5 +370,23 @@ mod tests {
         l.items[0].units.swap(0, 1);
         let ops = brief(&plan(&b, &l, &b));
         assert_eq!(ops, ["insert after b <p>1</p>", "replace - a <p></p>"]);
+    }
+
+    #[test]
+    fn pictures_get_new_addresses_but_are_never_mixed_up() {
+        let pics = |a: &str, b: &str, ids: [&str; 2]| {
+            page(&format!("<img id=\"{}\" src=\"{a}\" /><object id=\"{}\" data=\"{b}\"></object>", ids[0], ids[1]))
+        };
+        let old = pics("u1", "u2", ["i", "o"]);
+        // New ids: matched by order and kind.
+        let (b, l) = rebase(&old, &old, &pics("v1", "v2", ["i2", "o2"]));
+        assert_eq!((b.attachments(), l.attachments()), (vec!["v1", "v2"], vec!["v1", "v2"]));
+        // No ids at all: keep what we have rather than guess.
+        let none = pics("u1", "u2", ["", ""]);
+        let (_, l) = rebase(&none, &none, &pics("v1", "v2", ["", ""]));
+        assert_eq!(l.attachments(), ["u1", "u2"]);
+        // An id that now names something else.
+        let (_, l) = rebase(&old, &old, &pics("v1", "v2", ["o", "i"]));
+        assert_eq!(l.attachments(), ["u1", "u2"]);
     }
 }

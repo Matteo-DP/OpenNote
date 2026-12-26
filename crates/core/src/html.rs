@@ -369,7 +369,11 @@ fn view(n: &Node) -> View {
             h: num("height"),
             alt: n.attr("alt").into(),
         },
-        "object" => View::File { name: n.attr("data-attachment").into(), url: n.attr("data").into() },
+        "object" => View::File {
+            name: n.attr("data-attachment").into(),
+            url: n.attr("data").into(),
+            mime: n.attr("type").into(),
+        },
         "iframe" => View::Text(format!("Video: {}", n.attr("data-original-src"))),
         "table" => {
             fn rows(n: &Node, out: &mut Vec<Vec<String>>) {
@@ -601,15 +605,71 @@ pub fn render(u: &Unit, out: &mut String) {
     }
 }
 
+/// Input HTML for a picture, file or table. Resources refer to the request
+/// parts `part0`, `part1`…, in the order of `Doc::attachments`.
+fn embed(v: &View, style: &str, part: &mut usize, out: &mut String) {
+    let mut next = || {
+        *part += 1;
+        format!("name:part{}", *part - 1)
+    };
+    match v {
+        View::Image { w, h, alt, .. } => {
+            out.push_str("<img");
+            attr(out, "src", &next());
+            attr(out, "alt", alt);
+            for (k, n) in [("width", w), ("height", h)] {
+                if *n > 0.0 {
+                    attr(out, k, &n.to_string());
+                }
+            }
+            attr(out, "style", style);
+            out.push_str(" />");
+        }
+        View::File { name, mime, .. } => {
+            out.push_str("<object");
+            attr(out, "data-attachment", name);
+            attr(out, "data", &next());
+            attr(out, "type", if mime.is_empty() { "application/octet-stream" } else { mime });
+            attr(out, "style", style);
+            out.push_str("></object>");
+        }
+        View::Table(rows) => {
+            out.push_str("<table border=\"1\">");
+            for r in rows {
+                out.push_str("<tr>");
+                for c in r {
+                    out.push_str("<td>");
+                    escape(c, out);
+                    out.push_str("</td>");
+                }
+                out.push_str("</tr>");
+            }
+            out.push_str("</table>");
+        }
+        View::Text(_) => {}
+    }
+}
+
 /// A complete document, used when creating a page.
 pub fn render_page(d: &Doc) -> String {
     let mut s = String::from("<!DOCTYPE html><html><head><title>");
     escape(&d.title, &mut s);
     s.push_str("</title></head><body data-absolute-enabled=\"true\">");
-    for i in d.items.iter().filter(|i| i.outline) {
-        let _ = write!(s, r#"<div style="position:absolute;left:{}px;top:{}px;width:{}px">"#, i.x, i.y, i.w);
-        i.units.iter().for_each(|u| render(u, &mut s));
-        s.push_str("</div>");
+    let mut part = 0;
+    for i in &d.items {
+        let place = format!("position:absolute;left:{}px;top:{}px", i.x, i.y);
+        if i.outline {
+            let _ = write!(s, r#"<div style="{place};width:{}px">"#, i.w);
+        }
+        for u in &i.units {
+            match &u.body {
+                Body::Opaque(v) => embed(v, if i.outline { "" } else { &place }, &mut part, &mut s),
+                _ => render(u, &mut s),
+            }
+        }
+        if i.outline {
+            s.push_str("</div>");
+        }
     }
     s.push_str("</body></html>");
     s
@@ -676,6 +736,24 @@ mod tests {
         render(&u, &mut h);
         let d = parse(&format!("<body><div>{}</div></body>", h.replacen("<p", "<p id=\"x\"", 1)));
         assert!(d.items[0].units[0].same(&u), "{h}");
+    }
+
+    #[test]
+    fn a_new_page_keeps_pictures_files_and_tables_in_place() {
+        let src = r#"<head><title>T</title></head><body><div id="d" style="left:50px;top:130px;width:300px"><p id="p">a</p>
+            <img id="i" src="http://x/1" width="30" height="20" alt="a &amp; b" />
+            <table id="t"><tr><td>1</td><td>2<br />3</td></tr></table></div>
+            <object id="o" style="position:absolute;left:5px;top:6px" data="http://x/2" data-attachment="n.pdf" type="application/pdf" /></body>"#;
+        let d = parse(src);
+        assert_eq!(d.attachments(), ["http://x/1", "http://x/2"]);
+        assert!(d.portable());
+        let new = parse(&render_page(&d).replace("name:part0", "http://x/1").replace("name:part1", "http://x/2"));
+        // Without server ids the paragraph itself reads back as locked text.
+        let kept = |u: &&Unit| u.is_opaque() && !matches!(u.body, Body::Opaque(View::Text(_)));
+        let bodies = |d: &Doc| d.units().filter(kept).map(|u| u.body.clone()).collect::<Vec<_>>();
+        assert_eq!(bodies(&new), bodies(&d));
+        assert_eq!((new.items[1].x, new.items[1].y, new.items[1].outline), (5.0, 6.0, false));
+        assert!(!parse("<body><div><video></video></div></body>").portable());
     }
 
     #[test]

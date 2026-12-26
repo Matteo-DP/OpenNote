@@ -104,17 +104,33 @@ struct RawPage {
     last_modified_date_time: Option<String>,
 }
 
-fn multipart(parts: &[(&str, &str, &str)]) -> (String, String) {
+/// Media type from the first bytes; only what pages commonly hold.
+fn media_type(data: &[u8]) -> &'static str {
+    match data {
+        [0x89, b'P', b'N', b'G', ..] => "image/png",
+        [0xff, 0xd8, 0xff, ..] => "image/jpeg",
+        [b'G', b'I', b'F', b'8', ..] => "image/gif",
+        [b'B', b'M', ..] => "image/bmp",
+        [b'I', b'I', 0x2a, 0, ..] | [b'M', b'M', 0, 0x2a, ..] => "image/tiff",
+        [b'%', b'P', b'D', b'F', ..] => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+fn multipart(parts: &[(String, &str, &[u8])]) -> (String, Vec<u8>) {
     let mut b = [0u8; 16];
     let _ = getrandom::fill(&mut b);
     let b: String = b.iter().map(|b| format!("{b:02x}")).collect();
-    let mut s = String::new();
+    let mut s = Vec::new();
     for (name, kind, data) in parts {
-        s += &format!(
-            "--{b}\r\nContent-Disposition: form-data; name=\"{name}\"\r\nContent-Type: {kind}\r\n\r\n{data}\r\n"
+        s.extend(
+            format!("--{b}\r\nContent-Disposition: form-data; name=\"{name}\"\r\nContent-Type: {kind}\r\n\r\n").bytes(),
         );
+        s.extend_from_slice(data);
+        s.extend(b"\r\n");
     }
-    (format!("multipart/form-data; boundary={b}"), s + &format!("--{b}--\r\n"))
+    s.extend(format!("--{b}--\r\n").bytes());
+    (format!("multipart/form-data; boundary={b}"), s)
 }
 
 type Response = ureq::http::Response<ureq::Body>;
@@ -393,26 +409,30 @@ impl Client {
         Ok(())
     }
 
-    pub fn create(&self, section: &str, html: &str, strokes: &[Stroke]) -> Result<(String, String)> {
+    pub fn create(&self, section: &str, html: &str, strokes: &[Stroke], files: &[Vec<u8>]) -> Result<(String, String)> {
         let url = format!("{}/me/onenote/sections/{}/pages", self.base, auth::encode(section));
-        let mut r = if strokes.is_empty() {
+        let mut r = if strokes.is_empty() && files.is_empty() {
             self.call(Priority::Interactive, &url, |h, a| {
                 h.post(&url).header("Authorization", a).header("Content-Type", "text/html").send(html)
             })?
         } else {
             let url = url.replacen("/v1.0/", "/beta/", 1);
-            let (kind, body) = multipart(&[
-                ("presentation", "text/html", html),
-                ("presentation-onenote-inkml", "application/inkml+xml", &ink::render(strokes)),
-            ]);
+            let inkml = ink::render(strokes);
+            let mut parts = vec![("presentation".to_string(), "text/html", html.as_bytes())];
+            if !strokes.is_empty() {
+                parts.push(("presentation-onenote-inkml".into(), "application/inkml+xml", inkml.as_bytes()));
+            }
+            parts.extend(files.iter().enumerate().map(|(i, f)| (format!("part{i}"), media_type(f), f.as_slice())));
+            let (kind, body) = multipart(&parts);
             self.call(Priority::Interactive, &url, |h, a| {
-                h.post(&url).header("Authorization", a).header("Content-Type", &kind).send(&body)
+                h.post(&url).header("Authorization", a).header("Content-Type", &kind).send(&body[..])
             })
             // The service answers ink it dislikes with a plain 500.
             .map_err(|e| match e {
                 Error::Offline(m) if m.starts_with("500") => {
-                    Error::Http(500, format!("handwriting was not accepted ({m})"))
+                    Error::Http(500, format!("the page was not accepted ({m})"))
                 }
+                Error::Http(413, _) => Error::Http(413, "too large for Microsoft's upload limit of about 4 MB".into()),
                 e => e,
             })?
         };
@@ -425,11 +445,15 @@ impl Client {
     pub fn try_patch_ink(&self, id: &str, strokes: &[Stroke]) -> Result<()> {
         let url = format!("{}/content", self.page_url(id).replacen("/v1.0/", "/beta/", 1));
         let (kind, body) = multipart(&[
-            ("Commands", "application/json", r#"[{"target":"body","action":"append","content":"<p>patched</p>"}]"#),
-            ("presentation-onenote-inkml", "application/inkml+xml", &ink::render(strokes)),
+            (
+                "Commands".into(),
+                "application/json",
+                br#"[{"target":"body","action":"append","content":"<p>patched</p>"}]"#.as_slice(),
+            ),
+            ("presentation-onenote-inkml".into(), "application/inkml+xml", ink::render(strokes).as_bytes()),
         ]);
         self.call(Priority::Interactive, &url, |h, a| {
-            h.patch(&url).header("Authorization", a).header("Content-Type", &kind).send(&body)
+            h.patch(&url).header("Authorization", a).header("Content-Type", &kind).send(&body[..])
         })?;
         Ok(())
     }

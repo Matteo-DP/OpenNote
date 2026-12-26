@@ -118,9 +118,9 @@ impl Ui {
         }
         self.ask(
             "Write on a copy of this page?",
-            "Microsoft gives other apps no documented way to add handwriting to a page made in OneNote. \
-             Quire can make its own copy with the text and handwriting it can see. Pictures, tables and files \
-             are not copied. The original stays as it is.",
+            "Microsoft gives other apps no way to add handwriting to a page made in OneNote. \
+             Quire can make its own copy, with pictures, files and the handwriting it can see. \
+             Tables lose their styling. The original stays as it is.",
             "Make a copy",
             |ui| {
                 ui.save();

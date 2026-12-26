@@ -41,7 +41,7 @@ date. Background work may use 240 of the 400 requests allowed per hour, so openi
    shown, never edited, never sent.
 2. **Never overwrite someone else's edit.** If a paragraph changed on both sides, both versions stay.
 3. **Never delete before verifying.** Handwriting needs a new page version. The old one is deleted only after every
-   stroke and word is read back, and only if nobody else changed it.
+   stroke, word, picture and file is accounted for, and only if nobody else changed it.
 4. **Unsent edits outlive everything**: lists, sections, restarts and failed requests. Only signing out drops them,
    after a warning.
 5. **Credentials go to one origin.** The access token is never sent outside Microsoft Graph. Only the application

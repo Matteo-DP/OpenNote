@@ -245,7 +245,15 @@ impl Worker {
         self.fetch(Priority::Interactive, id)
     }
 
-    fn resource(&mut self, url: &str) -> Result<()> {
+    /// Create a page with everything on it, pictures and files included.
+    fn create(&self, section: &str, d: &Doc) -> Result<(String, String)> {
+        let files =
+            d.attachments().into_iter().map(|u| Ok(std::fs::read(self.download(u)?)?)).collect::<Result<Vec<_>>>()?;
+        self.client.create(section, &html::render_page(d), &d.ink, &files)
+    }
+
+    /// The local copy of a resource, downloaded if needed.
+    fn download(&self, url: &str) -> Result<PathBuf> {
         let path = cache_path(&self.cache, url);
         if !path.exists() {
             let data = self.client.resource(url)?;
@@ -253,6 +261,11 @@ impl Worker {
             std::fs::write(&tmp, data)?;
             std::fs::rename(&tmp, &path)?;
         }
+        Ok(path)
+    }
+
+    fn resource(&self, url: &str) -> Result<()> {
+        let path = self.download(url)?;
         (self.notify)(Event::Resource { url: url.into(), path });
         Ok(())
     }
@@ -265,9 +278,10 @@ impl Worker {
         for p in work {
             let id = p.id.clone();
             match self.push(p) {
-                Err(Error::Http(_, m)) => {
+                Err(Error::Http(code, m)) => {
                     self.store.unmark_pushed(&id)?;
-                    self.store.defer(&id, 300, &m)?;
+                    // A page that is too large will not shrink by itself.
+                    self.store.defer(&id, if code == 413 { 3600 } else { 300 }, &m)?;
                 }
                 r => r?,
             }
@@ -301,7 +315,7 @@ impl Worker {
                 return self.store.forget_page(id);
             }
             self.store.mark_pushed(id, None, &local)?;
-            let made = self.client.create(&p.section, &html::render_page(&local), &local.ink);
+            let made = self.create(&p.section, &local);
             let (real, modified) = made.inspect_err(|_| {
                 let _ = self.store.unmark_pushed(id);
             })?;
@@ -343,7 +357,7 @@ impl Worker {
     /// Handwriting can be sent only with a new page. So write a new version,
     /// verify it (see `confirm`), and only then delete the old one.
     fn push_ink(&mut self, p: &Pending, mut local: Doc) -> Result<()> {
-        if p.owned.is_empty() {
+        if p.owned.is_empty() || !local.portable() {
             self.store.defer(&p.id, 3600, "this page cannot take handwriting; make a copy of it")?;
             return Ok(());
         }
@@ -358,7 +372,7 @@ impl Worker {
             local.title = format!("{} (Quire)", local.title).trim().into();
             self.store.save_local(&p.id, &was, &local)?;
         }
-        let (real, modified) = self.client.create(&p.section, &html::render_page(&local), &local.ink)?;
+        let (real, modified) = self.create(&p.section, &local)?;
         self.store.mark_pushed(&p.id, None, &local)?;
         self.store.rename_page(&p.id, &real, &modified)?;
         self.store.set_owned(&real, "")?;
@@ -390,8 +404,10 @@ impl Worker {
         if let Some(sent) = p.pushed.as_ref().filter(|_| created) {
             // Until every stroke is on the server, our copy is the only one.
             let got = html::parse(&html);
-            let words = |d: &Doc| d.plain().split_whitespace().map(String::from).collect::<Vec<_>>();
-            if !ink::covers(&got.ink, &sent.ink) || words(&got) != words(sent) {
+            if !ink::covers(&got.ink, &sent.ink)
+                || got.words() != sent.words()
+                || got.attachments().len() != sent.attachments().len()
+            {
                 return if age < 300 {
                     self.store.defer(&p.id, (age / 2).clamp(3, 60), "")
                 } else {

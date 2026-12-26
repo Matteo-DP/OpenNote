@@ -1,5 +1,9 @@
 //! Local store. Every read the UI makes is answered from here.
-use crate::{Result, doc::Doc, html, merge};
+use crate::{
+    Result,
+    doc::{Body, Doc, Line, Style, View},
+    html, merge,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::{Path, PathBuf};
 
@@ -468,15 +472,19 @@ impl Store {
         self.db.execute("UPDATE pages SET supersedes=?2 WHERE id=?1", [id, old])?;
         Ok(())
     }
-    /// A new page with the text and ink of another. Locked blocks stay behind.
+    /// A new page with the content of another. Tables become plain, and blocks
+    /// that cannot be copied become text.
     pub fn copy_page(&mut self, id: &str) -> Result<Option<String>> {
         let (Some(mut d), Some(sec)) = (self.page(id)?, self.section_of(id)?) else { return Ok(None) };
         d.title = format!("{} (Quire)", d.title).trim().into();
         d.has_hidden = false;
-        d.items.retain_mut(|i| {
-            i.units.retain(|u| !u.is_opaque());
-            i.outline
-        });
+        for u in d.items.iter_mut().flat_map(|i| &mut i.units) {
+            if let Body::Opaque(View::Text(t)) = &u.body {
+                let mut l = Line::default();
+                l.push(&t.replace('\n', "\u{2028}"), Style::default());
+                u.body = Body::Text(l);
+            }
+        }
         if d.items.is_empty() {
             d.items = Doc::blank("").items;
         }

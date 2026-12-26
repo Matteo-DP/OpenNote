@@ -164,7 +164,7 @@ impl Ui {
                 }
                 p.upcast()
             }
-            View::File { name, url } => {
+            View::File { name, url, .. } => {
                 let b = gtk::Button::builder().label(name).tooltip_text("Save attachment").build();
                 let (name, url) = (name.clone(), url.clone());
                 b.connect_clicked(glib::clone!(

@@ -40,7 +40,7 @@ pub fn run() -> Result<()> {
     println!("Creating the page \"Quire ink check\" in section \"{}\"", sec.name);
     let sent = [stroke(2000, 5000), stroke(2000, 7000), stroke(2000, 40000)];
     let page = "<html><head><title>Quire ink check</title></head><body><p>typed</p></body></html>";
-    let (id, _) = match c.create(&sec.id, page, &sent) {
+    let (id, _) = match c.create(&sec.id, page, &sent, &[]) {
         Ok(p) => p,
         Err(e) => {
             println!("1. create a page with ink:   NO  ({e})");

@@ -28,6 +28,7 @@ struct Server {
     paged: bool,
     requests: usize,
     ink: HashMap<String, String>,
+    files: HashMap<String, String>,
     drop_ink: bool,
     made: usize,
 }
@@ -43,7 +44,7 @@ impl Server {
             let end = rest.find('>').unwrap();
             let tag = &rest[..end];
             let name: String = tag[1..].chars().take_while(|c| c.is_alphanumeric()).collect();
-            if ["p", "h1", "h2", "ul", "ol", "li", "div"].contains(&&*name) && !tag.contains(" id=") {
+            if ["p", "h1", "h2", "ul", "ol", "li", "div", "img", "object"].contains(&&*name) && !tag.contains(" id=") {
                 self.next_id += 1;
                 out.push_str(&format!("<{name} id=\"{name}:n{}\"{}", self.next_id, &tag[1 + name.len()..]));
             } else {
@@ -129,7 +130,10 @@ impl Server {
                 let v = if self.paged { &v[1..] } else { &v[..] };
                 (200, serde_json::json!({ "value": v }).to_string())
             }
-            ("GET", ["resources", ..]) => (200, "PICTURE".into()),
+            ("GET", ["resources", id, ..]) => match self.files.get(*id) {
+                Some(f) => (200, f.clone()),
+                None => (404, "{}".into()),
+            },
             ("GET", ["pages", id, "content", ..]) => match self.pages.get(*id) {
                 Some(p) if self.ink.contains_key(*id) => (
                     200,
@@ -152,6 +156,17 @@ impl Server {
                 self.made += 1;
                 let id = format!("made{}", self.made);
                 let mut body = body.to_string();
+                // Store each data part as a resource, and point the page to it.
+                for n in 0.. {
+                    let Some((_, p)) = body.split_once(&format!("name=\"part{n}\"")) else { break };
+                    let data = p.split_once("\r\n\r\n").unwrap().1.split("\r\n--").next().unwrap().to_string();
+                    let url = format!("http://{host}/v1.0/me/onenote/resources/{id}-{n}/$value");
+                    self.files.insert(format!("{id}-{n}"), data);
+                    body = body.replace(&format!("name:part{n}\""), &format!("{url}\""));
+                }
+                if !body.contains("inkml") && body.starts_with("--") {
+                    body = body.split_once("\r\n\r\n").unwrap().1.split("\r\n--").next().unwrap().into();
+                }
                 if let Some((a, b)) = body.clone().split_once("name=\"presentation-onenote-inkml\"") {
                     let xml = b.split_once("\r\n\r\n").unwrap().1.split("\r\n--").next().unwrap();
                     if !self.drop_ink {
@@ -164,6 +179,8 @@ impl Server {
                 (201, serde_json::json!({"id": id, "lastModifiedDateTime": "1"}).to_string())
             }
             ("DELETE", ["pages", id]) => {
+                // Resources disappear together with their page.
+                self.files.retain(|k, _| !k.starts_with(&format!("{id}-")));
                 self.pages.remove(*id);
                 (204, String::new())
             }
@@ -565,6 +582,7 @@ fn handwriting_waits_for_a_pause() {
 fn engine_downloads_attachments_and_stops_when_dropped() {
     use std::{sync::mpsc, time::Duration};
     let r = rig("engine", BODY);
+    r.srv.lock().unwrap().files.insert("1".into(), "PICTURE".into());
     let (tx, rx) = mpsc::channel();
     let client = Client::with_urls("id", Tokens::file_only(r.dir.clone()), &format!("{}/v1.0", r.url), &r.url);
     let cache = r.dir.join("cache");
@@ -585,4 +603,54 @@ fn engine_downloads_attachments_and_stops_when_dropped() {
     while rx.recv_timeout(Duration::from_millis(200)) != Err(mpsc::RecvTimeoutError::Disconnected) {
         assert!(std::time::Instant::now() < end, "the threads end with the engine");
     }
+}
+
+#[test]
+fn pictures_and_files_survive_copying_and_every_new_version() {
+    let mut r = rig("pictures", BODY);
+    r.srv.lock().unwrap().files.extend([("a".into(), "PHOTO".into()), ("b".into(), "NOTES".into())]);
+    let res = |id: &str| format!("{}/v1.0/me/onenote/resources/{id}/$value", r.url);
+    let html = format!(
+        "<html><head><title>Slides</title></head><body><div id=\"d\"><p id=\"x\">text</p><img id=\"i\" src=\"{}\" width=\"40\" \
+         alt=\"slide\" /></div><object id=\"o\" data=\"{}\" data-attachment=\"n.pdf\" type=\"application/pdf\" \
+         style=\"position:absolute;left:9px;top:9px\"></object></body></html>",
+        res("a"),
+        res("b")
+    );
+    r.w.store.set_base("p", &html, "1").unwrap();
+    let id = r.w.store.copy_page("p").unwrap().unwrap();
+    r.draw(&id, |i| i.push(stroke(100)));
+    r.sync();
+    assert_eq!(r.texts("made1"), ["text"]);
+    // The next version must read the pictures of this one, not of the original.
+    r.srv.lock().unwrap().files.retain(|k, _| k.starts_with("made1-"));
+    let prev = r.doc("made1");
+    r.draw("made1", |i| i.push(stroke(3000)));
+    r.w.push_all().unwrap();
+    let mut d = r.doc("made2");
+    let before = d.clone();
+    d.ink.push(stroke(6000)); // drawn while that version is on its way
+    r.w.store.save_local("made2", &before, &d).unwrap();
+    r.sync();
+    r.sync();
+    let last = r.doc("made3");
+    assert_eq!((last.ink.len(), last.attachments().len()), (3, 2));
+    assert_ne!(last.attachments(), prev.attachments());
+    let s = r.srv.lock().unwrap();
+    let mut files: Vec<_> = s.files.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    files.sort();
+    assert_eq!(files, [("made3-0", "PHOTO"), ("made3-1", "NOTES")]);
+    assert_eq!((s.pages.len(), last.items[1].x), (2, 9.0));
+}
+
+#[test]
+fn a_page_that_is_too_large_stays_here_and_says_why() {
+    let mut r = rig("large", BODY);
+    let id = r.w.store.create_page("s", "Big").unwrap();
+    r.draw(&id, |i| i.push(stroke(100)));
+    r.srv.lock().unwrap().fail = Some(413);
+    r.w.push_all().unwrap();
+    assert!(r.w.store.errors().unwrap().unwrap().contains("upload limit"));
+    assert_eq!(r.doc(&id).ink.len(), 1);
+    assert!(r.w.store.pending().unwrap().is_empty(), "not retried right away");
 }
