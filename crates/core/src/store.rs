@@ -583,12 +583,13 @@ impl Store {
     // ---- search ----
 
     /// Lines with a tag, or with any known tag, newest pages first.
-    pub fn tagged(&self, tag: Option<&str>, limit: usize) -> Result<Vec<Hit>> {
+    fn tagged(&self, tag: Option<&str>, within: &str, limit: usize) -> Result<Vec<Hit>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id,section FROM pages WHERE deleted=0 AND (base LIKE '%data-tag%' OR
+            "WITH RECURSIVE w(id) AS (SELECT ?1 UNION SELECT n.id FROM nodes n JOIN w ON n.parent=w.id)
+             SELECT id,section FROM pages WHERE deleted=0 AND (?1='' OR section IN w) AND (base LIKE '%data-tag%' OR
                COALESCE(local,pushed,base) LIKE '%\"tag\":\"_%') ORDER BY MAX(modified,edited_at) DESC",
         )?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let rows = st.query_map([within], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         let mut hits = vec![];
         for row in rows {
             let (id, section) = row?;
@@ -618,25 +619,35 @@ impl Store {
     }
 
     /// `tag:` lists tagged lines, `tag:question` those with one tag.
-    pub fn search(&self, query: &str, limit: u32) -> Result<Vec<Hit>> {
+    /// Words in "quotes" have to be together. `within` is a notebook, group or
+    /// section, or empty for all notes.
+    pub fn search(&self, query: &str, within: &str, limit: u32) -> Result<Vec<Hit>> {
         if let Some(t) = query.trim().strip_prefix("tag:") {
-            return self.tagged(Some(t.trim()).filter(|t| !t.is_empty()), limit as usize);
+            return self.tagged(Some(t.trim()).filter(|t| !t.is_empty()), within, limit as usize);
         }
         // Quote each word so user input is never parsed as query syntax.
-        let q: Vec<String> = query
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(|w| format!("\"{w}\"*"))
-            .collect();
+        let words = |s: &str| {
+            s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>()
+        };
+        let mut q = vec![];
+        for (n, part) in query.split('"').enumerate() {
+            let w = words(part);
+            match n % 2 {
+                _ if w.is_empty() => {}
+                1 => q.push(format!("\"{}\"", w.join(" "))),
+                _ => q.extend(w.iter().map(|w| format!("\"{w}\"*"))),
+            }
+        }
         if q.is_empty() {
             return Ok(vec![]);
         }
         let mut st = self.db.prepare_cached(
-            "SELECT p.id,p.section,p.title,snippet(search,1,'','','…',12)
+            "WITH RECURSIVE w(id) AS (SELECT ?3 UNION SELECT n.id FROM nodes n JOIN w ON n.parent=w.id)
+             SELECT p.id,p.section,p.title,snippet(search,1,'','','…',12)
              FROM search JOIN pages p ON p.pk=search.rowid
-             WHERE search MATCH ?1 AND p.deleted=0 ORDER BY bm25(search,8.0,1.0) LIMIT ?2",
+             WHERE search MATCH ?1 AND p.deleted=0 AND (?3='' OR p.section IN w) ORDER BY bm25(search,8.0,1.0) LIMIT ?2",
         )?;
-        let r = st.query_map(params![q.join(" "), limit], |r| {
+        let r = st.query_map(params![q.join(" "), limit, within], |r| {
             Ok(Hit {
                 id: r.get(0)?,
                 section: r.get(1)?,
@@ -668,23 +679,42 @@ mod tests {
         Temp(s, dir)
     }
     fn ids(s: &Store, q: &str) -> Vec<String> {
-        s.search(q, 50).unwrap().into_iter().map(|h| h.id).collect()
+        s.search(q, "", 50).unwrap().into_iter().map(|h| h.id).collect()
+    }
+
+    #[test]
+    fn search_keeps_to_a_place_and_to_phrases() {
+        let t = temp("scope");
+        let s = &t.0;
+        let nodes = s.nodes().unwrap();
+        let hits = |q: &str, w: &str| s.search(q, w, 50).unwrap().len();
+        let page = &s.pages(&nodes.iter().find(|n| n.kind == NodeKind::Section).unwrap().id).unwrap()[0];
+        let word = page.title.split(' ').next().unwrap();
+        let home = s.section_of(&page.id).unwrap().unwrap();
+        let book = nodes.iter().find(|n| n.kind == NodeKind::Notebook).unwrap();
+        assert!(hits(word, "") > 0 && hits(word, &home) > 0 && hits(word, &book.id) > 0);
+        assert_eq!(hits(word, "elsewhere"), 0);
+        let turned: Vec<_> = page.title.split(' ').rev().collect();
+        assert!(hits(&format!("\"{}\"", page.title), "") > 0);
+        assert!(hits(&turned.join(" "), "") > 0, "words in any order");
+        assert_eq!(hits(&format!("\"{}\"", turned.join(" ")), ""), 0, "a phrase in its order");
+        assert!(hits(&format!("\"{}", page.title), "") > 0, "an open quote does no harm");
     }
 
     #[test]
     fn tagged_lines_are_found() {
         let mut t = temp("tags");
         let s = &mut t.0;
-        let all = s.search("tag:", 50).unwrap();
+        let all = s.search("tag:", "", 50).unwrap();
         assert!(all.len() >= 3 && all.iter().any(|h| h.snippet.starts_with('☑')), "{all:?}");
-        assert!(s.search("tag:question", 50).unwrap().is_empty());
+        assert!(s.search("tag:question", "", 50).unwrap().is_empty());
         let id = all[0].id.clone();
         let prev = s.page(&id).unwrap().unwrap();
         let mut d = prev.clone();
         let Body::Text(l) = &mut d.items[0].units[0].body else { panic!() };
         l.set_tag("question", Some(false));
         s.save_local(&id, &prev, &d).unwrap();
-        let q = s.search("tag: question", 50).unwrap();
+        let q = s.search("tag: question", "", 50).unwrap();
         assert_eq!(q.len(), 1);
         assert!(q[0].snippet.starts_with("? "), "{q:?}");
     }
@@ -699,7 +729,7 @@ mod tests {
         t.0.save_local("p6", &p, &d).unwrap();
         assert_eq!(ids(&t.0, "cafe"), ["p6"]);
         for q in ["", "  ", "\"", "a\" OR \"b", "*", "NEAR(", "title:x", "-"] {
-            t.0.search(q, 5).unwrap();
+            t.0.search(q, "", 5).unwrap();
         }
     }
 

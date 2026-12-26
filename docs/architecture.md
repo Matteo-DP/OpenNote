@@ -4,6 +4,8 @@
       doc.rs      page model: outlines made of units (a paragraph, heading, list or table), and strokes
       html.rs     OneNote page HTML to the model and back
       ink.rs      strokes, InkML, and merging handwriting
+      paste.rs    HTML from other programs to units
+      tags.rs     note tags
       merge.rs    three-way merge, and planning the smallest update
       store.rs    SQLite store and full-text search
       auth.rs     sign-in (authorization code with PKCE) and token storage

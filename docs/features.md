@@ -48,10 +48,10 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 2.13 | Reorder pages, make a subpage | ⛔ | The service only reports order and level |
 | 2.14 | Section colours | 🏠 🔲 | Choose your own; OneNote's are not shared |
 | 2.15 | Recent pages° | 🏠 🔲 | |
-| 2.16 | Search in all notes, this notebook, this section, this page | 🔲 | All notes works |
-| 2.17 | Exact phrases in search | 🔲 | |
-| 2.18 | Mark what was found on the page | 🔲 | |
-| 2.19 | Next and previous page by keyboard | 🔲 | Ctrl+Page Up and Page Down |
+| 2.16 | Search in all notes, this notebook, this section, this page | ✅ | Choose with the arrow beside the search box |
+| 2.17 | Exact phrases in search | ✅ | In quotes: "ridge hut" |
+| 2.18 | Mark what was found on the page | ✅ | |
+| 2.19 | Next and previous page by keyboard | ✅ | Ctrl+Page Up and Page Down |
 | 2.20 | Password-protected sections | ⛔ | The service does not hand them out |
 | 2.21 | Deleted notes° | 🏠 🔲 | Pages deleted here can be brought back |
 | 2.22 | Page versions | 🏠 🔲 | Versions seen on this computer |
@@ -70,15 +70,15 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 3.7 | Bulleted and numbered lists | ✅ | |
 | 3.8 | Indent, outdent | ✅ | In lists; the service has no indentation for other text |
 | 3.9 | Align left, centre, right | ✅ | |
-| 3.10 | Cut, copy, paste, paste as plain text | 🔲 | Text works; formatting is lost |
+| 3.10 | Cut, copy, paste, paste as plain text | ✅ | Text, lists, tables and pictures |
 | 3.11 | Format painter° | ✅ | |
 | 3.12 | Tags, with Ctrl+1 to Ctrl+9, and removing them | ✅ | |
 | 3.13 | Find tags | ✅ | Tags › Find tagged notes, or search for `tag:question` |
 | 3.14 | Spelling check | 🔲 | With hunspell, on this computer |
-| 3.15 | Find and replace on the page | 🔲 | |
-| 3.16 | Word count | 🔲 | |
-| 3.17 | Move a paragraph up or down | 🔲 | Alt+Shift+Up and Down |
-| 3.18 | Select paragraph, outline, page with Ctrl+A | 🔲 | |
+| 3.15 | Find and replace on the page | ✅ | |
+| 3.16 | Word count | ✅ | |
+| 3.17 | Move a paragraph up or down | ✅ | Alt+Shift+Up and Down |
+| 3.18 | Select paragraph, outline, page with Ctrl+A | ✅ | |
 | 3.19 | Right-to-left text | ✅ | Follows the text |
 | 3.20 | Dictation, transcription | ⛔ | Microsoft's cloud speech service |
 | 3.21 | Copilot | ⛔ | Microsoft's service; not open to other apps |

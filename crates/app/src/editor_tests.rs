@@ -209,6 +209,62 @@ pub fn run() -> bool {
     other.cycle_tag("to-do");
     check!("tags on the spare line", show(&other).last().unwrap().contains("to-do,question"), true);
     check!("tags are removed", show(&o)[6].contains("data-tag"), false);
+
+    // Finding, moving and pasting
+    let (d, o) = outline();
+    let hits = o.find("hEAD");
+    check!("text is found whatever its case", !hits.is_empty(), true);
+    o.mark("x:found", &hits);
+    check!("marks are not part of the page", ops(&d, &o), 0);
+    let n = o.find("last").len();
+    o.replace(&o.find("last"), "LAST!");
+    check!("replacing", (n, o.find("last!").len(), show(&o)[6].contains("LAST!")), (1, 1, true));
+    let (_, o) = outline();
+    let b = o.buffer();
+    b.place_cursor(&b.iter_at_line(1).unwrap());
+    let plain = |v: Vec<String>| v.iter().map(|s| s.split_once(' ').unwrap().1.to_string()).collect::<Vec<_>>();
+    let was = plain(show(&o));
+    check!("a paragraph moves up", o.move_lines(true), true);
+    check!("the lines changed places", (show(&o)[0].contains("Some"), show(&o)[1].contains("Head")), (true, true));
+    check!("and the cursor went along", b.iter_at_mark(&b.get_insert()).line(), 0);
+    check!("not past the top", o.move_lines(true), false);
+    o.move_lines(false);
+    check!("and back", plain(show(&o)), was);
+    b.place_cursor(&b.iter_at_line(0).unwrap());
+    o.select_more();
+    let one = b.selection_bounds().map(|(a, b)| (a.line(), b.line()));
+    o.select_more();
+    let all = b.selection_bounds().map(|(a, z)| (a.offset(), z == b.end_iter()));
+    check!("select paragraph, then all", (one, all, o.select_more()), (Some((0, 0)), Some((0, true)), false));
+    let units = o.selected_units();
+    let lines: Vec<Line> = units.iter().flat_map(|u| u.lines().to_vec()).collect();
+    let copy = Outline::new(
+        &Item {
+            outline: true,
+            units: vec![Unit { id: "x".into(), body: Body::Text(Line::default()) }],
+            ..Item::default()
+        },
+        &gtk::TextTagTable::new(),
+        Rc::new(Hooks::none()),
+        None,
+    );
+    copy.buffer().place_cursor(&copy.buffer().start_iter());
+    copy.paste_lines(&lines);
+    settle();
+    let text = |o: &Outline| {
+        o.item()
+            .units
+            .iter()
+            .flat_map(|u| u.lines().to_vec())
+            .map(|l| (l.kind, l.indent, l.tag, l.runs))
+            .collect::<Vec<_>>()
+    };
+    check!("copy and paste keep everything", text(&copy), text(&o));
+    copy.buffer().place_cursor(&copy.buffer().iter_at_offset(2));
+    let mut l = Line::default();
+    l.push("[x]", Style { bold: true, ..Style::default() });
+    copy.paste_lines(&[l]);
+    check!("a few words go into the sentence", text(&copy)[0].3.iter().any(|r| r.text == "[x]" && r.style.bold), true);
     println!("editor checks passed");
     true
 }

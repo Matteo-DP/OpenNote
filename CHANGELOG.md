@@ -6,6 +6,10 @@
 - Read handwriting, and write it with a pen or the mouse on pages made in Quire.
 - Create, copy and delete pages; view pictures and tables; save attachments.
 - All 29 note tags, several to a line, with Ctrl+1 to Ctrl+9. Search `tag:` for tagged lines in all notes.
+- Search in all notes, one notebook, one section or the open page, with "exact phrases"; matches are marked on the page.
+- Find and replace on a page (Ctrl+F, Ctrl+H). Searching all notes is now Ctrl+E only.
+- Copy and paste keep formatting, lists and tables, also from other programs. Paste as plain text with Ctrl+Shift+V.
+- Move paragraphs (Alt+Shift+Up/Down), select in steps (Ctrl+A), count words, and page through a section.
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Fonts, sizes, colours, highlighting, sub- and superscript, alignment, more styles, clear formatting, and a painter
   that copies a look. The toolbar shows the style at the cursor.

@@ -140,6 +140,7 @@ impl Ui {
                     self.replace(Doc { title: s.title, items: s.items, ..d });
                 }
                 self.go_to(&at);
+                self.pause(); // the next edit starts from here
                 Step::Page(now, here)
             }
         };

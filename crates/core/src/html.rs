@@ -12,7 +12,7 @@ pub(crate) struct Node {
     pub text: String,
     pub kids: Vec<Node>,
     /// Contained an entity we could not decode.
-    lossy: bool,
+    pub lossy: bool,
 }
 
 impl Node {
@@ -498,7 +498,7 @@ fn view(n: &Node) -> View {
     }
 }
 
-fn units(n: &Node, out: &mut Vec<Unit>) {
+pub(crate) fn units(n: &Node, out: &mut Vec<Unit>) {
     for k in &n.kids {
         if k.tag.is_empty() && k.text.trim().is_empty() {
             continue;

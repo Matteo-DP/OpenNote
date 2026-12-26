@@ -19,6 +19,7 @@ use std::{
     rc::Rc,
 };
 
+pub mod find;
 pub mod format;
 
 const STEP: i32 = 26;
@@ -60,6 +61,8 @@ pub struct Hooks {
     /// The widget for a unit that is not text.
     #[allow(clippy::type_complexity)]
     pub embed: Box<dyn Fn(&Unit, &View) -> gtk::Widget>,
+    /// A text box or cell was made.
+    pub created: Box<dyn Fn(&Outline)>,
     pub changed: Box<dyn Fn()>,
     pub focused: Box<dyn Fn(&Outline)>,
     /// The cursor or the style at it changed.
@@ -74,6 +77,7 @@ impl Hooks {
     pub fn none() -> Hooks {
         Hooks {
             embed: Box::new(|_, _| gtk::Label::new(None).upcast()),
+            created: Box::new(|_| {}),
             changed: Box::new(|| {}),
             focused: Box::new(|_| {}),
             moved: Box::new(|_| {}),
@@ -267,7 +271,8 @@ glib::wrapper! {
 }
 
 /// Look a tag up by name, creating it from its description when missing.
-/// Names: `b i u s sup sub`, `css:…`, `href:…`, paragraph tags `p:…`.
+/// Names: `b i u s sup sub`, `css:…`, `href:…`, paragraph tags `p:…`, and
+/// `x:…` for marks that are not part of the text.
 fn tag(buf: &gtk::TextBuffer, name: &str) -> gtk::TextTag {
     let table = buf.tag_table();
     if let Some(t) = table.lookup(name) {
@@ -282,6 +287,14 @@ fn tag(buf: &gtk::TextBuffer, name: &str) -> gtk::TextTag {
         "sup" | "sub" => {
             t.set_rise(if name == "sup" { 5 } else { -3 } * pango::SCALE);
             t.set_scale(0.75);
+        }
+        "x:found" | "x:here" => {
+            t.set_background(Some(if name == "x:found" { "#6b5a10" } else { "#d98e04" }));
+            t.set_foreground(Some(if name == "x:found" { "#ffffff" } else { "#1a1a1a" }));
+        }
+        "x:wrong" => {
+            t.set_underline(pango::Underline::Error);
+            t.set_underline_rgba(Some(&gdk::RGBA::new(0.95, 0.35, 0.3, 1.0)));
         }
         "p:ro" => t.set_editable(false),
         "p:again" => t.set_pixels_above_lines(1),
@@ -390,7 +403,9 @@ fn restyle_text(buf: &gtk::TextBuffer, a: &gtk::TextIter, b: &gtk::TextIter, st:
     let mut old = HashSet::new();
     let mut it = *a;
     while it < *b {
-        old.extend(it.tags().into_iter().filter(|t| t.name().is_some_and(|n| !n.starts_with("p:"))));
+        old.extend(
+            it.tags().into_iter().filter(|t| t.name().is_some_and(|n| !n.starts_with("p:") && !n.starts_with("x:"))),
+        );
         if !it.forward_to_tag_toggle(None::<&gtk::TextTag>) {
             break;
         }
@@ -458,7 +473,8 @@ impl Outline {
                 o.moved();
             });
         }
-        o.connect(hooks);
+        o.connect(hooks.clone());
+        (hooks.created)(&o);
         o
     }
 
@@ -758,6 +774,10 @@ impl Outline {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed(move |_, key, _, mods| {
             let Some(o) = me.upgrade() else { return glib::Propagation::Proceed };
+            if key == gdk::Key::a && mods.contains(gdk::ModifierType::CONTROL_MASK) {
+                o.select_more();
+                return glib::Propagation::Stop;
+            }
             if let Some(t) = o.table() {
                 let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter);
                 match key {
@@ -945,6 +965,21 @@ impl Outline {
         self.moved();
     }
 
+    /// Add the text between two places in one line to `l`.
+    fn read_runs(&self, mut l: Line, mut it: gtk::TextIter, end: &gtk::TextIter) -> Line {
+        let buf = self.buffer();
+        while it < *end {
+            let mut next = it;
+            if !next.forward_to_tag_toggle(None::<&gtk::TextTag>) {
+                next = buf.end_iter();
+            }
+            let next = next.min(*end);
+            l.push(&buf.text(&it, &next, true).replace('\u{fffc}', ""), style_at(&it));
+            it = next;
+        }
+        l
+    }
+
     /// Read the outline back into the page model.
     pub fn item(&self) -> Item {
         let buf = self.buffer();
@@ -954,7 +989,7 @@ impl Outline {
         let count = metas.len();
         let mut in_list = false;
         for (n, m) in metas.iter_mut().enumerate() {
-            let Some(mut it) = buf.iter_at_line(n as i32) else { break };
+            let Some(it) = buf.iter_at_line(n as i32) else { break };
             if n + 1 == count && it.is_end() && self.st.parent.is_none() {
                 break;
             }
@@ -967,18 +1002,11 @@ impl Outline {
                 in_list = false;
                 continue;
             }
-            let mut l = m.line.clone();
-            while !it.ends_line() {
-                let mut next = it;
-                if !next.forward_to_tag_toggle(None::<&gtk::TextTag>) {
-                    next = buf.end_iter();
-                }
-                let mut eol = it;
-                eol.forward_to_line_end();
-                let next = next.min(eol);
-                l.push(&buf.text(&it, &next, true).replace('\u{fffc}', ""), style_at(&it));
-                it = next;
+            let mut end = it;
+            if !end.ends_line() {
+                end.forward_to_line_end();
             }
+            let mut l = self.read_runs(m.line.clone(), it, &end);
             if l.kind.is_list() {
                 if in_list && let Some(Unit { id, body: Body::List(ls) }) = units.last_mut() {
                     let same_root = l.indent > 0 || ls[0].kind == l.kind;
@@ -1013,6 +1041,7 @@ impl Outline {
 }
 
 /// Does not keep the view alive; for use in its own signal handlers.
+#[derive(Clone)]
 pub struct Weak {
     view: glib::WeakRef<NoteView>,
     item: Item,

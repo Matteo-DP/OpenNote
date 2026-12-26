@@ -2,7 +2,9 @@
 //! spread over the submodules by subject.
 mod blocks;
 mod build;
+mod clipboard;
 mod dialogs;
+mod find;
 mod format;
 mod history;
 mod insert;
@@ -67,6 +69,9 @@ enum Tool {
     Eraser,
 }
 
+/// Words to look for, and the notebook or section to look in.
+type Query = (String, String);
+
 struct Open {
     id: String,
     /// What the store and this editor last agreed on.
@@ -86,7 +91,7 @@ pub struct Ui {
     config: PathBuf,
     cache: PathBuf,
     events: async_channel::Sender<Event>,
-    find: std::sync::mpsc::Sender<String>,
+    find: std::sync::mpsc::Sender<Query>,
     tree: gio::ListStore,
     tree_sel: gtk::SingleSelection,
     pages: gio::ListStore,
@@ -126,6 +131,7 @@ pub struct Ui {
     shown: format::Shown,
     /// The toolbar is about to follow the cursor.
     format_due: Cell<bool>,
+    finder: find::FindBar,
     /// Look being copied by the format painter.
     brush: RefCell<Option<Brush>>,
     /// Pictures of the open page, ready to draw.
@@ -166,15 +172,15 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
     );
 
     let (events, rx) = async_channel::unbounded::<Event>();
-    let (hits_tx, hits_rx) = async_channel::unbounded::<(String, Vec<Hit>)>();
-    let (find, find_rx) = std::sync::mpsc::channel::<String>();
+    let (hits_tx, hits_rx) = async_channel::unbounded::<(Query, Vec<Hit>)>();
+    let (find, find_rx) = std::sync::mpsc::channel::<Query>();
     let finder = store.sibling()?;
     std::thread::spawn(move || {
         while let Ok(mut q) = find_rx.recv() {
             while let Ok(newer) = find_rx.try_recv() {
                 q = newer;
             }
-            let hits = finder.search(&q, 200).unwrap_or_default();
+            let hits = finder.search(&q.0, &q.1, 200).unwrap_or_default();
             if hits_tx.send_blocking((q, hits)).is_err() {
                 return;
             }
@@ -250,6 +256,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         shown: format::Shown::new(),
         format_due: Cell::default(),
         brush: RefCell::default(),
+        finder: find::FindBar::new(),
         textures: RefCell::default(),
         waiting: RefCell::default(),
         saves: RefCell::default(),
@@ -279,7 +286,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         ui,
         async move {
             while let Ok((q, hits)) = hits_rx.recv().await {
-                if ui.search.text() == q {
+                if ui.query() == q {
                     ui.show_hits(hits);
                 }
             }

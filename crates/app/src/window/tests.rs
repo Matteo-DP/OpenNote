@@ -189,6 +189,40 @@ pub fn run() -> bool {
     ui.step_history(true);
     check!("and moved back", doc().items.last().unwrap().y, 390.0);
 
+    // Finding
+    let first = || ui.page.borrow().as_ref().unwrap().outlines().next().unwrap().clone();
+    let text =
+        || first().buffer().text(&first().buffer().start_iter(), &first().buffer().end_iter(), false).to_string();
+    let was = text();
+    first().buffer().insert(&mut first().buffer().start_iter(), "blue sky, blue sea ");
+    ui.open_find(false);
+    ui.finder.entry.set_text("blue");
+    check!("the find bar counts", ui.mark_words(&["blue"]), 2);
+    ui.find_step(true);
+    ui.replace_one();
+    check!("replace takes the one shown", text().starts_with("blue sky,  sea "), true);
+    ui.replace_all();
+    check!("replace all takes the rest", text().starts_with(" sky,  sea "), true);
+    ui.close_find();
+    (0..3).for_each(|_| ui.step_history(true));
+    check!("replacing can be undone", text(), was);
+    let mut l = Line::default();
+    l.push("pasted", Style::default());
+    let units = vec![
+        Unit { id: String::new(), body: Body::Text(l.clone()) },
+        Unit { id: String::new(), body: Body::Table(Table::blank(1, 2)) },
+        Unit { id: String::new(), body: Body::Text(l) },
+    ];
+    let at = first();
+    at.buffer().place_cursor(&at.buffer().iter_at_line(1).unwrap());
+    ui.paste_units(&at, units);
+    let kinds: Vec<_> = doc().items[0].units.iter().map(|u| matches!(u.body, Body::Table(_))).collect();
+    check!("a table is pasted between text", kinds.iter().filter(|t| **t).count(), 1);
+    check!("with the text around it", doc().plain().matches("pasted").count(), 2);
+    while text() != was {
+        ui.step_history(true);
+    }
+
     // One history for everything
     let o = || ui.page.borrow().as_ref().unwrap().outlines().next().unwrap().clone();
     let (text, inks) = (

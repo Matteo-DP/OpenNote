@@ -401,7 +401,7 @@ fn create_edit_delete_page() {
     assert!(r.w.store.page(&id).unwrap().is_none());
     assert!(!r.w.store.save_local(&id, &prev, &d).unwrap());
     assert_eq!(r.server_texts("made1"), ["first"]);
-    assert_eq!(r.w.store.search("fres", 9).unwrap()[0].id, "made1");
+    assert_eq!(r.w.store.search("fres", "", 9).unwrap()[0].id, "made1");
     // The editor carries on with the ids it had.
     let mut e = d.clone();
     e.items[0].units[0].body = line("first!");

@@ -64,10 +64,7 @@ impl Ui {
         ui.search.connect_search_changed(glib::clone!(
             #[weak]
             ui,
-            move |e| match e.text() {
-                t if t.is_empty() => ui.load_pages(),
-                t => drop(ui.find.send(t.into())),
-            }
+            move |_| ui.search_now()
         ));
         ui.search.set_search_delay(40);
 
@@ -92,8 +89,10 @@ impl Ui {
         ui.books.set_size_request(120, -1);
         top.append(&ui.books);
         top.append(&ui.search);
+        top.append(&ui.scope_menu());
         let desk = gtk::Overlay::builder().child(&ui.scroll).build();
         desk.add_overlay(&ui.status);
+        desk.add_overlay(ui.build_find());
         ui.status.connect_label_notify(glib::clone!(
             #[weak]
             ui,
@@ -274,7 +273,31 @@ impl Ui {
         ui.win.add_action(&dark);
         ui.set_light_paper(paper::is_light());
         act("nav", &["F9"], |u| u.dock_lists(u.drawer.state() != Lists::Docked));
-        act("find", &["<Ctrl>f", "<Ctrl>e"], |u| {
+        act("find-page", &["<Ctrl>f"], |u| u.open_find(false));
+        act("replace", &["<Ctrl>h"], |u| u.open_find(true));
+        act("find-next", &["F3", "<Ctrl>g"], |u| u.find_step(true));
+        act("find-previous", &["<Shift>F3", "<Ctrl><Shift>g"], |u| u.find_step(false));
+        act("find-close", &[], |u| u.close_find());
+        act("replace-one", &[], |u| u.replace_one());
+        act("replace-all", &[], |u| u.replace_all());
+        act("words", &[], |u| u.count_words());
+        act("paste-plain", &["<Ctrl><Shift>v"], |u| u.paste(true));
+        act("paste", &[], |u| u.paste(false));
+        act("cut", &[], |u| u.format(|o| o.view.emit_by_name::<()>("cut-clipboard", &[])));
+        act("copy", &[], |u| u.format(|o| o.view.emit_by_name::<()>("copy-clipboard", &[])));
+        act("line-up", &["<Alt><Shift>Up"], |u| u.move_paragraph(true));
+        act("line-down", &["<Alt><Shift>Down"], |u| u.move_paragraph(false));
+        act("previous-page", &["<Ctrl>Page_Up"], |u| u.step_page(-1));
+        act("next-page", &["<Ctrl>Page_Down"], |u| u.step_page(1));
+        let scope = gio::SimpleAction::new_stateful("scope", Some(glib::VariantTy::STRING), &"all".to_variant());
+        scope.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |_, v| ui.set_scope(v.and_then(|v| v.str()).unwrap_or("all"))
+        ));
+        ui.win.add_action(&scope);
+        ui.set_scope(&ui.prefs.get("search-in").unwrap_or_else(|| "all".into()));
+        act("find", &["<Ctrl>e"], |u| {
             if u.drawer.state() == Lists::Hidden {
                 u.drawer.show(Lists::Floating);
             }

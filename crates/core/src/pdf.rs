@@ -215,7 +215,7 @@ mod tests {
         assert_eq!((docs[0].attachments().len(), docs[1].attachments().len()), (12, 2));
         assert_eq!((docs[0].items[2].y, docs[0].items[1].w), (TOP + 450.0 + GAP, WIDTH));
         assert!(docs[0].attachments().iter().all(|a| s.local_file(a).unwrap().exists()));
-        let hits: Vec<_> = s.search("glacier 13", 9).unwrap().into_iter().map(|h| h.id).collect();
+        let hits: Vec<_> = s.search("glacier 13", "", 9).unwrap().into_iter().map(|h| h.id).collect();
         assert_eq!(hits, [ids[1].clone()]);
         assert!(s.pages("s4").unwrap().iter().skip(1).map(|p| &p.id).eq(&ids));
 

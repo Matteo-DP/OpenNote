@@ -121,6 +121,28 @@ impl Ui {
         focus.inspect(|o| o.go_to(&new));
     }
 
+    /// Move the selected paragraphs, also past pictures and tables.
+    pub(super) fn move_paragraph(self: &Rc<Self>, up: bool) {
+        let Some(o) = self.focus.borrow().clone() else { return };
+        if o.move_lines(up) || o.table().is_some() {
+            return;
+        }
+        let (n, id) = (o.cursor_unit().0, o.id());
+        let unit = o.item().units.get(n).map(|u| u.id.clone());
+        self.restructure(|d| {
+            let Some(i) = d.items.iter_mut().find(|i| i.id == id) else { return };
+            let to = if up { n.checked_sub(1) } else { Some(n + 1).filter(|t| *t < i.units.len()) };
+            if let Some(to) = to.filter(|_| n < i.units.len()) {
+                i.units.swap(n, to);
+            }
+        });
+        self.focus_box(&id);
+        let now = self.focus.borrow().clone();
+        if let (Some(o), Some(u)) = (now, unit) {
+            o.go_to(&u);
+        }
+    }
+
     /// The text box around a table cell.
     pub(super) fn outer(&self, cell: &Outline) -> Option<Outline> {
         let t = cell.table()?;

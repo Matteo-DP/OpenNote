@@ -33,6 +33,7 @@ impl Ui {
             Ok(Some(d)) => {
                 self.show(id, d);
                 self.reset_history();
+                self.mark_search();
                 // Start at the top, not where the last page was left.
                 self.scroll.hadjustment().set_value(0.0);
                 self.scroll.vadjustment().set_value(0.0);
@@ -87,6 +88,7 @@ impl Ui {
 
     pub(super) fn show(self: &Rc<Self>, id: &str, doc: Doc) {
         self.waiting.borrow_mut().clear();
+        self.clear_marks();
         self.notice.set_visible(doc.has_hidden);
         self.notice.set_text("This page has handwriting or other content that Microsoft does not share with other apps. It is safe, but not shown here.");
         let canvas = gtk::Fixed::new();
@@ -133,6 +135,14 @@ impl Ui {
                 move |_| {
                     if let Some(ui) = weak.upgrade() {
                         ui.show_format();
+                    }
+                }
+            }),
+            created: Box::new({
+                let weak = weak.clone();
+                move |o| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.clipboard_for(o);
                     }
                 }
             }),

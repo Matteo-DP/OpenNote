@@ -35,12 +35,19 @@ connecting. There is no client secret. A work or school tenant may require an ad
 |---|---|
 | Ctrl+N | New page |
 | Ctrl+O | Import a PDF |
-| Ctrl+F or Ctrl+E | Search all notes |
+| Ctrl+E | Search notes; `"exact words"` in quotes, `tag:` for tagged lines |
+| Ctrl+F, Ctrl+H | Find and replace on the page; F3 and Shift+F3 for the next and previous |
+| Ctrl+Page Up / Down | Previous and next page |
 | Ctrl+B / I / U | Bold, italic, underline |
 | Ctrl+. and Ctrl+/ | Bulleted and numbered list |
 | Tab / Shift+Tab | Indent in a list |
-| Ctrl+1 | To-do: off, open, done |
-| Ctrl+Alt+1 / 2 / 3 | Headings |
+| Ctrl+1 to 9 | Tags: to do, important, question, … |
+| Ctrl+Alt+1 to 6 | Headings |
+| Ctrl+Shift+V | Paste without formatting |
+| Ctrl+Space | Clear formatting |
+| Ctrl+Shift+C | Copy a look, then select the text to give it to |
+| Alt+Shift+Up / Down | Move the paragraph |
+| Alt+Shift+Right / Left | Indent in a list |
 | Ctrl+Shift+N | Normal text |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+plus / minus / 0 | Zoom in, out, reset; also Ctrl+scroll or pinch |

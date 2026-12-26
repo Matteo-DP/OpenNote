@@ -30,7 +30,7 @@ fn main() {
     });
     for q in ["lantern", "gra", "ferry 12", "copper marsh sig"] {
         time(&format!("search {q:?}"), 50, |_| {
-            black_box(s.search(q, 50).unwrap());
+            black_box(s.search(q, "", 50).unwrap());
         });
     }
     let d = s.page("p1").unwrap().unwrap();

@@ -161,9 +161,7 @@ impl Ui {
         s.append(&choice("numbers", "Numbered list (Ctrl+/)", "win.number", None));
         s.append(&button("outdent", "Less indent in a list (Alt+Shift+Left)", "win.outdent"));
         s.append(&button("indent", "More indent in a list (Alt+Shift+Right)", "win.indent"));
-        for (name, tip) in
-            [("left", "Align left (Ctrl+L)"), ("centre", "Centre (Ctrl+E)"), ("right", "Align right (Ctrl+R)")]
-        {
+        for (name, tip) in [("left", "Align left (Ctrl+L)"), ("centre", "Centre"), ("right", "Align right (Ctrl+R)")] {
             let to = if name == "centre" { "center" } else { name };
             s.append(&choice(name, tip, "win.align", Some(to)));
         }
@@ -188,7 +186,20 @@ impl Ui {
         s.append(&drop_down(&self.shown.look, "Style of the paragraph", &looks));
         line();
         s.append(&ribbon::worded("todo", "To do", "To-do (Ctrl+1)", "win.tag::to-do"));
+        let edit = ribbon::sections(&[
+            &[
+                ("Cut", "win.cut"),
+                ("Copy", "win.copy"),
+                ("Paste", "win.paste"),
+                ("Paste as plain text", "win.paste-plain"),
+            ],
+            &[("Find on this page…", "win.find-page"), ("Replace…", "win.replace")],
+            &[("Move paragraph up", "win.line-up"), ("Move paragraph down", "win.line-down")],
+            &[("Word count", "win.words")],
+        ]);
         s.append(&drop_down(&ribbon::labelled("tag", "Tags"), "Tag these lines, or find tagged ones", &tag_menu()));
+        line();
+        s.append(&drop_down(&gtk::Label::new(Some("Edit")), "Clipboard, finding and counting", &edit));
         s
     }
 
@@ -396,7 +407,6 @@ impl Ui {
         }
         for (a, k) in [
             ("win.align::left", "<Ctrl>l"),
-            ("win.align::center", "<Ctrl>e"),
             ("win.align::right", "<Ctrl>r"),
             ("win.look::normal", "<Ctrl><Shift>n"),
             ("win.look::h1", "<Ctrl><Alt>1"),

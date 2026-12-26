@@ -171,4 +171,25 @@ impl Ui {
         }
         self.focus_box(&o.id());
     }
+
+    /// Keep a picture here and put it at the cursor.
+    pub(super) fn insert_picture(self: &Rc<Self>, data: &[u8], name: &str) {
+        let Ok(t) = gdk::Texture::from_bytes(&glib::Bytes::from(data)) else {
+            return self.say("This is not a picture that can be shown");
+        };
+        let src = match self.store.borrow().keep_file(data) {
+            Ok(s) => s,
+            Err(e) => return self.say(&format!("Could not keep the picture: {e}")),
+        };
+        // As wide as the text at most.
+        let (w, h) = (t.width() as f32, t.height() as f32);
+        let scale = (600.0 / w).min(1.0);
+        self.textures.borrow_mut().insert(src.clone(), t);
+        self.insert_block(Body::Opaque(View::Image {
+            src,
+            w: (w * scale).round(),
+            h: (h * scale).round(),
+            alt: name.into(),
+        }));
+    }
 }

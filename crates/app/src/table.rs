@@ -88,6 +88,10 @@ impl TableView {
         t
     }
 
+    pub fn cells(&self) -> Vec<Outline> {
+        self.0.cells.borrow().iter().flatten().cloned().collect()
+    }
+
     /// Row and column of a cell.
     pub fn find(&self, o: &Outline) -> Option<(usize, usize)> {
         let cells = self.0.cells.borrow();
@@ -245,7 +249,7 @@ pub fn run() -> bool {
     let win = gtk::Window::builder().child(&fixed).default_width(500).default_height(500).build();
     win.present();
     let grid = o.table_at(0).unwrap().widget();
-    let need = || grid.measure(gtk::Orientation::Vertical, grid.width().max(1)).1;
+    let need = || grid.measure(gtk::Orientation::Vertical, -1).1;
     let start = std::time::Instant::now();
     while (o.view.height() < need() || need() < 50) && start.elapsed().as_secs() < 5 {
         glib::MainContext::default().iteration(false);

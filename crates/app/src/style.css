@@ -63,6 +63,7 @@ menubutton.tab { padding: 0; }
 .block > .bar, .block > .edge { border-radius: 4px; background: transparent; }
 .block:hover > .bar { background: #333; }
 .block:hover > .edge { background: #2a2a2a; }
+.find { background: #2b2b2b; border: 1px solid #444; border-radius: 0 0 8px 8px; padding: 6px; margin-right: 16px; box-shadow: 0 2px 8px alpha(#000, 0.4); }
 .video { background: #2b2b2b; border: 1px solid #444; box-shadow: none; }
 .picture { background: #fff; }
 .locked { color: #b4b4b4; background: #262626; border-radius: 4px; padding: 4px 8px; }

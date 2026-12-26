@@ -143,6 +143,91 @@ impl Ui {
         );
     }
 
+    /// What is being searched for, and where.
+    pub(super) fn query(&self) -> Query {
+        let within = match self.prefs.get("search-in").as_deref() {
+            Some("notebook") => self.notebook.borrow().clone(),
+            Some("section") => self.section.borrow().clone(),
+            _ => String::new(),
+        };
+        (self.search.text().into(), within)
+    }
+
+    pub(super) fn search_now(&self) {
+        match self.query() {
+            q if q.0.is_empty() => self.load_pages(),
+            q => drop(self.find.send(q)),
+        }
+    }
+
+    /// Search in `all` notes, this `notebook` or this `section`.
+    pub(super) fn set_scope(&self, to: &str) {
+        self.prefs.set("search-in", if to == "all" { "" } else { to });
+        if let Some(a) = self.win.lookup_action("scope").and_downcast::<gio::SimpleAction>() {
+            a.set_state(&to.to_variant());
+        }
+        self.search.set_placeholder_text(Some(match to {
+            "notebook" => "Search this notebook",
+            "section" => "Search this section",
+            _ => "Search all notes",
+        }));
+        if !self.search.text().is_empty() {
+            self.search_now();
+        }
+    }
+
+    pub(super) fn scope_menu(&self) -> gtk::MenuButton {
+        let m = ribbon::sections(&[
+            &[
+                ("All notes", "win.scope::all"),
+                ("This notebook", "win.scope::notebook"),
+                ("This section", "win.scope::section"),
+            ],
+            &[("On this page…", "win.find-page"), ("Tagged notes", "win.find-tags")],
+        ]);
+        gtk::MenuButton::builder()
+            .menu_model(&m)
+            .tooltip_text("Where to search")
+            .valign(gtk::Align::Center)
+            .css_classes(["flat", "tool", "arrow"])
+            .build()
+    }
+
+    /// Mark the words of a search on the page that was just opened.
+    pub(super) fn mark_search(self: &Rc<Self>) {
+        let (q, _) = self.query();
+        if q.is_empty() || q.starts_with("tag:") {
+            return;
+        }
+        // Phrases together, other words apart.
+        let words = q.split('"').enumerate().flat_map(|(n, p)| match n % 2 {
+            1 => vec![p.trim()],
+            _ => p.split_whitespace().collect(),
+        });
+        let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+        if self.mark_words(&words) > 0
+            && let Some((o, at)) = self.first_hit()
+        {
+            // Not before the page has its size.
+            glib::idle_add_local_once(glib::clone!(
+                #[weak(rename_to = ui)]
+                self,
+                move || ui.scroll_to(&o, at)
+            ));
+        }
+    }
+
+    pub(super) fn step_page(&self, by: i32) {
+        let n = self.pages.n_items() as i32;
+        let at = match self.pages_sel.selected() {
+            gtk::INVALID_LIST_POSITION => -1,
+            i => i as i32,
+        };
+        if (0..n).contains(&(at + by)) {
+            self.pages_sel.set_selected((at + by) as u32);
+        }
+    }
+
     pub(super) fn show_hits(&self, hits: Vec<Hit>) {
         self.set_pages(
             hits.into_iter().map(|h| PageRow { id: h.id, title: h.title, snippet: h.snippet, level: 0 }).collect(),
