@@ -47,16 +47,33 @@ pub fn run() -> bool {
 
     check!("the first section and page open by themselves", open_id(&ui), "p1");
     check!("pages are listed in order", titles(&ui), ["Field station handover", "Keys and codes", "Snow log"]);
-    select(&ui, "Garden");
+    check!("one notebook is shown at a time", sections(&ui), ["North hut", "Instruments", "Archive", "Last season"]);
+    let books = ui.store.borrow().nodes().unwrap();
+    let home = books.iter().find(|n| n.name == "Home").unwrap().id.clone();
+    let field = books.iter().find(|n| n.name == "Field work").unwrap().id.clone();
+    gio::prelude::ActionGroupExt::activate_action(&ui.win, "notebook", Some(&home.to_variant()));
+    check!(
+        "switching notebooks lists its sections",
+        (sections(&ui), &*ui.book_name.text()),
+        (vec!["Garden".to_string()], "Home")
+    );
     check!("choosing a section lists its pages", titles(&ui), ["Seed order"]);
 
-    let all = sections(&ui).len();
-    select(&ui, "Home");
+    ui.choose_notebook(&field);
+    select(&ui, "Archive");
     run_for(20);
-    check!("choosing a notebook folds it", sections(&ui).len(), all - 1);
-    select(&ui, "Home");
+    check!("choosing a group folds it", sections(&ui).len(), 3);
+    select(&ui, "Archive");
     run_for(20);
-    check!("and unfolds it", sections(&ui).len(), all);
+    check!("and unfolds it", sections(&ui).len(), 4);
+    ui.choose_notebook(&home);
+    let tints: HashSet<_> = (0..200).map(|i| lists::tint(&format!("1-ab{i}"))).collect();
+    let css = include_str!("../style.css");
+    check!(
+        "sections use every colour",
+        (tints.len(), tints.iter().all(|t| css.contains(&format!(".{t} ")))),
+        (8, true)
+    );
 
     ui.search.set_text("anemometer");
     run_for(300);
@@ -65,6 +82,7 @@ pub fn run() -> bool {
     run_for(100);
     check!("clearing the search returns to the section", titles(&ui), ["Seed order"]);
 
+    ui.choose_notebook(&field);
     select(&ui, "North hut");
     ui.open_page("p2");
     let (title, outline) = {
@@ -162,6 +180,10 @@ pub fn run() -> bool {
     check!("full page hides the lists", shown(&ui), 0);
     ui.toggle_full_page();
     check!("and brings them back", shown(&ui), 2);
+    act("nav", None);
+    check!("the lists can be hidden", shown(&ui), 0);
+    act("find", None);
+    check!("searching shows them again", shown(&ui), 2);
 
     ui.import_pdf("/nonexistent.pdf".into());
     run_for(400);

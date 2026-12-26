@@ -17,9 +17,19 @@ impl Ui {
 
     /// Only the page and the tools, on the whole screen.
     pub(super) fn toggle_full_page(&self) {
-        let full = self.nav.borrow().first().is_some_and(|w| w.get_visible());
-        self.nav.borrow().iter().for_each(|w| w.set_visible(!full));
+        let full = !self.full.get();
+        self.full.set(full);
+        self.show_nav(!full);
         self.win.set_fullscreened(full);
+    }
+
+    pub(super) fn nav_shown(&self) -> bool {
+        self.nav.borrow().iter().all(|w| w.get_visible())
+    }
+
+    /// Show or hide the columns with sections and pages.
+    pub(super) fn show_nav(&self, on: bool) {
+        self.nav.borrow().iter().for_each(|w| w.set_visible(on));
     }
 
     /// Zoom around the middle of what is visible.

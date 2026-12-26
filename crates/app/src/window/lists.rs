@@ -1,4 +1,4 @@
-//! The two sidebars: notebooks with sections, and pages or search hits.
+//! The two columns: sections of one notebook, and pages or search hits.
 use super::*;
 
 pub(super) fn row<T: 'static + Clone>(o: Option<glib::Object>) -> Option<T> {
@@ -39,6 +39,16 @@ pub(super) fn scrolled(w: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder().child(w).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build()
 }
 
+const TINTS: u32 = 8;
+
+/// A colour per section, to recognise it by. The service does not share the
+/// colours chosen in OneNote, so this follows from the id: it differs from
+/// OneNote, but is the same every time.
+pub(super) fn tint(id: &str) -> String {
+    let h = id.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    format!("tint{}", (h ^ (h >> 16)) % TINTS)
+}
+
 impl Ui {
     pub(super) fn load_tree(&self) {
         let Ok(nodes) = self.store.borrow().nodes() else { return };
@@ -47,8 +57,15 @@ impl Ui {
         for n in &nodes {
             kids.entry(&n.parent).or_default().push(n);
         }
+        let books: Vec<&Node> = kids.get("").into_iter().flatten().copied().collect();
+        let mut book = self.notebook.borrow_mut();
+        if !books.iter().any(|b| b.id == *book) {
+            *book = books.first().map(|b| b.id.clone()).unwrap_or_default();
+        }
+        self.show_notebooks(&books, &book);
         let mut rows = vec![];
-        let mut stack: Vec<(&Node, i32)> = kids.get("").into_iter().flatten().rev().map(|n| (*n, 0)).collect();
+        let top = if book.is_empty() { None } else { kids.get(book.as_str()) };
+        let mut stack: Vec<(&Node, i32)> = top.into_iter().flatten().rev().map(|n| (*n, 0)).collect();
         while let Some((n, depth)) = stack.pop() {
             let open = !collapsed.contains(&n.id);
             rows.push(TreeRow { node: n.clone(), depth, open });
@@ -61,6 +78,37 @@ impl Ui {
         fill(&self.tree, rows);
         self.tree_sel.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
         self.quiet.set(false);
+    }
+
+    /// The switcher above the sections.
+    fn show_notebooks(&self, books: &[&Node], open: &str) {
+        let menu = gio::Menu::new();
+        for b in books {
+            let i = gio::MenuItem::new(Some(&b.name.replace('_', "__")), None);
+            i.set_action_and_target_value(Some("win.notebook"), Some(&b.id.to_variant()));
+            menu.append_item(&i);
+        }
+        let name = books.iter().find(|b| b.id == open).map_or("No notebooks", |b| &b.name);
+        self.book_name.set_text(name);
+        self.books.set_menu_model(Some(&menu));
+        self.books.set_sensitive(books.len() > 1);
+        if let Some(a) = self.win.lookup_action("notebook").and_downcast::<gio::SimpleAction>() {
+            a.set_state(&open.to_variant());
+        }
+    }
+
+    pub(super) fn choose_notebook(self: &Rc<Self>, id: &str) {
+        if *self.notebook.borrow() == id {
+            return;
+        }
+        *self.notebook.borrow_mut() = id.into();
+        self.section.borrow_mut().clear();
+        self.search.set_text("");
+        self.load_tree();
+        self.first_section();
+        if self.section.borrow().is_empty() {
+            self.load_pages(); // a notebook without sections
+        }
     }
 
     pub(super) fn first_section(self: &Rc<Self>) {

@@ -58,6 +58,7 @@ impl Ui {
     /// Tabs and global buttons. Returns the row of tools below them.
     pub(super) fn build_ribbon(self: &Rc<Self>) -> gtk::Box {
         let header = gtk::HeaderBar::builder().css_classes(["topbar"]).build();
+        header.pack_start(&button("sidebar-show-symbolic", "Show or hide the lists (F9)", "win.nav"));
         header.pack_start(&button("edit-undo-symbolic", "Undo (Ctrl+Z)", "win.undo"));
         header.pack_start(&button("edit-redo-symbolic", "Redo (Ctrl+Shift+Z)", "win.redo"));
         header.set_title_widget(Some(&gtk::StackSwitcher::builder().stack(&self.tabs).build()));

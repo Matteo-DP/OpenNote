@@ -84,6 +84,10 @@ pub struct Ui {
     pages: gio::ListStore,
     pages_sel: gtk::SingleSelection,
     collapsed: RefCell<HashSet<String>>,
+    /// The notebook whose sections are listed.
+    notebook: RefCell<String>,
+    books: gtk::MenuButton,
+    book_name: gtk::Label,
     section: RefCell<String>,
     listed: RefCell<HashMap<String, Instant>>,
     search: gtk::SearchEntry,
@@ -104,6 +108,7 @@ pub struct Ui {
     tabs: gtk::Stack,
     /// The columns beside the page.
     nav: RefCell<Vec<gtk::Widget>>,
+    full: Cell<bool>,
     ink_last: Cell<bool>,
     /// Pictures and files waiting for a download.
     waiting: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
@@ -159,6 +164,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
     let single =
         |s: &gio::ListStore| gtk::SingleSelection::builder().model(s).autoselect(false).can_unselect(true).build();
     let (tree, pages) = (gio::ListStore::new::<glib::BoxedAnyObject>(), gio::ListStore::new::<glib::BoxedAnyObject>());
+    let book_name = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
     let ui = Rc::new(Ui {
         win: gtk::ApplicationWindow::builder()
             .application(app)
@@ -177,6 +183,14 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         pages_sel: single(&pages),
         pages,
         collapsed: RefCell::default(),
+        notebook: RefCell::default(),
+        books: gtk::MenuButton::builder()
+            .child(&book_name)
+            .always_show_arrow(true)
+            .tooltip_text("Switch notebook")
+            .css_classes(["books", "flat"])
+            .build(),
+        book_name,
         section: RefCell::default(),
         listed: RefCell::default(),
         search: gtk::SearchEntry::builder().placeholder_text("Search all notes").build(),
@@ -198,6 +212,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         pens_box: gtk::Box::new(gtk::Orientation::Horizontal, 0),
         tabs: gtk::Stack::new(),
         nav: RefCell::default(),
+        full: Cell::new(false),
         ink_last: Cell::new(false),
         waiting: RefCell::default(),
         saves: RefCell::default(),
@@ -252,6 +267,16 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
                 let _ = std::fs::remove_dir_all(&ui.dir);
             }
             glib::Propagation::Proceed
+        }
+    ));
+    // Leaving full screen another way, such as through the window manager.
+    ui.win.connect_fullscreened_notify(glib::clone!(
+        #[weak]
+        ui,
+        move |w| {
+            if !w.is_fullscreen() && ui.full.get() {
+                ui.toggle_full_page();
+            }
         }
     ));
     if ui.opts.timing || ui.opts.screenshot.is_some() {

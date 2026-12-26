@@ -1,6 +1,6 @@
 //! Widgets, menus, shortcuts and actions of the main window.
 use super::{
-    lists::{list, row, scrolled},
+    lists::{list, row, scrolled, tint},
     *,
 };
 
@@ -13,15 +13,13 @@ impl Ui {
         let tree = list(&ui.tree_sel, |o, a, _| {
             let r: TreeRow = row(Some(o.clone())).unwrap();
             a.set_margin_start(r.depth * 14);
-            let (class, text) = match r.node.kind {
-                NodeKind::Section => ("section", r.node.name),
-                k => (
-                    if k == NodeKind::Notebook { "book" } else { "group" },
-                    format!("{} {}", if r.open { "▾" } else { "▸" }, r.node.name),
-                ),
-            };
-            a.set_css_classes(&[class]);
-            a.set_text(&text);
+            if r.node.kind == NodeKind::Section {
+                a.set_css_classes(&["section", &tint(&r.node.id)]);
+                a.set_text(&r.node.name);
+            } else {
+                a.set_css_classes(&["group"]);
+                a.set_text(&format!("{} {}", if r.open { "▾" } else { "▸" }, r.node.name));
+            }
         });
         let pages = list(&ui.pages_sel, |o, a, b| {
             let r: PageRow = row(Some(o.clone())).unwrap();
@@ -73,17 +71,31 @@ impl Ui {
         ui.search.set_search_delay(40);
 
         // Layout
-        let left = scrolled(&tree);
+        let left = gtk::Box::new(gtk::Orientation::Vertical, 0);
         left.add_css_class("sidebar");
-        left.set_size_request(200, -1);
+        left.set_size_request(170, -1);
+        left.append(&ui.books);
+        left.append(&scrolled(&tree));
         let mid = gtk::Box::new(gtk::Orientation::Vertical, 6);
         mid.add_css_class("pages");
-        mid.set_size_request(240, -1);
+        mid.set_size_request(200, -1);
         for m in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
             m(ui.search.upcast_ref(), 6);
         }
         mid.append(&ui.search);
         mid.append(&scrolled(&pages));
+        let add = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        add.append(&gtk::Image::from_icon_name("list-add-symbolic"));
+        add.append(&gtk::Label::new(Some("Page")));
+        mid.append(
+            &gtk::Button::builder()
+                .child(&add)
+                .css_classes(["flat", "add"])
+                .tooltip_text("New page in this section (Ctrl+N)")
+                .action_name("win.new")
+                .focus_on_click(false)
+                .build(),
+        );
         let right = gtk::Box::new(gtk::Orientation::Vertical, 0);
         right.append(&ui.notice);
         right.append(&ui.scroll);
@@ -97,8 +109,8 @@ impl Ui {
                 .shrink_start_child(false)
                 .build()
         };
-        let inner = pane(mid.upcast_ref(), right.upcast_ref(), 260);
-        let body = pane(left.upcast_ref(), inner.upcast_ref(), 210);
+        let inner = pane(mid.upcast_ref(), right.upcast_ref(), 230);
+        let body = pane(left.upcast_ref(), inner.upcast_ref(), 190);
         body.set_vexpand(true);
         let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
         all.append(&ribbon);
@@ -198,7 +210,20 @@ impl Ui {
             }
         });
         act("full-page", &["F11"], |u| u.toggle_full_page());
+        let book = gio::SimpleAction::new_stateful("notebook", Some(glib::VariantTy::STRING), &"".to_variant());
+        book.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |_, v| {
+                if let Some(id) = v.and_then(|v| v.get::<String>()) {
+                    ui.choose_notebook(&id);
+                }
+            }
+        ));
+        ui.win.add_action(&book);
+        act("nav", &["F9"], |u| u.show_nav(!u.nav_shown()));
         act("find", &["<Ctrl>f", "<Ctrl>e"], |u| {
+            u.show_nav(true);
             u.search.grab_focus();
         });
         act("sync", &["F5"], |u| {

@@ -2,14 +2,13 @@
 .sidebar listview, .pages listview { background: none; }
 .sidebar row, .pages row { border-radius: 7px; margin: 1px 6px; padding: 5px 8px; }
 .sidebar row:selected, .pages row:selected { background: alpha(#2f7d5b, 0.24); color: inherit; }
-.book { font-weight: 700; }
 .group { opacity: 0.7; }
 .snippet { font-size: 0.85em; opacity: 0.65; }
 .status { font-size: 0.85em; opacity: 0.7; padding: 4px 12px; }
 .canvas, .canvas > * { background: #fdfcf8; color: #24302b; }
 .canvas textview, .canvas textview text { background: none; color: #24302b; font-family: Carlito, Calibri, sans-serif; font-size: 11pt; caret-color: #2f7d5b; }
 .canvas textview text selection { background: #bfe0cf; color: #24302b; }
-.canvas .title { background: none; color: #1d2723; font-size: 21pt; font-weight: 300; caret-color: #2f7d5b; }
+.canvas .title { background: none; border-bottom: 1px solid #d3dad5; padding-bottom: 6px; color: #1d2723; font-size: 21pt; font-weight: 300; caret-color: #2f7d5b; }
 .canvas .title > selection { background: #bfe0cf; color: #24302b; }
 .outline { border: 1px solid transparent; border-radius: 6px; }
 .outline:focus-within { border-color: #cfd8d2; }
@@ -33,3 +32,16 @@
 .swatch { padding: 1px; min-width: 0; min-height: 0; border-radius: 50%; }
 .strip menubutton.flat > button { background: none; border: none; box-shadow: none; }
 .strip menubutton.flat > button:hover { background: alpha(currentColor, 0.08); }
+.books > button { background: none; border: none; box-shadow: none; border-radius: 0; padding: 10px 12px; font-weight: 700; }
+.books > button:disabled { color: inherit; opacity: 1; }
+.books > button:disabled arrow { opacity: 0; }
+.section { border-left: 5px solid; border-radius: 2px; padding-left: 9px; }
+.tint0 { border-left-color: #3f8fd2; }
+.tint1 { border-left-color: #d9534f; }
+.tint2 { border-left-color: #e39a2d; }
+.tint3 { border-left-color: #4aa564; }
+.tint4 { border-left-color: #8e63c7; }
+.tint5 { border-left-color: #d4699e; }
+.tint6 { border-left-color: #2ba5a0; }
+.tint7 { border-left-color: #a58a5b; }
+.add { margin: 4px 6px 6px; }

@@ -47,8 +47,15 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Ctrl+9 | Fit the page to the window |
 | Ctrl+click | Open a link |
 | Ctrl+D | Switch between drawing and typing |
+| F9 | Show or hide the lists |
 | F11 | Full page |
 | F5 | Sync now |
+
+## The window
+
+The arrangement follows OneNote on the iPad: tabs with tools at the top, then the sections of one notebook, its pages,
+and the page. Switch notebooks with the name above the sections. Section colours are Quire's own, because Microsoft does
+not share the ones chosen in OneNote.
 
 ## Handwriting
 
