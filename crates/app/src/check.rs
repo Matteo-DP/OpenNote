@@ -10,6 +10,9 @@ use quire_core::{
 };
 use std::time::Duration;
 
+/// A small green and yellow chequerboard.
+const PICTURE: &[u8] = include_bytes!("../assets/check.png");
+
 fn stroke(x: i32, y: i32) -> Stroke {
     let pts =
         (0..60).map(|i| (x + i * 60, y + ((i as f32 / 6.0).sin() * 400.0) as i32, 4000 + i as u16 * 450)).collect();
@@ -39,8 +42,8 @@ pub fn run() -> Result<()> {
     let sec = nodes.iter().find(|n| n.kind == NodeKind::Section).ok_or(Error::Other("no section found".into()))?;
     println!("Creating the page \"Quire ink check\" in section \"{}\"", sec.name);
     let sent = [stroke(2000, 5000), stroke(2000, 7000), stroke(2000, 40000)];
-    let page = "<html><head><title>Quire ink check</title></head><body><p>typed</p></body></html>";
-    let (id, _) = match c.create(&sec.id, page, &sent, &[]) {
+    let page = "<html><head><title>Quire ink check</title></head><body><p>typed</p><img src=\"name:part0\" width=\"64\" height=\"64\" /></body></html>";
+    let (id, _) = match c.create(&sec.id, page, &sent, &[PICTURE.to_vec()]) {
         Ok(p) => p,
         Err(e) => {
             println!("1. create a page with ink:   NO  ({e})");
@@ -64,8 +67,18 @@ pub fn run() -> Result<()> {
             );
         }
     }
+    let picture = html::parse(&c.content(Priority::Interactive, &id)?).attachments().first().map(|u| c.resource(u));
     println!(
-        "\nOpen the page in OneNote: there should be wavy lines about 5, 7 and 40 cm from the top.\nThen delete it there."
+        "5. picture with the ink:     {}",
+        match picture {
+            None => "NO, it is missing".into(),
+            Some(Err(e)) => format!("present, but cannot be read ({e})"),
+            Some(Ok(d)) if d == PICTURE => "yes, unchanged".into(),
+            Some(Ok(d)) => format!("yes, converted by the service ({} bytes)", d.len()),
+        }
+    );
+    println!(
+        "\nOpen the page in OneNote: there should be wavy lines about 5, 7 and 40 cm from the top,\nand a green and yellow chequerboard. Then delete it there."
     );
     Ok(())
 }
