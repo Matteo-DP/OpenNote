@@ -1,6 +1,7 @@
 //! Window checks on the sample notebook, run by `--self-test`.
 use super::{lists::row, *};
 use crate::check;
+use crate::ink::Act;
 
 /// Let the interface work for a while.
 fn run_for(ms: u64) {
@@ -115,12 +116,12 @@ pub fn run() -> bool {
     let id = open_id(&ui);
     let ink = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
     check!("a new page takes handwriting", (id.starts_with("local:"), ui.may_ink()), (true, true));
-    ink.begin(Some(&blue), 100.0, 200.0, 0.5);
+    ink.begin(&Act::Draw(blue.clone()), 100.0, 200.0, 0.5);
     ink.extend(180.0, 240.0, 0.9);
     ui.open_page("p1"); // leaving in mid-stroke must not lose the page
     ui.open_page(&id);
     let ink = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
-    ink.begin(Some(&blue), 100.0, 200.0, 0.5);
+    ink.begin(&Act::Draw(blue.clone()), 100.0, 200.0, 0.5);
     ink.extend(180.0, 240.0, 0.9);
     ink.finish();
     ui.open_page("p1");
@@ -247,7 +248,7 @@ pub fn run() -> bool {
     o().buffer().insert(&mut o().buffer().start_iter(), "one ");
     let layer = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
     let pen = crate::ink::Pen { color: "#1f1f1f".into(), width: 50, highlighter: false };
-    layer.begin(Some(&pen), 100.0, 600.0, 0.5);
+    layer.begin(&crate::ink::Act::Draw(pen), 100.0, 600.0, 0.5);
     layer.extend(120.0, 620.0, 0.5);
     layer.finish();
     o().buffer().select_range(&o().buffer().start_iter(), &o().buffer().iter_at_offset(3));
@@ -302,6 +303,57 @@ pub fn run() -> bool {
     act("tool", Some("eraser"));
     act("tool", Some("2"));
     check!("choosing a pen", (ui.tool.get(), ui.pen.get()), (Tool::Pen, 2));
+    let names = ["eraser", "rub:9", "lasso", "space", "shape:arrow", "2"];
+    let taken = names.map(|n| {
+        act("tool", Some(n));
+        state() == n
+    });
+    check!("every tool can be taken", taken, [true; 6]);
+    check!("the pen's other end erases as chosen last", ui.act_in_hand(true), Act::Rub(9.0));
+    act("ruler", None);
+    check!("the ruler makes straight lines", matches!(ui.act_in_hand(false), Act::Rule(_)), true);
+    act("ruler", None);
+    act("tool", Some("lasso"));
+    act("ink", Some("all"));
+    act("ink", Some("duplicate"));
+    check!("a selection can be doubled", (ui.ink().unwrap().strokes().len(), ui.ink().unwrap().picked().len()), (2, 1));
+    act("ink", Some("copy"));
+    let clip = ui.win.clipboard().formats();
+    check!(
+        "it is copied as ink and as a picture",
+        (clip.contain_mime_type(select::INK), clip.contains_type(gdk::Texture::static_type())),
+        (true, true)
+    );
+    act("ink", Some("delete"));
+    act("paste", None);
+    until(|| ui.ink().unwrap().strokes().len() == 2);
+    check!("and pasted", ui.ink().unwrap().strokes().len(), 2);
+    act("ink", Some("cut"));
+    check!("or cut", ui.ink().unwrap().strokes().len(), 1);
+    // Space moves the text too, as one step
+    ui.new_box(60.0, 500.0);
+    let low = || ui.current().unwrap().items.last().unwrap().y;
+    ui.focus.borrow().as_ref().unwrap().buffer().set_text("low");
+    ui.checkpoint();
+    act("tool", Some("space"));
+    let layer = ui.ink().unwrap();
+    let (y, top) = (low(), ui.current().unwrap().items[0].y);
+    let inked = || ui.ink().unwrap().strokes()[0].bounds().1;
+    let drawn = inked();
+    ui.ink_begin(&layer, false, 10.0, 150.0, 0.5);
+    layer.extend(10.0, 250.0, 0.5);
+    ui.ink_finish(&layer);
+    check!(
+        "space moves text and ink",
+        (low(), inked() > drawn + 2000, ui.current().unwrap().items[0].y),
+        (y + 100.0, true, top)
+    );
+    ui.step_history(true);
+    check!("and undoes both at once", (low(), inked()), (y, drawn));
+    ui.step_history(false);
+    check!("and does both again", (low(), inked() > drawn), (y + 100.0, true));
+    (0..2).for_each(|_| ui.step_history(true));
+    act("tool", Some("2"));
     act("tool", Some("77"));
     check!("a pen that does not exist changes nothing", (state(), ui.pen.get()), ("2".to_string(), 2));
     act("tool", Some("2"));

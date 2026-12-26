@@ -229,6 +229,27 @@ impl Ui {
             }
         ));
         ui.win.add_action(&touch);
+        let switch = |name: &str, on: fn(&Ui) -> &Cell<bool>| {
+            let a = gio::SimpleAction::new_stateful(name, None, &false.to_variant());
+            a.connect_activate(glib::clone!(
+                #[weak]
+                ui,
+                move |a, _| {
+                    let now = !on(&ui).get();
+                    on(&ui).set(now);
+                    a.set_state(&now.to_variant());
+                    // Both are about drawing, so take up a pen.
+                    if now && !matches!(ui.tool.get(), Tool::Pen) {
+                        ui.choose_tool(&ui.pen.get().to_string());
+                    }
+                }
+            ));
+            ui.win.add_action(&a);
+        };
+        switch("ruler", |u| &u.ruler);
+        switch("neat", |u| &u.neat);
+        act_on("ink", Ui::ink_action);
+        ui.selection_keys();
         let add = gio::SimpleAction::new("add-pen", Some(glib::VariantTy::BOOLEAN));
         add.connect_activate(glib::clone!(
             #[weak]

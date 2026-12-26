@@ -14,6 +14,7 @@ mod paths;
 mod pen;
 mod pens;
 mod ribbon;
+mod select;
 mod spelling;
 pub mod tests;
 mod view;
@@ -34,6 +35,7 @@ use paths::{env_dir, private_dir};
 use quire_core::{
     demo,
     doc::*,
+    draw::Form,
     graph::Client,
     store::{Hit, Node, NodeKind, Store},
     sync::{self, Cmd, Engine, Event},
@@ -67,7 +69,13 @@ struct PageRow {
 enum Tool {
     Text,
     Pen,
+    /// Whole strokes.
     Eraser,
+    /// Parts of strokes, within this many pixels.
+    Rub(u8),
+    Lasso,
+    Space,
+    Shape(Form),
 }
 
 /// Words to look for, and the notebook or section to look in.
@@ -119,6 +127,10 @@ pub struct Ui {
     /// The pen in use, or used last.
     pen: Cell<usize>,
     pens_box: gtk::Box,
+    /// Buttons that open the erasers and the shapes.
+    kinds: RefCell<Vec<(&'static str, gtk::MenuButton)>>,
+    ruler: Cell<bool>,
+    neat: Cell<bool>,
     tabs: gtk::Stack,
     ribbon: gtk::Revealer,
     prefs: Prefs,
@@ -242,6 +254,9 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         page: RefCell::default(),
         focus: RefCell::default(),
         tool: Cell::new(Tool::Text),
+        kinds: RefCell::default(),
+        ruler: Cell::new(false),
+        neat: Cell::new(false),
         touch_draws: Cell::new(false),
         pens: RefCell::new(pens::read_pens(&std::fs::read_to_string(config.join("pens")).unwrap_or_default())),
         pen: Cell::new(0),

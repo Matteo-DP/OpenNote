@@ -18,6 +18,8 @@ pub(super) struct Snap {
 enum Step {
     Page(Snap, Place),
     Ink,
+    /// The two steps before this one belong together.
+    Join,
 }
 
 /// Where the cursor was: text box, table cell and offset.
@@ -116,6 +118,11 @@ impl Ui {
         self.checkpoint();
     }
 
+    /// Make one step of the last two.
+    pub(super) fn join_steps(&self) {
+        self.history.borrow_mut().push(Step::Join);
+    }
+
     pub(super) fn step_history(self: &Rc<Self>, back: bool) {
         self.checkpoint();
         let step = {
@@ -123,8 +130,14 @@ impl Ui {
             if back { h.undo.pop() } else { h.redo.pop() }
         };
         let Some(step) = step else { return };
+        if matches!(step, Step::Join) {
+            (0..2).for_each(|_| self.step_history(back));
+            let h = &mut *self.history.borrow_mut();
+            return if back { &mut h.redo } else { &mut h.undo }.push(Step::Join);
+        }
         self.history.borrow_mut().stepping = true;
         let other = match step {
+            Step::Join => return,
             Step::Ink => {
                 let ink = self.page.borrow().as_ref().and_then(|p| p.ink.clone());
                 let done = ink.is_some_and(|i| if back { i.undo() } else { i.redo() });

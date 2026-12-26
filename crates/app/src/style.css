@@ -98,3 +98,6 @@ menubutton.tab { padding: 0; }
 .tint5 { border-left-color: #d4699e; }
 .tint6 { border-left-color: #2ba5a0; }
 .tint7 { border-left-color: #a58a5b; }
+
+/* The menu whose tool is in hand. */
+menubutton.held > button { background: alpha(@accent, .28); }

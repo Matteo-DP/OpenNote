@@ -11,6 +11,7 @@
 - Copy and paste keep formatting, lists and tables, also from other programs. Paste as plain text with Ctrl+Shift+V.
 - Move paragraphs (Alt+Shift+Up/Down), select in steps (Ctrl+A), count words, and page through a section.
 - Spelling check with hunspell and any installed dictionary; right-click a word for corrections.
+- Draw: lasso with move, resize, recolour, copy and paste; shapes; rough shapes made neat; straight lines; an eraser that rubs out parts; insert space; replay.
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Fonts, sizes, colours, highlighting, sub- and superscript, alignment, more styles, clear formatting, and a painter
   that copies a look. The toolbar shows the style at the cursor.

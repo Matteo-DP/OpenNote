@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod demo;
 pub mod doc;
+pub mod draw;
 pub mod graph;
 pub mod html;
 pub mod ink;

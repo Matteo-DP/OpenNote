@@ -55,6 +55,7 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Ctrl+Alt+0 | Fit the page to the window |
 | Ctrl+click | Open a link |
 | Ctrl+D | Switch between drawing and typing |
+| Ctrl+X, Ctrl+C, Ctrl+V, Delete, Esc | With the lasso: act on the selected handwriting |
 | F9 | Show or hide the lists |
 | Ctrl+F1 | Show or hide the tools |
 | F11 | Full page |
@@ -71,6 +72,10 @@ not share the ones chosen in OneNote.
 F9 hides the lists. Rest the pointer at the left edge to slide them out over the page; they go away when you leave.
 
 ## Handwriting
+
+The lasso selects handwriting: drag it to move, pull its corner to resize, right-click for colour, thickness and
+more. Shapes and straight lines use the pen in hand. The wand turns rough circles, boxes and lines into exact ones.
+Insert space pushes everything below apart, text and pictures included.
 
 A pen draws straight away, with pressure; its eraser end erases. The **Draw** tab has an eraser and your own set of
 pens and highlighters. Choose a pen a second time to change its colour or thickness, or to remove it; **+** adds one.

@@ -6,7 +6,7 @@ use crate::ink::Pen;
 /// Thickness presets in hundredths of a millimetre.
 const PEN_WIDTHS: [u32; 5] = [25, 50, 100, 200, 350];
 const HIGHLIGHTER_WIDTHS: [u32; 5] = [200, 300, 420, 600, 900];
-const COLORS: [(&str, &str); 16] = [
+pub(super) const COLORS: [(&str, &str); 16] = [
     ("Black", "#20262a"),
     ("Grey", "#6b757b"),
     ("Ink blue", "#1d3f8c"),

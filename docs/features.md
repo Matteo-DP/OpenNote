@@ -119,18 +119,18 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 |---|---|---|---|
 | 6.1 | Pens and highlighters with colour and thickness | ✅ | |
 | 6.2 | Add, change and remove pens | ✅ | |
-| 6.3 | Eraser: whole strokes | ✅ | |
-| 6.4 | Eraser: parts of strokes, with sizes° | 🔲 | |
-| 6.5 | Lasso: select, move, delete° | 🔲 | |
-| 6.6 | Copy, paste, recolour, resize selected ink° | 🔲 | |
-| 6.7 | Shapes: line, arrow, rectangle, ellipse, triangle, axes° | 🔲 | |
-| 6.8 | Ink to shape° | 🔲 | |
-| 6.9 | Ruler or straight lines° | 🔲 | |
-| 6.10 | Insert or remove space° | 🔲 | |
+| 6.3 | Eraser: whole strokes | ✅ | The other end of a pen erases too |
+| 6.4 | Eraser: parts of strokes, with sizes° | ✅ | |
+| 6.5 | Lasso: select, move, delete° | ✅ | A tap selects one stroke |
+| 6.6 | Copy, paste, recolour, resize selected ink° | ✅ | Copies arrive in other programs as a picture |
+| 6.7 | Shapes: line, arrow, rectangle, ellipse, triangle, axes° | ✅ | Also a diamond, a double arrow and three axes. Drawn with the pen in hand |
+| 6.8 | Ink to shape° | ✅ | While drawing (wand), or for a selection |
+| 6.9 | Ruler or straight lines° | ✅ | Level, upright and diagonal lines snap |
+| 6.10 | Insert or remove space° | ✅ | Text and pictures move along |
 | 6.11 | Draw with mouse or touch | ✅ | |
 | 6.12 | Pen pressure | ✅ | |
 | 6.13 | Ink to text, ink to maths° | ⛔ | Needs a recogniser; none good enough runs offline on Linux |
-| 6.14 | Ink replay° | 🔲 | |
+| 6.14 | Ink replay° | ✅ | In the order the strokes are stored |
 
 ## 7. View
 

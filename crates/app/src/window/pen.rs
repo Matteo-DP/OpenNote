@@ -1,6 +1,26 @@
 //! Pen and mouse input for handwriting.
 use super::*;
-use crate::ink::Pen;
+use crate::ink::{Act, Pen};
+
+/// `text`, `eraser`, `rub:9`, `lasso`, `space`, `shape:arrow`, or the number
+/// of a pen in the toolbox.
+fn tool_named(name: &str) -> Option<Tool> {
+    Some(match name.split_once(':') {
+        Some(("rub", r)) => Tool::Rub(r.parse().ok().filter(|r| (1..=60).contains(r))?),
+        Some(("shape", f)) => Tool::Shape(Form::named(f)?),
+        Some(_) => return None,
+        None => match name {
+            "text" => Tool::Text,
+            "eraser" => Tool::Eraser,
+            "lasso" => Tool::Lasso,
+            "space" => Tool::Space,
+            _ => {
+                name.parse::<usize>().ok()?;
+                Tool::Pen
+            }
+        },
+    })
+}
 
 impl Ui {
     pub(super) fn pen_input(self: &Rc<Self>, canvas: &gtk::Fixed, ink: &InkLayer) {
@@ -12,13 +32,9 @@ impl Ui {
             ink,
             move |g, x, y| {
                 g.set_state(gtk::EventSequenceState::Claimed);
-                if !ui.may_ink() {
-                    return;
-                }
                 let flipped = g.device_tool().is_some_and(|t| t.tool_type() == gdk::DeviceToolType::Eraser);
                 let force = g.axis(gdk::AxisUse::Pressure).unwrap_or(0.5) as f32;
-                let erase = flipped || ui.tool.get() == Tool::Eraser;
-                ink.begin((!erase).then(|| ui.pen_in_hand()).as_ref(), x as f32, y as f32, force);
+                ui.ink_begin(&ink, flipped, x as f32, y as f32, force);
                 // Bring out the pens; someone holding one wants them.
                 ui.tabs.set_visible_child_name("Draw");
             }
@@ -53,18 +69,18 @@ impl Ui {
             }
         ));
         pen.connect_up(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
             #[weak]
             ink,
-            move |_, _, _| {
-                ink.finish();
-            }
+            move |_, _, _| ui.ink_finish(&ink)
         ));
         pen.connect_cancel(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
             #[weak]
             ink,
-            move |_, _| {
-                ink.finish();
-            }
+            move |_, _| ui.ink_finish(&ink)
         ));
         canvas.add_controller(pen);
 
@@ -81,10 +97,7 @@ impl Ui {
                     return;
                 }
                 g.set_state(gtk::EventSequenceState::Claimed);
-                if ui.may_ink() {
-                    let pen = (ui.tool.get() == Tool::Pen).then(|| ui.pen_in_hand());
-                    ink.begin(pen.as_ref(), x as f32, y as f32, 0.5);
-                }
+                ui.ink_begin(&ink, false, x as f32, y as f32, 0.5);
             }
         ));
         mouse.connect_drag_update(glib::clone!(
@@ -97,13 +110,61 @@ impl Ui {
             }
         ));
         mouse.connect_drag_end(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
             #[weak]
             ink,
-            move |_, _, _| {
-                ink.finish();
-            }
+            move |_, _, _| ui.ink_finish(&ink)
         ));
         canvas.add_controller(mouse);
+        self.selection_input(canvas, ink);
+    }
+
+    /// What a stroke does now. The other end of a pen erases.
+    pub(super) fn act_in_hand(&self, flipped: bool) -> Act {
+        let tool = match self.tool.get() {
+            _ if flipped => self.prefs.get("eraser").and_then(|e| tool_named(&e)).unwrap_or(Tool::Eraser),
+            t => t,
+        };
+        match tool {
+            Tool::Eraser => Act::Erase,
+            Tool::Rub(r) => Act::Rub(r as f32),
+            Tool::Lasso => Act::Lasso,
+            Tool::Space => Act::Space,
+            Tool::Shape(f) => Act::Shape(self.pen_in_hand(), f),
+            Tool::Text | Tool::Pen if self.ruler.get() => Act::Rule(self.pen_in_hand()),
+            Tool::Text | Tool::Pen => Act::Draw(self.pen_in_hand()),
+        }
+    }
+
+    pub(super) fn ink_begin(self: &Rc<Self>, ink: &InkLayer, flipped: bool, x: f32, y: f32, force: f32) {
+        let act = self.act_in_hand(flipped);
+        // Selecting changes nothing, so any page allows it.
+        let harmless = act == Act::Lasso && !ink.on_selection(x, y);
+        if harmless || self.may_ink() {
+            ink.set_neat(self.neat.get());
+            ink.begin(&act, x, y, force);
+        }
+    }
+
+    pub(super) fn ink_finish(self: &Rc<Self>, ink: &InkLayer) {
+        let gap = ink.gap();
+        let moved = ink.finish();
+        if let Some((from, to)) = gap.filter(|g| g.0 != g.1) {
+            self.shift_blocks(from, to - from, moved);
+        }
+    }
+
+    /// Text and pictures make room together with the ink. Undone together too.
+    fn shift_blocks(self: &Rc<Self>, from: f32, by: f32, with_ink: bool) {
+        let below = |i: &Item| i.y >= from;
+        if !self.current().is_some_and(|d| d.items.iter().any(below)) {
+            return;
+        }
+        self.restructure(|d| d.items.iter_mut().filter(|i| below(i)).for_each(|i| i.y += by));
+        if with_ink {
+            self.join_steps();
+        }
     }
 
     fn pen_in_hand(&self) -> Pen {
@@ -111,22 +172,38 @@ impl Ui {
         pens[self.pen.get().min(pens.len() - 1)].clone()
     }
 
-    /// `text`, `eraser`, or the number of a pen in the toolbox.
+    /// Take up a tool by the name `tool_named` knows.
     pub(super) fn choose_tool(&self, name: &str) {
-        self.tool.set(match name {
-            "text" => Tool::Text,
-            "eraser" => Tool::Eraser,
-            _ => {
-                let Some(i) = name.parse().ok().filter(|i| *i < self.pens.borrow().len()) else { return };
-                self.pen.set(i);
-                Tool::Pen
-            }
-        });
+        let Some(tool) = tool_named(name) else { return };
+        if tool == Tool::Pen {
+            let Some(i) = name.parse().ok().filter(|i| *i < self.pens.borrow().len()) else { return };
+            self.pen.set(i);
+        }
+        if matches!(tool, Tool::Eraser | Tool::Rub(_)) {
+            self.prefs.set("eraser", name);
+        }
+        self.tool.set(tool);
         if let Some(a) = self.win.lookup_action("tool").and_downcast::<gio::SimpleAction>() {
             a.set_state(&name.to_variant());
         }
+        for (kind, b) in self.kinds.borrow().iter() {
+            if name.starts_with(kind) {
+                b.add_css_class("held");
+            } else {
+                b.remove_css_class("held");
+            }
+        }
+        if tool != Tool::Lasso
+            && let Some(ink) = self.ink()
+        {
+            ink.pick_none();
+        }
         self.redraw_pens();
         self.apply_tool();
+    }
+
+    pub(super) fn ink(&self) -> Option<InkLayer> {
+        self.page.borrow().as_ref()?.ink.clone()
     }
 
     /// While drawing, the mouse goes to the paper, not to what lies on it.

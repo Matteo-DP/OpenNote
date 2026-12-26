@@ -52,6 +52,9 @@ impl Ui {
 
     /// Paste into the text with the cursor.
     pub(super) fn paste(self: &Rc<Self>, plain: bool) {
+        if self.win.clipboard().formats().contain_mime_type(select::INK) {
+            return self.paste_ink();
+        }
         let o = self.focus.borrow().clone();
         if let Some(o) = o {
             self.paste_into(&o, plain);
@@ -61,6 +64,9 @@ impl Ui {
     fn paste_into(self: &Rc<Self>, o: &Outline, plain: bool) {
         let clip = o.view.clipboard();
         let kinds = clip.formats();
+        if kinds.contain_mime_type(select::INK) {
+            return self.paste_ink();
+        }
         let ui = self.clone();
         let o = o.clone();
         glib::spawn_future_local(async move {
@@ -116,7 +122,7 @@ impl Ui {
     }
 }
 
-async fn read_all(s: &gio::InputStream) -> Option<Vec<u8>> {
+pub(super) async fn read_all(s: &gio::InputStream) -> Option<Vec<u8>> {
     let mut all = vec![];
     // Enough for any text; not enough to fill the memory.
     while all.len() < 16 << 20 {

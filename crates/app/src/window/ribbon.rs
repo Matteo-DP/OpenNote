@@ -206,11 +206,38 @@ impl Ui {
     fn draw_tab(self: &Rc<Self>) -> gtk::Box {
         let s = strip();
         s.append(&choice("text", "Text: click to type (Ctrl+D switches)", "win.tool", Some("text")));
+        s.append(&choice("lasso", "Lasso: select handwriting to move, resize or copy", "win.tool", Some("lasso")));
+        let held = |name: &'static str, b: gtk::MenuButton| {
+            self.kinds.borrow_mut().push((name, b.clone()));
+            b
+        };
         s.append(&choice("eraser", "Eraser: removes whole strokes", "win.tool", Some("eraser")));
+        s.append(&held(
+            "rub",
+            drop_down(
+                &gtk::Label::new(None),
+                "More erasers",
+                &sections(&[
+                    &[("Whole strokes", "win.tool::eraser")],
+                    &[
+                        ("Rub out, small", "win.tool::rub:4"),
+                        ("Rub out, medium", "win.tool::rub:9"),
+                        ("Rub out, large", "win.tool::rub:20"),
+                    ],
+                ]),
+            ),
+        ));
         s.append(&divider());
         s.append(&self.pens_box);
         self.show_pens();
         s.append(&divider());
+        s.append(&held("shape", self.shapes_button()));
+        s.append(&choice("wand", "Neat shapes: circles, boxes and lines you draw become exact", "win.neat", None));
+        s.append(&choice("ruler", "Straight lines", "win.ruler", None));
+        s.append(&choice("space", "Insert space: drag down to make room, up to close it", "win.tool", Some("space")));
+        s.append(&divider());
+        s.append(&drop_down(&labelled("cursor", "Selection"), "What to do with selected handwriting", &select::menu()));
+        s.append(&button("play", "Replay the handwriting on this page", "win.ink::replay"));
         s.append(&choice("touch", "Draw with touch. Off: a finger moves the page", "win.touch", None));
         s
     }
