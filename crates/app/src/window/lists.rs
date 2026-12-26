@@ -1,0 +1,129 @@
+//! The two sidebars: notebooks with sections, and pages or search hits.
+use super::*;
+
+pub(super) fn row<T: 'static + Clone>(o: Option<glib::Object>) -> Option<T> {
+    Some(o?.downcast::<glib::BoxedAnyObject>().ok()?.borrow::<T>().clone())
+}
+
+pub(super) fn fill<T: 'static>(store: &gio::ListStore, rows: Vec<T>) {
+    let v: Vec<_> = rows.into_iter().map(glib::BoxedAnyObject::new).collect();
+    store.splice(0, store.n_items(), &v);
+}
+
+/// A virtualised list whose rows are a title and an optional second line.
+pub(super) fn list(
+    sel: &gtk::SingleSelection,
+    bind: impl Fn(&glib::Object, &gtk::Label, &gtk::Label) + 'static,
+) -> gtk::ListView {
+    let f = gtk::SignalListItemFactory::new();
+    f.connect_setup(|_, li| {
+        let b = gtk::Box::new(gtk::Orientation::Vertical, 1);
+        for _ in 0..2 {
+            let l = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+            b.append(&l);
+        }
+        li.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&b));
+    });
+    f.connect_bind(move |_, li| {
+        let li = li.downcast_ref::<gtk::ListItem>().unwrap();
+        let a = li.child().and_then(|c| c.first_child()).and_downcast::<gtk::Label>().unwrap();
+        let b = a.next_sibling().and_downcast::<gtk::Label>().unwrap();
+        b.set_visible(false);
+        b.set_css_classes(&["snippet"]);
+        bind(&li.item().unwrap(), &a, &b);
+    });
+    gtk::ListView::new(Some(sel.clone()), Some(f))
+}
+
+pub(super) fn scrolled(w: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder().child(w).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build()
+}
+
+impl Ui {
+    pub(super) fn load_tree(&self) {
+        let Ok(nodes) = self.store.borrow().nodes() else { return };
+        let collapsed = self.collapsed.borrow();
+        let mut kids: HashMap<&str, Vec<&Node>> = HashMap::new();
+        for n in &nodes {
+            kids.entry(&n.parent).or_default().push(n);
+        }
+        let mut rows = vec![];
+        let mut stack: Vec<(&Node, i32)> = kids.get("").into_iter().flatten().rev().map(|n| (*n, 0)).collect();
+        while let Some((n, depth)) = stack.pop() {
+            let open = !collapsed.contains(&n.id);
+            rows.push(TreeRow { node: n.clone(), depth, open });
+            if open {
+                stack.extend(kids.get(n.id.as_str()).into_iter().flatten().rev().map(|k| (*k, depth + 1)));
+            }
+        }
+        let at = rows.iter().position(|r| r.node.id == *self.section.borrow());
+        self.quiet.set(true);
+        fill(&self.tree, rows);
+        self.tree_sel.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
+        self.quiet.set(false);
+    }
+
+    pub(super) fn first_section(self: &Rc<Self>) {
+        for i in 0..self.tree.n_items() {
+            if row::<TreeRow>(self.tree.item(i)).is_some_and(|r| r.node.kind == NodeKind::Section) {
+                self.tree_sel.set_selected(i);
+                if self.pages.n_items() > 0 {
+                    self.pages_sel.set_selected(self.opts.page.min(self.pages.n_items() - 1));
+                }
+                return;
+            }
+        }
+    }
+
+    pub(super) fn open_section(&self, id: &str) {
+        *self.section.borrow_mut() = id.into();
+        self.load_pages();
+        // Requests are limited per hour; do not ask again on every click.
+        let mut listed = self.listed.borrow_mut();
+        if listed.get(id).is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+            listed.insert(id.into(), Instant::now());
+            self.send(Cmd::Section(id.into()));
+        }
+    }
+
+    pub(super) fn load_pages(&self) {
+        let v = self.store.borrow().pages(&self.section.borrow()).unwrap_or_default();
+        self.set_pages(
+            v.into_iter()
+                .map(|p| PageRow { id: p.id, title: p.title, snippet: String::new(), level: p.level })
+                .collect(),
+        );
+    }
+
+    pub(super) fn show_hits(&self, hits: Vec<Hit>) {
+        self.set_pages(
+            hits.into_iter().map(|h| PageRow { id: h.id, title: h.title, snippet: h.snippet, level: 0 }).collect(),
+        );
+    }
+
+    pub(super) fn set_pages(&self, rows: Vec<PageRow>) {
+        let cur = self.page.borrow().as_ref().map(|p| p.id.clone());
+        let at = rows.iter().position(|r| Some(&r.id) == cur.as_ref());
+        self.quiet.set(true);
+        fill(&self.pages, rows);
+        self.pages_sel.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
+        self.quiet.set(false);
+    }
+
+    /// Refresh one title in the page list without rebuilding it.
+    pub(super) fn retitle(&self, id: &str) {
+        let Ok(Some(d)) = self.store.borrow().page(id) else { return };
+        for i in 0..self.pages.n_items() {
+            let Some(mut r) = row::<PageRow>(self.pages.item(i)).filter(|r| r.id == id) else { continue };
+            if r.title != d.title {
+                r.title = d.title;
+                let sel = self.pages_sel.selected();
+                self.quiet.set(true);
+                self.pages.splice(i, 1, &[glib::BoxedAnyObject::new(r)]);
+                self.pages_sel.set_selected(sel);
+                self.quiet.set(false);
+            }
+            return;
+        }
+    }
+}

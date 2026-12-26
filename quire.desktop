@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quire
+Comment=Client for OneNote notebooks
+Exec=quire
+Icon=accessories-text-editor
+Categories=Office;
+Keywords=notes;notebook;onenote;

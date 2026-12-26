@@ -1,0 +1,335 @@
+//! The main window. `Ui` owns the widgets and the state; its methods are
+//! spread over the submodules by subject.
+mod build;
+mod dialogs;
+mod lists;
+mod page;
+mod paths;
+mod pen;
+pub mod tests;
+
+use crate::{
+    Options,
+    editor::{Mark, Outline},
+    ink::{InkLayer, Tool},
+};
+use gtk::{gdk, gio, glib, prelude::*};
+pub use paths::{client_id, data_dir, tenant};
+use paths::{env_dir, private_dir};
+use quire_core::{
+    demo,
+    doc::*,
+    graph::Client,
+    store::{Hit, Node, NodeKind, Store},
+    sync::{self, Cmd, Engine, Event},
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone)]
+struct TreeRow {
+    node: Node,
+    depth: i32,
+    open: bool,
+}
+
+#[derive(Clone)]
+struct PageRow {
+    id: String,
+    title: String,
+    snippet: String,
+    level: u8,
+}
+
+struct Open {
+    id: String,
+    /// What the store and this editor last agreed on.
+    prev: Doc,
+    title: gtk::Text,
+    outlines: Vec<Outline>,
+    ink: Option<InkLayer>,
+    dirty: bool,
+}
+
+pub struct Ui {
+    opts: Rc<Options>,
+    win: gtk::ApplicationWindow,
+    store: RefCell<Store>,
+    engine: RefCell<Option<Engine>>,
+    dir: PathBuf,
+    config: PathBuf,
+    cache: PathBuf,
+    events: async_channel::Sender<Event>,
+    find: std::sync::mpsc::Sender<String>,
+    tree: gio::ListStore,
+    tree_sel: gtk::SingleSelection,
+    pages: gio::ListStore,
+    pages_sel: gtk::SingleSelection,
+    collapsed: RefCell<HashSet<String>>,
+    section: RefCell<String>,
+    listed: RefCell<HashMap<String, Instant>>,
+    search: gtk::SearchEntry,
+    scroll: gtk::ScrolledWindow,
+    notice: gtk::Label,
+    status: gtk::Label,
+    page: RefCell<Option<Open>>,
+    focus: RefCell<Option<Outline>>,
+    tool: Cell<Tool>,
+    /// Draw with the mouse too; a pen always draws.
+    drawing: Cell<bool>,
+    color: RefCell<String>,
+    ink_last: Cell<bool>,
+    /// Pictures and files waiting for a download.
+    waiting: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
+    saves: RefCell<HashMap<String, PathBuf>>,
+    timer: RefCell<Option<glib::SourceId>>,
+    /// Set while the lists change under program control.
+    quiet: Cell<bool>,
+}
+
+/// Open the main window. Sample data and `--bulk` use a store of their own.
+pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<Ui>> {
+    let demo = opts.demo || opts.bulk > 0;
+    let tmp = std::env::temp_dir().join(format!("quire-demo-{}", std::process::id()));
+    let (dir, config, cache) = if demo {
+        (tmp.clone(), tmp.clone(), tmp.join("cache"))
+    } else {
+        (data_dir(), env_dir("XDG_CONFIG_HOME", ".config"), env_dir("XDG_CACHE_HOME", ".cache").join("resources"))
+    };
+    for d in [&dir, &config, &cache] {
+        private_dir(d)?;
+    }
+    let mut store = Store::open(&dir.join("notes.db"))?;
+    if opts.bulk > 0 {
+        demo::bulk(&mut store, opts.bulk)?;
+    } else if demo {
+        demo::seed(&mut store)?;
+    }
+
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("../style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+
+    let (events, rx) = async_channel::unbounded::<Event>();
+    let (hits_tx, hits_rx) = async_channel::unbounded::<(String, Vec<Hit>)>();
+    let (find, find_rx) = std::sync::mpsc::channel::<String>();
+    let finder = store.sibling()?;
+    std::thread::spawn(move || {
+        while let Ok(mut q) = find_rx.recv() {
+            while let Ok(newer) = find_rx.try_recv() {
+                q = newer;
+            }
+            let hits = finder.search(&q, 200).unwrap_or_default();
+            if hits_tx.send_blocking((q, hits)).is_err() {
+                return;
+            }
+        }
+    });
+
+    let single =
+        |s: &gio::ListStore| gtk::SingleSelection::builder().model(s).autoselect(false).can_unselect(true).build();
+    let (tree, pages) = (gio::ListStore::new::<glib::BoxedAnyObject>(), gio::ListStore::new::<glib::BoxedAnyObject>());
+    let ui = Rc::new(Ui {
+        win: gtk::ApplicationWindow::builder()
+            .application(app)
+            .title("Quire")
+            .default_width(1240)
+            .default_height(800)
+            .build(),
+        store: RefCell::new(store),
+        engine: RefCell::default(),
+        dir,
+        config,
+        cache,
+        events,
+        find,
+        tree_sel: single(&tree),
+        tree,
+        pages_sel: single(&pages),
+        pages,
+        collapsed: RefCell::default(),
+        section: RefCell::default(),
+        listed: RefCell::default(),
+        search: gtk::SearchEntry::builder().placeholder_text("Search all notes").build(),
+        scroll: gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).css_classes(["canvas"]).build(),
+        notice: gtk::Label::builder().visible(false).wrap(true).xalign(0.0).css_classes(["notice"]).build(),
+        status: gtk::Label::builder()
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .css_classes(["status"])
+            .build(),
+        page: RefCell::default(),
+        focus: RefCell::default(),
+        tool: Cell::new(Tool::Pen),
+        drawing: Cell::new(false),
+        color: RefCell::new(pen::COLORS[0].1.into()),
+        ink_last: Cell::new(false),
+        waiting: RefCell::default(),
+        saves: RefCell::default(),
+        timer: RefCell::default(),
+        quiet: Cell::new(false),
+        opts,
+    });
+    ui.build(app);
+    ui.load_tree();
+    ui.first_section();
+
+    glib::spawn_future_local(glib::clone!(
+        #[weak]
+        ui,
+        async move {
+            while let Ok(e) = rx.recv().await {
+                ui.event(e);
+            }
+        }
+    ));
+    glib::spawn_future_local(glib::clone!(
+        #[weak]
+        ui,
+        async move {
+            while let Ok((q, hits)) = hits_rx.recv().await {
+                if ui.search.text() == q {
+                    ui.show_hits(hits);
+                }
+            }
+        }
+    ));
+
+    if demo {
+        ui.status.set_text("Sample notebook. Nothing is sent anywhere");
+    } else if let Some(id) = client_id() {
+        ui.start_engine(&id);
+    } else {
+        ui.status.set_text("Not connected");
+        ui.empty("Connect a Microsoft account from the menu to see your notebooks.");
+    }
+
+    ui.win.connect_close_request(glib::clone!(
+        #[strong]
+        ui,
+        move |_| {
+            ui.save();
+            if ui.opts.demo || ui.opts.bulk > 0 {
+                let _ = std::fs::remove_dir_all(&ui.dir);
+            }
+            glib::Propagation::Proceed
+        }
+    ));
+    if ui.opts.timing || ui.opts.screenshot.is_some() {
+        ui.measure();
+    }
+    ui.win.present();
+    Ok(ui)
+}
+
+impl Ui {
+    fn start_engine(&self, client_id: &str) {
+        let tx = self.events.clone();
+        let notify = Arc::new(move |e| drop(tx.send_blocking(e)));
+        let client = Client::new(client_id, &tenant(), self.dir.clone());
+        match Engine::start(client, &self.store.borrow(), self.cache.clone(), notify) {
+            Ok(e) => *self.engine.borrow_mut() = Some(e),
+            Err(e) => self.status.set_text(&e.to_string()),
+        }
+    }
+
+    fn send(&self, c: Cmd) {
+        if let Some(e) = &*self.engine.borrow() {
+            e.send(c);
+        }
+    }
+
+    fn event(self: &Rc<Self>, e: Event) {
+        match e {
+            Event::Tree => {
+                self.load_tree();
+                if self.section.borrow().is_empty() {
+                    self.first_section();
+                }
+            }
+            Event::Pages(s) => {
+                if *self.section.borrow() == s && self.search.text().is_empty() {
+                    self.load_pages();
+                }
+            }
+            Event::Page(id) => {
+                if self.page.borrow().as_ref().is_some_and(|p| p.id == id && p.ink.as_ref().is_some_and(|i| i.busy())) {
+                    // Do not swap the page out from under the pen.
+                    glib::timeout_add_local_once(
+                        Duration::from_millis(700),
+                        glib::clone!(
+                            #[weak(rename_to = ui)]
+                            self,
+                            move || ui.event(Event::Page(id))
+                        ),
+                    );
+                    return;
+                }
+                if self.page.borrow().as_ref().is_some_and(|p| p.id == id) {
+                    self.save();
+                    self.reload();
+                }
+                self.retitle(&id);
+            }
+            Event::Renamed(old, new) => {
+                if let Some(p) = self.page.borrow_mut().as_mut().filter(|p| p.id == old) {
+                    p.id = new;
+                }
+                self.save();
+                if self.search.text().is_empty() {
+                    self.load_pages();
+                }
+            }
+            Event::Resource { url, path } => self.resource_ready(&url, path),
+            Event::Status(s) => self.status.set_text(&s),
+            Event::SignedOut => {
+                self.status.set_text("Signed out. Connect your account from the menu");
+            }
+            Event::Browse(url) => {
+                gtk::UriLauncher::new(&url).launch(Some(&self.win), gio::Cancellable::NONE, |_| {});
+                self.status.set_text("Finish signing in from your browser");
+            }
+        }
+    }
+
+    /// Report startup time, and take the screenshot if asked.
+    fn measure(self: &Rc<Self>) {
+        let frames = Cell::new(0);
+        self.win.add_tick_callback(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |w, _| {
+                frames.set(frames.get() + 1);
+                if frames.get() == 2 && ui.opts.timing {
+                    println!("first frame after {:.1?}", ui.opts.started.elapsed());
+                }
+                if frames.get() < 30 {
+                    w.queue_draw();
+                    return glib::ControlFlow::Continue;
+                }
+                if let Some(path) = &ui.opts.screenshot {
+                    let p = gtk::WidgetPaintable::new(Some(w));
+                    let s = gtk::Snapshot::new();
+                    p.snapshot(&s, w.width() as f64, w.height() as f64);
+                    if let (Some(n), Some(r)) = (s.to_node(), w.native().and_then(|n| n.renderer())) {
+                        let _ = r.render_texture(n, None).save_to_png(path);
+                    }
+                    ui.win.close();
+                }
+                glib::ControlFlow::Break
+            }
+        ));
+    }
+}

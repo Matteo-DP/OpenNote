@@ -1,0 +1,321 @@
+//! Showing, editing and saving the open page.
+use super::*;
+
+impl Ui {
+    pub(super) fn empty(&self, text: &str) {
+        self.notice.set_visible(false);
+        self.scroll.set_child(Some(&gtk::Label::builder().label(text).wrap(true).css_classes(["empty"]).build()));
+    }
+
+    pub(super) fn open_page(self: &Rc<Self>, id: &str) {
+        self.save();
+        let t = Instant::now();
+        let doc = self.store.borrow().page(id);
+        match doc {
+            Ok(Some(d)) => self.show(id, d),
+            Ok(None) => {
+                // Remember the page, so it appears when it arrives.
+                *self.page.borrow_mut() = Some(Open {
+                    id: id.into(),
+                    prev: Doc::default(),
+                    title: gtk::Text::new(),
+                    outlines: vec![],
+                    ink: None,
+                    dirty: false,
+                });
+                self.empty("Downloading this page…");
+            }
+            Err(e) => self.empty(&e.to_string()),
+        }
+        self.send(Cmd::Open(id.into()));
+        if self.opts.timing {
+            println!("page built in {:.2?}", t.elapsed());
+        }
+    }
+
+    /// The store has a newer copy of the open page.
+    pub(super) fn reload(self: &Rc<Self>) {
+        let Some((id, prev, focus)) = self.page.borrow().as_ref().map(|p| {
+            let focus = p
+                .outlines
+                .iter()
+                .position(|o| o.view.has_focus())
+                .map(|i| (i, p.outlines[i].buffer().cursor_position()));
+            (p.id.clone(), p.prev.clone(), focus)
+        }) else {
+            return;
+        };
+        let Ok(Some(d)) = self.store.borrow().page(&id) else { return };
+        if d.same(&prev) {
+            return; // only ids changed; saving translates them
+        }
+        let scroll = self.scroll.vadjustment().value();
+        self.show(&id, d);
+        let o = focus.and_then(|(i, at)| Some((self.page.borrow().as_ref()?.outlines.get(i)?.clone(), at)));
+        if let Some((o, at)) = o {
+            o.buffer().place_cursor(&o.buffer().iter_at_offset(at));
+            o.view.grab_focus();
+        }
+        let adj = self.scroll.vadjustment();
+        glib::idle_add_local_once(move || adj.set_value(scroll));
+    }
+
+    pub(super) fn show(self: &Rc<Self>, id: &str, doc: Doc) {
+        self.waiting.borrow_mut().clear();
+        self.notice.set_visible(doc.has_hidden);
+        self.notice.set_text("This page has handwriting or other content that Microsoft does not share with other apps. It is safe, but not shown here.");
+        let canvas = gtk::Fixed::new();
+        let title = gtk::Text::builder()
+            .text(&doc.title)
+            .placeholder_text("Untitled page")
+            .css_classes(["title"])
+            .width_request(620)
+            .build();
+        canvas.put(&title, 48.0, 48.0);
+        let changed: Rc<dyn Fn()> = Rc::new(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            move || ui.touch()
+        ));
+        let c = changed.clone();
+        title.connect_changed(move |_| c());
+        let table = gtk::TextTagTable::new();
+        let mut outlines = vec![];
+        for item in &doc.items {
+            if item.outline {
+                let o = Outline::new(item, &table, &|v| self.embed(v), changed.clone());
+                let f = gtk::EventControllerFocus::new();
+                let weak = o.downgrade();
+                f.connect_enter(glib::clone!(
+                    #[weak(rename_to = ui)]
+                    self,
+                    move |_| drop(ui.focus.replace(weak.upgrade()))
+                ));
+                o.view.add_controller(f);
+                canvas.put(&o.view, item.x as f64, item.y as f64);
+                outlines.push(o);
+            } else if let Some(Unit { body: Body::Opaque(v), .. }) = item.units.first() {
+                canvas.put(&self.embed(v), item.x as f64, item.y as f64);
+            }
+        }
+        let first = outlines.first().cloned();
+        *self.focus.borrow_mut() = first.clone();
+        title.connect_activate(move |_| {
+            if let Some(o) = &first {
+                o.view.grab_focus();
+            }
+        });
+        // Clicking empty paper continues writing.
+        let click = gtk::GestureClick::new();
+        click.connect_released(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            #[weak]
+            canvas,
+            move |_, _, x, y| {
+                if canvas.pick(x, y, gtk::PickFlags::DEFAULT).as_ref() != Some(canvas.upcast_ref()) {
+                    return;
+                }
+                let o = ui.focus.borrow().clone();
+                if let Some(o) = o {
+                    let b = o.buffer();
+                    let mut end = b.end_iter();
+                    end.backward_char();
+                    b.place_cursor(&if end.starts_line() { end } else { b.end_iter() });
+                    o.view.grab_focus();
+                }
+            }
+        ));
+        canvas.add_controller(click);
+        let ui = self.clone();
+        let ink = InkLayer::new(
+            doc.ink.clone(),
+            Rc::new(glib::clone!(
+                #[weak]
+                ui,
+                move || {
+                    ui.touch();
+                    ui.ink_last.set(true);
+                }
+            )),
+        );
+        canvas.put(&ink, 0.0, 0.0);
+        self.pen_input(&canvas, &ink);
+        self.scroll.set_child(Some(&canvas));
+        *self.page.borrow_mut() =
+            Some(Open { id: id.into(), prev: doc, title, outlines, ink: Some(ink), dirty: false });
+    }
+
+    /// Read-only widget for content the editor does not change.
+    pub(super) fn embed(self: &Rc<Self>, v: &View) -> gtk::Widget {
+        match v {
+            View::Image { src, w, h, alt } => {
+                let side = |v: f32, d: i32| if v > 0.0 { v.min(4000.0) as i32 } else { d };
+                let p = gtk::Picture::builder()
+                    .width_request(side(*w, 320))
+                    .height_request(side(*h, 200))
+                    .can_shrink(true)
+                    .alternative_text(alt)
+                    .css_classes(["picture"])
+                    .build();
+                if src.starts_with("http") {
+                    self.waiting.borrow_mut().entry(src.clone()).or_default().push(p.downgrade());
+                    self.send(Cmd::Resource(src.clone()));
+                }
+                p.upcast()
+            }
+            View::File { name, url } => {
+                let b = gtk::Button::builder().label(name).tooltip_text("Save attachment").build();
+                let (name, url) = (name.clone(), url.clone());
+                b.connect_clicked(glib::clone!(
+                    #[weak(rename_to = ui)]
+                    self,
+                    move |_| ui.save_file(&name, &url)
+                ));
+                b.upcast()
+            }
+            View::Table(rows) => {
+                let g = gtk::Grid::builder().css_classes(["ntable"]).build();
+                for (y, r) in rows.iter().enumerate() {
+                    for (x, c) in r.iter().enumerate() {
+                        let l = gtk::Label::builder()
+                            .label(c)
+                            .xalign(0.0)
+                            .yalign(0.0)
+                            .selectable(true)
+                            .wrap(true)
+                            .max_width_chars(50)
+                            .build();
+                        g.attach(&l, x as i32, y as i32, 1, 1);
+                    }
+                }
+                g.upcast()
+            }
+            View::Text(t) => gtk::Label::builder()
+                .label(t)
+                .xalign(0.0)
+                .wrap(true)
+                .selectable(true)
+                .css_classes(["locked"])
+                .tooltip_text("Quire shows this block but cannot edit it")
+                .build()
+                .upcast(),
+        }
+    }
+
+    pub(super) fn resource_ready(self: &Rc<Self>, url: &str, path: PathBuf) {
+        if let Some(to) = self.saves.borrow_mut().remove(url) {
+            let r = std::fs::copy(&path, &to);
+            self.status.set_text(&match r {
+                Ok(_) => format!("Saved {}", to.display()),
+                Err(e) => format!("Could not save the attachment: {e}"),
+            });
+        }
+        let Some(pics) = self.waiting.borrow_mut().remove(url) else { return };
+        glib::spawn_future_local(async move {
+            // Decode away from the interface thread.
+            let t = gio::spawn_blocking(move || gdk::Texture::from_filename(path)).await;
+            if let Ok(Ok(t)) = t {
+                pics.iter().filter_map(|p| p.upgrade()).for_each(|p| p.set_paintable(Some(&t)));
+            }
+        });
+    }
+
+    pub(super) fn save_file(self: &Rc<Self>, name: &str, url: &str) {
+        let name = name.rsplit(['/', '\\']).next().unwrap_or("attachment");
+        let d = gtk::FileDialog::builder().title("Save attachment").initial_name(name).build();
+        let url = url.to_string();
+        d.save(
+            Some(&self.win),
+            gio::Cancellable::NONE,
+            glib::clone!(
+                #[weak(rename_to = ui)]
+                self,
+                move |r| {
+                    if let Some(p) = r.ok().and_then(|f| f.path()) {
+                        ui.saves.borrow_mut().insert(url.clone(), p);
+                        ui.send(Cmd::Resource(url));
+                    }
+                }
+            ),
+        );
+    }
+
+    /// The open page was edited; save after a short pause.
+    pub(super) fn touch(self: &Rc<Self>) {
+        self.ink_last.set(false);
+        if let Some(p) = self.page.borrow_mut().as_mut() {
+            p.dirty = true;
+        }
+        if self.timer.borrow().is_none() {
+            let id = glib::timeout_add_local_once(
+                Duration::from_millis(400),
+                glib::clone!(
+                    #[weak(rename_to = ui)]
+                    self,
+                    move || {
+                        ui.timer.take();
+                        ui.save();
+                    }
+                ),
+            );
+            *self.timer.borrow_mut() = Some(id);
+        }
+    }
+
+    pub(super) fn save(&self) {
+        let mut cur = self.page.borrow_mut();
+        let Some(p) = cur.as_mut().filter(|p| p.dirty) else { return };
+        let mut doc = Doc { title: p.title.text().into(), ..p.prev.clone() };
+        let mut edited = p.outlines.iter();
+        for i in doc.items.iter_mut().filter(|i| i.outline) {
+            if let Some(o) = edited.next() {
+                *i = o.item();
+            }
+        }
+        if let Some(i) = &p.ink {
+            doc.ink = i.strokes();
+        }
+        if doc == p.prev {
+            p.dirty = false;
+            return;
+        }
+        let r = self.store.borrow_mut().save_local(&p.id, &p.prev, &doc);
+        match r {
+            Ok(true) => {
+                let id = p.id.clone();
+                let renamed = p.prev.title != doc.title;
+                p.prev = doc;
+                p.dirty = false;
+                drop(cur);
+                if renamed {
+                    self.retitle(&id);
+                }
+                self.send(Cmd::Push);
+            }
+            Ok(false) => {} // being renamed; saved again when that event arrives
+            Err(e) => self.status.set_text(&format!("Could not save: {e}")),
+        }
+    }
+
+    pub(super) fn new_page(self: &Rc<Self>) {
+        let sec = self.section.borrow().clone();
+        if sec.is_empty() {
+            return;
+        }
+        self.save();
+        let made = self.store.borrow_mut().create_page(&sec, "");
+        match made {
+            Ok(id) => {
+                self.search.set_text("");
+                self.open_page(&id);
+                self.load_pages();
+                if let Some(p) = &*self.page.borrow() {
+                    p.title.grab_focus();
+                }
+                self.send(Cmd::Push);
+            }
+            Err(e) => self.status.set_text(&e.to_string()),
+        }
+    }
+}

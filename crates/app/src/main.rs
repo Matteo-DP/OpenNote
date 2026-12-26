@@ -3,11 +3,73 @@ mod editor;
 mod editor_tests;
 mod ink;
 mod ink_tests;
+mod window;
 
-use gtk::glib;
+use gtk::{gio, glib, prelude::*};
+use std::{path::PathBuf, time::Instant};
+
+#[derive(Clone)]
+pub struct Options {
+    pub demo: bool,
+    pub timing: bool,
+    pub bulk: usize,
+    /// Page to open first, by its place in the list.
+    pub page: u32,
+    pub screenshot: Option<PathBuf>,
+    pub started: Instant,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { demo: false, timing: false, bulk: 0, page: 0, screenshot: None, started: Instant::now() }
+    }
+}
+
+const HELP: &str = "Quire, a fast native client for OneNote notebooks
+
+Usage: quire [OPTIONS]
+  --demo               open a sample notebook in a temporary store, offline
+  --bulk N             like --demo, with N generated pages
+  --page N             open the Nth page of the first section (from 0)
+  --timing             print startup and page-open times
+  --screenshot FILE    save the window as a PNG and exit
+  --self-test          run the interface checks and exit";
 
 fn main() -> glib::ExitCode {
-    let ok = editor_tests::run() && ink_tests::run();
-    println!("{}", if ok { "all checks passed" } else { "CHECKS FAILED" });
-    if ok { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE }
+    let mut o = Options::default();
+    let mut test = false;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--demo" => o.demo = true,
+            "--page" => o.page = args.next().and_then(|n| n.parse().ok()).unwrap_or(0),
+            "--timing" => o.timing = true,
+            "--bulk" => o.bulk = args.next().and_then(|n| n.parse().ok()).unwrap_or(5000),
+            "--screenshot" => o.screenshot = args.next().map(PathBuf::from),
+            "--self-test" => test = true,
+            _ => {
+                println!("{HELP}");
+                return if a == "--help" || a == "-h" { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };
+            }
+        }
+    }
+    if test {
+        let ok = editor_tests::run() && ink_tests::run() && window::tests::run();
+        println!("{}", if ok { "all checks passed" } else { "CHECKS FAILED" });
+        return if ok { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };
+    }
+    // One instance per store; demo windows stand alone.
+    let flags = if o.demo || o.bulk > 0 { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
+    let app = gtk::Application::new(Some("io.github.nekros.Quire"), flags);
+    let o = std::rc::Rc::new(o);
+    app.connect_activate(move |app| match app.active_window() {
+        Some(w) => w.present(),
+        None => {
+            if let Err(e) = window::open(app, o.clone()) {
+                eprintln!("quire: {e}");
+                app.quit();
+            }
+        }
+    });
+    app.run_with_args::<&str>(&[])
 }

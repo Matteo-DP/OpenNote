@@ -1,0 +1,21 @@
+.sidebar { background: alpha(currentColor, 0.045); }
+.sidebar listview, .pages listview { background: none; }
+.sidebar row, .pages row { border-radius: 7px; margin: 1px 6px; padding: 5px 8px; }
+.sidebar row:selected, .pages row:selected { background: alpha(#2f7d5b, 0.24); color: inherit; }
+.book { font-weight: 700; }
+.group { opacity: 0.7; }
+.snippet { font-size: 0.85em; opacity: 0.65; }
+.status { font-size: 0.85em; opacity: 0.7; padding: 4px 12px; }
+.canvas, .canvas > * { background: #fdfcf8; color: #24302b; }
+.canvas textview, .canvas textview text { background: none; color: #24302b; font-family: Carlito, Calibri, sans-serif; font-size: 11pt; caret-color: #2f7d5b; }
+.canvas textview text selection { background: #bfe0cf; color: #24302b; }
+.canvas .title { background: none; color: #1d2723; font-size: 21pt; font-weight: 300; caret-color: #2f7d5b; }
+.canvas .title > selection { background: #bfe0cf; color: #24302b; }
+.outline { border: 1px solid transparent; border-radius: 6px; }
+.outline:focus-within { border-color: #cfd8d2; }
+.ntable { border: 1px solid #c3ccc6; border-width: 1px 0 0 1px; }
+.ntable > label { border: 1px solid #c3ccc6; border-width: 0 1px 1px 0; padding: 4px 9px; }
+.picture { background: #ecefe9; }
+.locked { color: #55625c; background: #f1f2ec; border-radius: 4px; padding: 4px 8px; }
+.notice { background: #f5e7bf; color: #4d3f12; padding: 6px 14px; }
+.empty { font-size: 1.1em; opacity: 0.6; }
