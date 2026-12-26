@@ -62,18 +62,18 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | # | Feature | State | Notes |
 |---|---|---|---|
 | 3.1 | Bold, italic, underline, strikethrough | ✅ | |
-| 3.2 | Subscript, superscript | 🔲 | Shown, but not yet settable |
-| 3.3 | Font and size | 🔲 | |
-| 3.4 | Text colour, highlight | 🔲 | |
-| 3.5 | Clear formatting | 🔲 | |
-| 3.6 | Styles: headings 1–6, title, quote, citation, code | 🔲 | Headings 1–3 work |
+| 3.2 | Subscript, superscript | ✅ | |
+| 3.3 | Font and size | ✅ | |
+| 3.4 | Text colour, highlight | ✅ | |
+| 3.5 | Clear formatting | ✅ | |
+| 3.6 | Styles: headings 1–6, title, quote, citation, code | ✅ | |
 | 3.7 | Bulleted and numbered lists | ✅ | |
-| 3.8 | Indent, outdent | 🔲 | In lists it works |
-| 3.9 | Align left, centre, right | 🔲 | |
+| 3.8 | Indent, outdent | ✅ | In lists; the service has no indentation for other text |
+| 3.9 | Align left, centre, right | ✅ | |
 | 3.10 | Cut, copy, paste, paste as plain text | 🔲 | Text works; formatting is lost |
-| 3.11 | Format painter° | 🔲 | |
-| 3.12 | Tags, with Ctrl+1 to Ctrl+9, and removing them | 🔲 | To-do works |
-| 3.13 | Find tags | 🔲 | |
+| 3.11 | Format painter° | ✅ | |
+| 3.12 | Tags, with Ctrl+1 to Ctrl+9, and removing them | ✅ | |
+| 3.13 | Find tags | ✅ | Tags › Find tagged notes, or search for `tag:question` |
 | 3.14 | Spelling check | 🔲 | With hunspell, on this computer |
 | 3.15 | Find and replace on the page | 🔲 | |
 | 3.16 | Word count | 🔲 | |

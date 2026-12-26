@@ -582,7 +582,46 @@ impl Store {
 
     // ---- search ----
 
+    /// Lines with a tag, or with any known tag, newest pages first.
+    pub fn tagged(&self, tag: Option<&str>, limit: usize) -> Result<Vec<Hit>> {
+        let mut st = self.db.prepare_cached(
+            "SELECT id,section FROM pages WHERE deleted=0 AND (base LIKE '%data-tag%' OR
+               COALESCE(local,pushed,base) LIKE '%\"tag\":\"_%') ORDER BY MAX(modified,edited_at) DESC",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut hits = vec![];
+        for row in rows {
+            let (id, section) = row?;
+            let Some(d) = self.page(&id)? else { continue };
+            for l in d.units().flat_map(|u| u.lines()) {
+                for (t, done) in l.tags().into_iter().filter(|t| tag.is_none_or(|n| n == t.0.id)) {
+                    let sign = if !t.sign.is_empty() {
+                        t.sign
+                    } else if done {
+                        "☑"
+                    } else {
+                        "☐"
+                    };
+                    hits.push(Hit {
+                        id: id.clone(),
+                        section: section.clone(),
+                        title: d.title.clone(),
+                        snippet: format!("{sign} {}", l.text().trim()),
+                    });
+                    if hits.len() == limit {
+                        return Ok(hits);
+                    }
+                }
+            }
+        }
+        Ok(hits)
+    }
+
+    /// `tag:` lists tagged lines, `tag:question` those with one tag.
     pub fn search(&self, query: &str, limit: u32) -> Result<Vec<Hit>> {
+        if let Some(t) = query.trim().strip_prefix("tag:") {
+            return self.tagged(Some(t.trim()).filter(|t| !t.is_empty()), limit as usize);
+        }
         // Quote each word so user input is never parsed as query syntax.
         let q: Vec<String> = query
             .split(|c: char| !c.is_alphanumeric())
@@ -630,6 +669,24 @@ mod tests {
     }
     fn ids(s: &Store, q: &str) -> Vec<String> {
         s.search(q, 50).unwrap().into_iter().map(|h| h.id).collect()
+    }
+
+    #[test]
+    fn tagged_lines_are_found() {
+        let mut t = temp("tags");
+        let s = &mut t.0;
+        let all = s.search("tag:", 50).unwrap();
+        assert!(all.len() >= 3 && all.iter().any(|h| h.snippet.starts_with('☑')), "{all:?}");
+        assert!(s.search("tag:question", 50).unwrap().is_empty());
+        let id = all[0].id.clone();
+        let prev = s.page(&id).unwrap().unwrap();
+        let mut d = prev.clone();
+        let Body::Text(l) = &mut d.items[0].units[0].body else { panic!() };
+        l.set_tag("question", Some(false));
+        s.save_local(&id, &prev, &d).unwrap();
+        let q = s.search("tag: question", 50).unwrap();
+        assert_eq!(q.len(), 1);
+        assert!(q[0].snippet.starts_with("? "), "{q:?}");
     }
 
     #[test]

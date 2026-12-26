@@ -10,6 +10,7 @@ pub mod merge;
 pub mod pdf;
 pub mod store;
 pub mod sync;
+pub mod tags;
 
 pub type Result<T> = std::result::Result<T, Error>;
 

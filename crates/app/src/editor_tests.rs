@@ -1,5 +1,8 @@
 //! Text editor checks, run by `--self-test`: they need a display.
-use crate::editor::{Hooks, Mark, Outline};
+use crate::editor::{
+    Hooks, Mark, Outline,
+    format::{font_of, size_of},
+};
 use gtk::{glib, prelude::*};
 use quire_core::{doc::*, html, merge};
 use std::rc::Rc;
@@ -115,7 +118,7 @@ pub fn run() -> bool {
     o.set_kind(Kind::Bullet);
     check!("paragraph to list", show(&o)[6], "+ <ul><li>last</li></ul>");
     o.set_kind(Kind::Bullet);
-    o.toggle_todo();
+    o.cycle_tag("to-do");
     check!("to-do", show(&o)[6], "+ <p data-tag=\"to-do\">last</p>");
 
     let (_, o) = outline();
@@ -137,6 +140,75 @@ pub fn run() -> bool {
     b.insert_at_cursor("again");
     settle();
     check!("and the outline stays usable", show(&o).iter().any(|s| s.contains("again")), true);
+
+    // Formatting tools
+    let (_, o) = outline();
+    let b = o.buffer();
+    let pick = |line: i32, from: i32, to: i32| {
+        b.select_range(&b.iter_at_line_offset(line, from).unwrap(), &b.iter_at_line_offset(line, to).unwrap())
+    };
+    let last = || show(&o)[6].clone();
+    pick(8, 0, 4);
+    o.set_css("font-size", Some("14pt"));
+    o.set_css("color", Some("#c00000"));
+    o.toggle_script(1);
+    let span = "p2 <p><sup><span style=\"font-size:14pt;color:#c00000\">last</span></sup></p>";
+    check!("size, colour and superscript", last(), span);
+    o.resize_text(true);
+    check!("a larger size", (size_of(&o.style_here()), o.style_here().script), (16.0, 1));
+    let brush = o.brush();
+    o.clear_format();
+    check!("clear removes all of it", last(), "p2 <p>last</p>");
+    o.paint(&brush);
+    check!("the painter puts it back", o.style_here(), brush.style);
+    b.place_cursor(&b.iter_at_line(8).unwrap());
+    o.align("center");
+    check!("centred", last().contains("text-align:center"), true);
+    o.align("left");
+    o.clear_format();
+    check!("clear without a selection takes the paragraph", last(), "p2 <p>last</p>");
+    for (name, shown, has) in [("h4", "Heading 4", "<h4>"), ("quote", "Quote", "italic"), ("code", "Code", "Consolas")]
+    {
+        o.paragraph_style(name);
+        check!("a named look", (o.look_here(), last().contains(has)), (shown, true));
+    }
+    o.paragraph_style("normal");
+    check!("indenting plain text is refused", o.indent(true), false);
+    let (_, o) = outline();
+    put(&o, 9, 0, "x");
+    o.buffer().place_cursor(&o.buffer().iter_at_line_offset(9, 1).unwrap());
+    o.set_css("font-family", Some("Arial"));
+    o.toggle_mark(Mark::Bold);
+    o.buffer().insert_at_cursor("yz");
+    let l = o.item().units.last().unwrap().lines()[0].clone();
+    check!(
+        "a look chosen before typing",
+        (l.runs[1].text.as_str(), l.runs[1].style.bold, font_of(&l.runs[1].style)),
+        ("yz", true, "Arial")
+    );
+
+    let (_, o) = outline();
+    o.buffer().place_cursor(&o.buffer().iter_at_line(8).unwrap());
+    o.cycle_tag("important");
+    o.cycle_tag("call-back");
+    o.cycle_tag("call-back");
+    check!("two tags on a line", show(&o)[6].contains("data-tag=\"call-back:completed,important\""), true);
+    check!(
+        "both can be pointed at",
+        (o.tag_at(8, 5).unwrap().0.id, o.tag_at(8, 30).unwrap().0.id),
+        ("call-back", "important")
+    );
+    o.buffer().insert(&mut o.buffer().iter_at_line_offset(8, 4).unwrap(), "\nmore");
+    settle();
+    check!("the next line gets an open box only", show(&o)[7], "+ <p data-tag=\"call-back\">more</p>");
+    o.buffer().place_cursor(&o.buffer().iter_at_line(8).unwrap());
+    o.remove_tags();
+    let (_, other) = outline();
+    other.buffer().place_cursor(&other.buffer().end_iter());
+    other.cycle_tag("question");
+    other.cycle_tag("to-do");
+    check!("tags on the spare line", show(&other).last().unwrap().contains("to-do,question"), true);
+    check!("tags are removed", show(&o)[6].contains("data-tag"), false);
     println!("editor checks passed");
     true
 }

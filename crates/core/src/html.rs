@@ -212,6 +212,50 @@ pub fn px(style: &str, key: &str) -> Option<f32> {
     .filter(|n: &f32| n.is_finite())
 }
 
+/// Order in which the service writes properties of text.
+const ORDER: [&str; 4] = ["font-family", "font-size", "color", "background-color"];
+
+/// Set one CSS property, or remove it.
+pub fn with_css(style: &str, key: &str, value: Option<&str>) -> String {
+    let mut v: Vec<(&str, &str)> = css(style).filter(|d| d.0 != key).collect();
+    v.extend(value.map(|n| (key, n)));
+    v.sort_by_key(|d| ORDER.iter().position(|o| *o == d.0).unwrap_or(ORDER.len()));
+    v.iter().map(|(k, v)| format!("{k}:{v}")).collect::<Vec<_>>().join(";")
+}
+
+/// Same look, however it is written: the service reorders properties and
+/// replaces some colours by their names.
+pub fn same_css(a: &str, b: &str) -> bool {
+    const NAMES: [(&str, &str); 16] = [
+        ("#000000", "black"),
+        ("#ffffff", "white"),
+        ("#ff0000", "red"),
+        ("#00ff00", "lime"),
+        ("#0000ff", "blue"),
+        ("#ffff00", "yellow"),
+        ("#00ffff", "aqua"),
+        ("#00ffff", "cyan"),
+        ("#ff00ff", "fuchsia"),
+        ("#ff00ff", "magenta"),
+        ("#808080", "gray"),
+        ("#c0c0c0", "silver"),
+        ("#800000", "maroon"),
+        ("#008000", "green"),
+        ("#000080", "navy"),
+        ("#800080", "purple"),
+    ];
+    let list = |s: &str| {
+        let plain = |v: &str| {
+            let v = v.to_lowercase().replace(['"', '\''], "");
+            NAMES.iter().find(|n| n.1 == v).map_or(v, |n| n.0.into())
+        };
+        let mut l: Vec<_> = css(s).map(|(k, v)| (k.to_lowercase(), plain(v))).collect();
+        l.sort();
+        l
+    };
+    a == b || list(a) == list(b)
+}
+
 fn inline(n: &Node, st: &Style, line: &mut Line) -> bool {
     if n.tag.is_empty() {
         let mut s = String::new();
@@ -857,6 +901,15 @@ mod tests {
         }
         assert_eq!((new.items[1].x, new.items[1].y, new.items[1].outline), (5.0, 6.0, false));
         assert!(!parse("<body><div><video></video></div></body>").portable());
+    }
+
+    #[test]
+    fn css_is_changed_and_compared_by_property() {
+        let s = with_css("color:red; font-size:11pt", "font-family", Some("Arial"));
+        assert_eq!(s, "font-family:Arial;font-size:11pt;color:red");
+        assert_eq!(with_css(&s, "color", None), "font-family:Arial;font-size:11pt");
+        assert!(same_css(&s, "color:#FF0000;font-family:'Arial';font-size:11pt"));
+        assert!(!same_css(&s, "font-family:Arial;font-size:12pt;color:red"));
     }
 
     #[test]

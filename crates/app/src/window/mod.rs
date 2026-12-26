@@ -3,6 +3,7 @@
 mod blocks;
 mod build;
 mod dialogs;
+mod format;
 mod history;
 mod insert;
 mod lists;
@@ -17,7 +18,7 @@ mod view;
 use crate::{
     Options,
     drawer::{Drawer, Lists},
-    editor::{Hooks, Mark, Outline},
+    editor::{Hooks, Mark, Outline, format::Brush},
     ink::{InkLayer, Pen},
     paper,
     prefs::Prefs,
@@ -122,6 +123,11 @@ pub struct Ui {
     docked: Cell<bool>,
     full: Cell<bool>,
     history: RefCell<history::History>,
+    shown: format::Shown,
+    /// The toolbar is about to follow the cursor.
+    format_due: Cell<bool>,
+    /// Look being copied by the format painter.
+    brush: RefCell<Option<Brush>>,
     /// Pictures of the open page, ready to draw.
     textures: RefCell<HashMap<String, gdk::Texture>>,
     /// Pictures and files waiting for a download.
@@ -241,6 +247,9 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         docked: Cell::new(true),
         full: Cell::new(false),
         history: RefCell::default(),
+        shown: format::Shown::new(),
+        format_due: Cell::default(),
+        brush: RefCell::default(),
         textures: RefCell::default(),
         waiting: RefCell::default(),
         saves: RefCell::default(),

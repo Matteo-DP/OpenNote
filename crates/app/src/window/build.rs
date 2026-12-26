@@ -187,30 +187,25 @@ impl Ui {
             ));
             ui.win.add_action(&a);
         };
-        fn with(ui: &Rc<Ui>, f: impl Fn(&Outline)) {
-            let o = ui.focus.borrow().clone();
-            if let Some(o) = o {
-                f(&o);
-                o.view.grab_focus();
-            }
-        }
-        act("bold", &["<Ctrl>b"], |u| with(u, |o| o.toggle_mark(Mark::Bold)));
-        act("italic", &["<Ctrl>i"], |u| with(u, |o| o.toggle_mark(Mark::Italic)));
-        act("underline", &["<Ctrl>u"], |u| with(u, |o| o.toggle_mark(Mark::Underline)));
-        act("strike", &["<Ctrl><Shift>x"], |u| with(u, |o| o.toggle_mark(Mark::Strike)));
-        act("bullet", &["<Ctrl>period"], |u| with(u, |o| o.set_kind(Kind::Bullet)));
-        act("number", &["<Ctrl>slash"], |u| with(u, |o| o.set_kind(Kind::Number)));
-        act("todo", &["<Ctrl>1"], |u| with(u, |o| o.toggle_todo()));
-        act("h1", &["<Ctrl><Alt>1"], |u| with(u, |o| o.set_kind(Kind::Head(1))));
-        act("h2", &["<Ctrl><Alt>2"], |u| with(u, |o| o.set_kind(Kind::Head(2))));
-        act("h3", &["<Ctrl><Alt>3"], |u| with(u, |o| o.set_kind(Kind::Head(3))));
-        act("para", &["<Ctrl><Shift>n"], |u| with(u, |o| o.set_kind(Kind::Para)));
+        ui.format_actions(|a, keys| app.set_accels_for_action(a, keys));
+        act("untag", &[], |u| u.format(|o| o.remove_tags()));
+        act("find-tags", &[], |u| {
+            u.dock_lists(true);
+            u.search.set_text("tag:");
+        });
+        act("mark", &["<Ctrl><Shift>h"], |u| u.last_colour("background-color", "#ffff00"));
+        act("recolour", &[], |u| u.last_colour("color", "#e81224"));
+        act("clear", &["<Ctrl>space"], |u| u.format(|o| o.clear_format()));
+        act("grow", &["<Ctrl><Shift>greater", "<Ctrl><Shift>period"], |u| u.format(|o| o.resize_text(true)));
+        act("shrink", &["<Ctrl><Shift>less", "<Ctrl><Shift>comma"], |u| u.format(|o| o.resize_text(false)));
+        act("indent", &["<Alt><Shift>Right"], |u| u.indent(true));
+        act("outdent", &["<Alt><Shift>Left"], |u| u.indent(false));
         act("undo", &["<Ctrl>z"], |u| u.step_history(true));
         act("redo", &["<Ctrl>y", "<Ctrl><Shift>z"], |u| u.step_history(false));
         act("zoom-in", &["<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"], |u| u.zoom_to(u.desk.level() * 1.25));
         act("zoom-out", &["<Ctrl>KP_Subtract", "<Ctrl>minus"], |u| u.zoom_to(u.desk.level() / 1.25));
         act("zoom-reset", &["<Ctrl>0"], |u| u.zoom_to(1.0));
-        act("zoom-fit", &["<Ctrl>9"], |u| u.zoom_fit());
+        act("zoom-fit", &["<Ctrl><Alt>0"], |u| u.zoom_fit());
         let tool = gio::SimpleAction::new_stateful("tool", Some(glib::VariantTy::STRING), &"text".to_variant());
         tool.connect_activate(glib::clone!(
             #[weak]

@@ -128,6 +128,14 @@ impl Ui {
                     }
                 }
             }),
+            moved: Box::new({
+                let weak = weak.clone();
+                move |_| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.show_format();
+                    }
+                }
+            }),
             focused: Box::new(move |o| {
                 if let Some(ui) = weak.upgrade() {
                     if let Some(p) = &*ui.page.borrow() {
@@ -142,6 +150,7 @@ impl Ui {
                         });
                     }
                     ui.focus.replace(Some(o.clone()));
+                    ui.show_format();
                 }
             }),
             cell_menu: insert::table_menu(),
@@ -195,6 +204,17 @@ impl Ui {
             }
         ));
         canvas.add_controller(click);
+        let brush = gtk::GestureClick::new();
+        brush.set_propagation_phase(gtk::PropagationPhase::Capture);
+        brush.connect_released(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            move |_, _, _, _| {
+                // Once the text has its selection.
+                glib::idle_add_local_once(move || ui.use_painter());
+            }
+        ));
+        canvas.add_controller(brush);
         let ui = self.clone();
         let ink = InkLayer::new(
             doc.ink.clone(),
@@ -215,6 +235,7 @@ impl Ui {
         }
         *self.page.borrow_mut() = Some(Open { id: id.into(), prev: doc, title, parts, ink: Some(ink), dirty: false });
         self.apply_tool();
+        self.show_format();
         self.place_pictures();
     }
 

@@ -3,7 +3,10 @@
 //! A *unit* is the smallest thing the service lets us replace: a paragraph, a
 //! heading, or a whole list. Anything we cannot represent exactly becomes
 //! `Body::Opaque`, which is displayed but never edited or written back.
-use crate::ink::{self, Stroke};
+use crate::{
+    html,
+    ink::{self, Stroke},
+};
 use serde::{Deserialize, Serialize};
 
 /// Prefix of the address of a file kept by `Store::keep_file`.
@@ -173,35 +176,19 @@ impl Line {
             _ => self.runs.push(Run { text: text.into(), style }),
         }
     }
-    /// `Some(done)` when the line carries a to-do tag.
-    pub fn todo(&self) -> Option<bool> {
-        self.tag.split(',').find_map(|t| match t.trim() {
-            "to-do" => Some(false),
-            "to-do:completed" => Some(true),
-            _ => None,
-        })
-    }
-    pub fn set_todo(&mut self, state: Option<bool>) {
-        let mut tags: Vec<&str> = self
-            .tag
-            .split(',')
-            .map(str::trim)
-            .filter(|t| !t.is_empty() && !matches!(*t, "to-do" | "to-do:completed"))
-            .collect();
-        match state {
-            Some(true) => tags.insert(0, "to-do:completed"),
-            Some(false) => tags.insert(0, "to-do"),
-            None => {}
-        }
-        self.tag = tags.join(",");
-    }
     fn same(&self, o: &Line) -> bool {
         self.kind == o.kind
             && self.indent == o.indent
             && self.tag == o.tag
-            && self.css == o.css
+            && html::same_css(&self.css, &o.css)
             && self.runs.len() == o.runs.len()
-            && self.runs.iter().zip(&o.runs).all(|(a, b)| a.style == b.style && same_text(&a.text, &b.text))
+            && self.runs.iter().zip(&o.runs).all(|(a, b)| a.style.same(&b.style) && same_text(&a.text, &b.text))
+    }
+}
+
+impl Style {
+    fn same(&self, o: &Style) -> bool {
+        self == o || (html::same_css(&self.css, &o.css) && *self == Style { css: self.css.clone(), ..o.clone() })
     }
 }
 
@@ -377,16 +364,6 @@ impl Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn todo_state_keeps_other_tags() {
-        let mut l = Line { tag: "important,to-do".into(), ..Default::default() };
-        assert_eq!(l.todo(), Some(false));
-        l.set_todo(Some(true));
-        assert_eq!((l.todo(), l.tag.as_str()), (Some(true), "to-do:completed,important"));
-        l.set_todo(None);
-        assert_eq!(l.tag, "important");
-    }
 
     #[test]
     fn equal_styles_join_into_one_run() {

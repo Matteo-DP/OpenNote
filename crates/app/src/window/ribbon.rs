@@ -8,11 +8,11 @@ pub(super) fn button(name: &str, tip: &str, action: &str) -> gtk::Button {
     let b = gtk::Button::builder()
         .child(&icon(name))
         .tooltip_text(tip)
-        .action_name(action)
         .focus_on_click(false)
         .valign(gtk::Align::Center)
         .css_classes(["flat", "tool"])
         .build();
+    b.set_detailed_action_name(action);
     b.update_property(&[gtk::accessible::Property::Label(tip)]);
     b
 }
@@ -72,11 +72,11 @@ pub(super) fn drop_down(child: &impl IsA<gtk::Widget>, tip: &str, model: &gio::M
         .build()
 }
 
-fn divider() -> gtk::Separator {
+pub(super) fn divider() -> gtk::Separator {
     gtk::Separator::builder().orientation(gtk::Orientation::Vertical).margin_top(7).margin_bottom(7).build()
 }
 
-fn strip() -> gtk::Box {
+pub(super) fn strip() -> gtk::Box {
     gtk::Box::builder().spacing(1).css_classes(["strip"]).build()
 }
 
@@ -186,35 +186,6 @@ impl Ui {
             &[("Sync now", "win.sync"), ("Delete page…", "win.delete")],
             &[("Connect account…", "win.connect"), ("Sign out…", "win.signout")],
         ])
-    }
-
-    fn home_tab(&self) -> gtk::Box {
-        let s = strip();
-        for (name, tip, act) in [
-            ("bold", "Bold (Ctrl+B)", "win.bold"),
-            ("italic", "Italic (Ctrl+I)", "win.italic"),
-            ("underline", "Underline (Ctrl+U)", "win.underline"),
-            ("strike", "Strikethrough (Ctrl+Shift+X)", "win.strike"),
-        ] {
-            s.append(&button(name, tip, act));
-        }
-        s.append(&divider());
-        for (name, tip, act) in
-            [("bullets", "Bulleted list (Ctrl+.)", "win.bullet"), ("numbers", "Numbered list (Ctrl+/)", "win.number")]
-        {
-            s.append(&button(name, tip, act));
-        }
-        s.append(&divider());
-        let heads = menu(&[
-            ("Normal text", "win.para"),
-            ("Heading 1", "win.h1"),
-            ("Heading 2", "win.h2"),
-            ("Heading 3", "win.h3"),
-        ]);
-        s.append(&drop_down(&gtk::Label::new(Some("Styles")), "Style of the paragraph", &heads));
-        s.append(&divider());
-        s.append(&worded("todo", "To do", "To-do (Ctrl+1)", "win.todo"));
-        s
     }
 
     fn insert_tab(self: &Rc<Self>) -> gtk::Box {

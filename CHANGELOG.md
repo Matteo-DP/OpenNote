@@ -5,7 +5,10 @@
 - Browse, search and edit notebooks offline; edits are merged and sent in the background.
 - Read handwriting, and write it with a pen or the mouse on pages made in Quire.
 - Create, copy and delete pages; view pictures and tables; save attachments.
+- All 29 note tags, several to a line, with Ctrl+1 to Ctrl+9. Search `tag:` for tagged lines in all notes.
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
+- Fonts, sizes, colours, highlighting, sub- and superscript, alignment, more styles, clear formatting, and a painter
+  that copies a look. The toolbar shows the style at the cursor.
 - Insert and edit tables: rows, columns, shading, borders; Tab moves through the cells.
 - Click anywhere on a page to type there; move and resize text boxes. Undo covers this too.
 - One undo history for text, formatting, layout and handwriting, in the order you made the changes.

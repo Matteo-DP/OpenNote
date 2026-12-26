@@ -4,7 +4,7 @@ use crate::editor::{Hooks, Outline};
 use gtk::{glib, prelude::*};
 use quire_core::{
     doc::*,
-    html::{self, css},
+    html::{self, css, with_css},
 };
 use std::{
     cell::RefCell,
@@ -24,13 +24,6 @@ pub struct Inner {
 pub struct TableView(Rc<Inner>);
 
 pub type WeakTable = Weak<Inner>;
-
-/// Replace one CSS property, or remove it.
-pub fn with_css(style: &str, key: &str, value: Option<&str>) -> String {
-    let mut v: Vec<String> = css(style).filter(|d| d.0 != key).map(|(k, v)| format!("{k}:{v}")).collect();
-    v.extend(value.map(|n| format!("{key}:{n}")));
-    v.join(";")
-}
 
 impl TableView {
     pub fn new(t: &Table, tags: &gtk::TextTagTable, hooks: Rc<Hooks>) -> TableView {

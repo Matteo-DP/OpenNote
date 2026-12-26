@@ -8,12 +8,18 @@ use crate::{
     table::{TableView, WeakTable},
 };
 use gtk::{gdk, glib, graphene, pango, prelude::*, subclass::prelude::*};
-use quire_core::{doc::*, html};
+use quire_core::{
+    doc::*,
+    html,
+    tags::{self, Tag},
+};
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::HashSet,
     rc::Rc,
 };
+
+pub mod format;
 
 const STEP: i32 = 26;
 
@@ -29,7 +35,7 @@ struct Meta {
 impl Meta {
     fn gutter(&self) -> i32 {
         let list = if self.line.kind.is_list() { (self.line.indent as i32 + 1) * STEP } else { 0 };
-        list + if self.line.todo().is_some() { STEP } else { 0 }
+        list + self.line.tags().len() as i32 * STEP
     }
 }
 
@@ -40,6 +46,8 @@ pub struct State {
     touched: Cell<Option<(usize, usize)>>,
     /// Style chosen without a selection, valid at one offset.
     typing: RefCell<Option<(i32, Style)>>,
+    /// The same, for text that is being inserted right now.
+    landing: RefCell<Option<(i32, Style)>>,
     /// Left, top and width on the page.
     place: Cell<(f32, f32, f32)>,
     hooks: OnceCell<Rc<Hooks>>,
@@ -54,6 +62,8 @@ pub struct Hooks {
     pub embed: Box<dyn Fn(&Unit, &View) -> gtk::Widget>,
     pub changed: Box<dyn Fn()>,
     pub focused: Box<dyn Fn(&Outline)>,
+    /// The cursor or the style at it changed.
+    pub moved: Box<dyn Fn(&Outline)>,
     /// Called before and after a change that is a step of its own in undo.
     pub reshaped: Box<dyn Fn()>,
     /// Added to the right-click menu of table cells.
@@ -66,6 +76,7 @@ impl Hooks {
             embed: Box::new(|_, _| gtk::Label::new(None).upcast()),
             changed: Box::new(|| {}),
             focused: Box::new(|_| {}),
+            moved: Box::new(|_| {}),
             reshaped: Box::new(|| {}),
             cell_menu: gtk::gio::Menu::new(),
         }
@@ -86,8 +97,8 @@ mod imp {
     #[derive(Default)]
     pub struct NoteView {
         pub state: OnceCell<Rc<State>>,
-        /// Height last asked for by tables, and how often.
-        pub fitted: Cell<(i32, u32)>,
+        /// Frames left in which to look at the height of tables.
+        pub fitting: Cell<u32>,
     }
 
     #[glib::object_subclass]
@@ -100,29 +111,7 @@ mod imp {
     impl WidgetImpl for NoteView {
         fn size_allocate(&self, w: i32, h: i32, baseline: i32) {
             self.parent_size_allocate(w, h, baseline);
-            // GTK measures a line once, but cells find their height later.
-            let missing = self.short_lines();
-            let (last, tries) = self.fitted.get();
-            let total: i32 = missing.iter().map(|m| m.1).sum();
-            if missing.is_empty() || (total == last && tries > 3) {
-                return;
-            }
-            self.fitted.set((total, if total == last { tries + 1 } else { 1 }));
-            let view = self.obj().downgrade();
-            glib::idle_add_local_once(move || {
-                let Some(view) = view.upgrade() else { return };
-                let buf = view.buffer();
-                for (n, _) in view.imp().short_lines() {
-                    if let Some(a) = buf.iter_at_line(n as i32) {
-                        let mut b = a;
-                        b.forward_to_line_end();
-                        // Any change of a tag with a size measures it again.
-                        let t = tag(&buf, "p:again");
-                        buf.apply_tag(&t, &a, &b);
-                        buf.remove_tag(&t, &a, &b);
-                    }
-                }
-            });
+            self.fit_tables();
         }
     }
     impl TextViewImpl for NoteView {
@@ -137,8 +126,45 @@ mod imp {
     }
 
     impl NoteView {
-        /// Lines lower than the table in them, with the height it needs.
-        pub fn short_lines(&self) -> Vec<(usize, i32)> {
+        /// GTK measures a line once, but cells find their height some frames
+        /// later. Look again for a while after every layout.
+        pub fn fit_tables(&self) {
+            let any = self
+                .state
+                .get()
+                .is_some_and(|s| s.metas.try_borrow().is_ok_and(|m| m.iter().any(|m| m.table.is_some())));
+            let idle = self.fitting.get() == 0;
+            if any {
+                self.fitting.set(20);
+            }
+            if !any || !idle {
+                return;
+            }
+            self.obj().add_tick_callback(|view, _| {
+                let left = &view.imp().fitting;
+                left.set(left.get().saturating_sub(1));
+                let buf = view.buffer();
+                for n in view.imp().short_lines() {
+                    if let Some(a) = buf.iter_at_line(n as i32) {
+                        let mut b = a;
+                        b.forward_to_line_end();
+                        // Any change of a tag with a size measures it again.
+                        let t = tag(&buf, "p:again");
+                        buf.apply_tag(&t, &a, &b);
+                        buf.remove_tag(&t, &a, &b);
+                    }
+                }
+                // The text knows its new height before the view asks for it.
+                let width = view.width().max(view.measure(gtk::Orientation::Horizontal, -1).0);
+                if view.measure(gtk::Orientation::Vertical, width).1 > view.height() + 6 {
+                    view.queue_resize();
+                }
+                if left.get() == 0 { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+            });
+        }
+
+        /// Lines lower than the table in them.
+        fn short_lines(&self) -> Vec<usize> {
             let Some(metas) = self.state.get().and_then(|s| s.metas.try_borrow().ok()) else { return vec![] };
             let view = self.obj();
             let tables = metas.iter().enumerate().filter_map(|(n, m)| Some((n, m.table.as_ref()?.widget())));
@@ -151,7 +177,7 @@ mod imp {
                         )
                         .1;
                     let (_, has) = view.line_yrange(&view.buffer().iter_at_line(n as i32)?);
-                    (has < need).then_some((n, need))
+                    (has < need).then_some(n)
                 })
                 .collect()
         }
@@ -162,7 +188,6 @@ mod imp {
             let area = view.visible_rect();
             let (mut it, _) = view.line_at_y(area.y());
             let ink = paper::ink(&gdk::RGBA::new(0.1, 0.1, 0.1, 1.0));
-            let accent = paper::ink(&gdk::RGBA::new(0.18, 0.49, 0.36, 1.0));
             loop {
                 let n = it.line() as usize;
                 let (y, _) = view.line_yrange(&it);
@@ -185,22 +210,29 @@ mod imp {
                     snap.append_layout(&l, &ink);
                     snap.restore();
                 }
-                if let Some(done) = m.line.todo() {
-                    let x = (m.gutter() - STEP + 3) as f32;
+                let tags = m.line.tags();
+                for (k, (tag, done)) in tags.iter().enumerate() {
+                    let x = (m.gutter() - (tags.len() - k) as i32 * STEP + 3) as f32;
                     let r = graphene::Rect::new(x, y as f32 + (first.height() as f32 - 14.0) / 2.0, 14.0, 14.0);
-                    let rr = gtk::gsk::RoundedRect::from_rect(r, 3.5);
-                    if done {
-                        snap.push_rounded_clip(&rr);
-                        snap.append_color(&accent, &r);
-                        snap.pop();
-                        let l = view.create_pango_layout(Some("✓"));
+                    let colour = paper::ink(&gdk::RGBA::parse(tag.colour).unwrap_or(gdk::RGBA::BLACK));
+                    let sign = |sign: &str, colour: &gdk::RGBA| {
+                        let l = view.create_pango_layout(Some(sign));
                         let (w, h) = l.pixel_size();
                         snap.save();
                         snap.translate(&at(r.x() + (14.0 - w as f32) / 2.0, r.y() + (14.0 - h as f32) / 2.0));
-                        snap.append_layout(&l, &paper::text_on(&accent));
+                        snap.append_layout(&l, colour);
                         snap.restore();
+                    };
+                    let rr = gtk::gsk::RoundedRect::from_rect(r, 3.5);
+                    if !tag.sign.is_empty() {
+                        sign(tag.sign, &colour);
+                    } else if *done {
+                        snap.push_rounded_clip(&rr);
+                        snap.append_color(&colour, &r);
+                        snap.pop();
+                        sign("✓", &paper::text_on(&colour));
                     } else {
-                        snap.append_border(&rr, &[1.5; 4], &[accent; 4]);
+                        snap.append_border(&rr, &[1.5; 4], &[colour; 4]);
                     }
                 }
                 if !it.forward_line() {
@@ -414,6 +446,18 @@ impl Outline {
             }
         });
         o.view.add_controller(focus);
+        for p in ["cursor-position", "has-selection"] {
+            let weak = o.downgrade();
+            o.buffer().connect_notify_local(Some(p), move |b, _| {
+                let Some(o) = weak.upgrade().filter(|o| !o.st.loading.get()) else { return };
+                // A style chosen for typing belongs to one place.
+                let typing = &mut *o.st.typing.borrow_mut();
+                if typing.as_ref().is_some_and(|t| t.0 != b.cursor_position()) {
+                    *typing = None;
+                }
+                o.moved();
+            });
+        }
         o.connect(hooks);
         o
     }
@@ -567,6 +611,7 @@ impl Outline {
             if st.loading.get() {
                 return;
             }
+            st.landing.replace(st.typing.take());
             let (n, col) = (it.line() as usize, it.line_offset());
             let opaque = st.metas.borrow().get(n).is_some_and(|m| m.opaque.is_some());
             if opaque && !text.ends_with('\n') {
@@ -581,9 +626,9 @@ impl Outline {
             if k > 0 && n < metas.len() {
                 let mut proto = Meta { opaque: None, table: None, ..metas[n].clone() };
                 proto.line.data_id.clear();
-                if proto.line.todo().is_some() {
-                    proto.line.set_todo(Some(false));
-                }
+                // A new line below gets a box of its own, but no other tags.
+                proto.line.only_boxes();
+                proto.line.reopen_tags();
                 if matches!(proto.line.kind, Kind::Head(_)) || opaque {
                     proto.line = Line::default();
                 }
@@ -610,7 +655,7 @@ impl Outline {
             let buf = v[0].get::<gtk::TextBuffer>().unwrap();
             let end = v[1].get::<gtk::TextIter>().unwrap();
             let start = buf.iter_at_offset(end.offset() - v[2].get::<String>().unwrap().chars().count() as i32);
-            let style = match st.typing.take() {
+            let style = match st.landing.take() {
                 Some((at, s)) if at == start.offset() => s,
                 _ if start.starts_line() => return None,
                 _ => {
@@ -679,13 +724,9 @@ impl Outline {
             let (bx, by) = o.view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
             let (it, _) = o.view.line_at_y(by);
             let n = it.line() as usize;
-            let hit =
-                o.st.metas
-                    .borrow()
-                    .get(n)
-                    .is_some_and(|m| m.line.todo().is_some() && (m.gutter() - STEP..m.gutter()).contains(&bx));
-            if hit {
-                o.edit_lines(n, n, |l| l.set_todo(l.todo().map(|d| !d)));
+            let hit = o.tag_at(n, bx).filter(|t| t.0.sign.is_empty());
+            if let Some((tag, done)) = hit {
+                o.edit_lines(n, n, |l| l.set_tag(tag.id, Some(!done)));
                 g.set_state(gtk::EventSequenceState::Claimed);
             } else if g.current_event_state().contains(gdk::ModifierType::CONTROL_MASK)
                 && let Some(it) = o.view.iter_at_location(bx, by)
@@ -700,6 +741,17 @@ impl Outline {
             }
         });
         self.view.add_controller(click);
+
+        // Say what a tag in the margin means.
+        let me = self.downgrade();
+        self.view.set_has_tooltip(true);
+        self.view.connect_query_tooltip(move |v, x, y, _, tip| {
+            let Some(o) = me.upgrade() else { return false };
+            let (bx, by) = v.window_to_buffer_coords(gtk::TextWindowType::Widget, x, y);
+            let tag = o.tag_at(v.line_at_y(by).0.line() as usize, bx);
+            tip.set_text(tag.map(|t| t.0.name));
+            tag.is_some()
+        });
 
         let me = self.downgrade();
         let keys = gtk::EventControllerKey::new();
@@ -733,7 +785,7 @@ impl Outline {
         let it = buf.iter_at_mark(&buf.get_insert());
         let n = it.line() as usize;
         let Some(line) = self.st.metas.borrow().get(n).map(|m| m.line.clone()) else { return false };
-        let marked = line.kind.is_list() || line.todo().is_some();
+        let marked = line.kind.is_list() || !line.tags().is_empty();
         match key {
             gdk::Key::Tab | gdk::Key::ISO_Left_Tab if line.kind.is_list() => {
                 let (a, b) = self.selected_lines();
@@ -759,7 +811,7 @@ impl Outline {
         self.edit_lines(n, n, |l| {
             l.kind = Kind::Para;
             l.indent = 0;
-            l.set_todo(None);
+            l.tag.clear();
         });
     }
 
@@ -808,10 +860,14 @@ impl Outline {
         let buf = self.buffer();
         if b + 1 == self.st.metas.borrow().len() && self.st.parent.is_none() {
             let at = buf.cursor_position();
+            let line = self.st.metas.borrow()[b].line.clone();
             buf.insert(&mut buf.end_iter(), "\n");
-            if let Some(m) = self.st.metas.borrow_mut().last_mut() {
+            let mut metas = self.st.metas.borrow_mut();
+            metas[b].line = line; // a new line does not take over everything
+            if let Some(m) = metas.last_mut() {
                 *m = Meta { unit: new_id(), ..Default::default() };
             }
+            drop(metas);
             // Inserting at column 0 cloned the paragraph above itself.
             buf.place_cursor(&buf.iter_at_offset(at));
         }
@@ -835,14 +891,29 @@ impl Outline {
         });
     }
 
-    pub fn toggle_todo(&self) {
+    /// The tag under a point in the margin.
+    pub fn tag_at(&self, line: usize, x: i32) -> Option<(&'static Tag, bool)> {
+        let metas = self.st.metas.borrow();
+        let m = metas.get(line)?;
+        let tags = m.line.tags();
+        let k = (x - (m.gutter() - tags.len() as i32 * STEP)).div_euclid(STEP);
+        tags.get(usize::try_from(k).ok()?).copied()
+    }
+
+    /// Give the selected lines a tag. Boxes go from open to done to none.
+    pub fn cycle_tag(&self, id: &str) {
         let (a, b) = self.selected_lines();
-        let next = match self.st.metas.borrow().get(a).and_then(|m| m.line.todo()) {
+        let has_box = tags::find(id).is_some_and(|t| t.sign.is_empty());
+        let next = match self.st.metas.borrow().get(a).and_then(|m| m.line.tag_state(id)) {
             None => Some(false),
-            Some(false) => Some(true),
-            Some(true) => None,
+            Some(false) if has_box => Some(true),
+            _ => None,
         };
-        self.edit_lines(a, b, |l| l.set_todo(next));
+        self.edit_lines(a, b, |l| l.set_tag(id, next));
+    }
+    pub fn remove_tags(&self) {
+        let (a, b) = self.selected_lines();
+        self.edit_lines(a, b, |l| l.tag.clear());
     }
 
     pub fn toggle_mark(&self, m: Mark) {
@@ -859,18 +930,10 @@ impl Outline {
         };
         let Some((a, b)) = buf.selection_bounds() else {
             let it = buf.iter_at_mark(&buf.get_insert());
-            let mut s = match self.st.typing.take() {
-                Some((at, s)) if at == it.offset() => s,
-                _ => {
-                    let mut p = it;
-                    if !p.starts_line() {
-                        p.backward_char();
-                    }
-                    style_at(&p)
-                }
-            };
+            let mut s = self.style_here();
             flip(&mut s, None);
             self.st.typing.replace(Some((it.offset(), s)));
+            self.moved();
             return;
         };
         let name = ["b", "i", "u", "s"][m as usize];
@@ -879,6 +942,7 @@ impl Outline {
         let mut end = a;
         let all = a.has_tag(&t) && (!end.forward_to_tag_toggle(Some(&t)) || end >= b);
         self.step(|| if all { buf.remove_tag(&t, &a, &b) } else { buf.apply_tag(&t, &a, &b) });
+        self.moved();
     }
 
     /// Read the outline back into the page model.

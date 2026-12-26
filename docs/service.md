@@ -6,6 +6,10 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 |---|---|
 | 120 requests a minute, 400 an hour, 5 at once, per user and app; 429 has no `Retry-After` | doc |
 | Paragraphs, headings, lists and tables can be replaced; nothing can be deleted | doc |
+| Text keeps font, size, colour, background, bold, italic, underline, strike, sub- and superscript, and alignment | doc |
+| Colours can come back as names (`red`), and properties in another order | doc |
+| Indentation of text outside lists is not in the documentation, so Quire does not offer it | doc |
+| 38 kinds of note tags; custom ones are not supported; `definition` comes back as `remember-for-later` | doc |
 | Generated ids may change after an update | doc |
 | `$expand` works two levels deep; three gives error 400 | live |
 | Page content with `includeinkML=true` on `/beta` returns HTML and InkML as a multipart response | live |

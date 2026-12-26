@@ -21,4 +21,6 @@ Tests never use the network, the system keyring or your notes.
 - A physical pen: tests call the layer that the pen events feed into.
 - The real service. The imitation follows `service.md`; when the service surprises us, first teach the imitation
   the same behaviour, then fix the code.
+- Anything that depends on several frames, such as text boxes growing with a table when a page opens. The headless
+  display draws one. Take a screenshot as above.
 - File and message dialogs. The actions behind them are tested where they can lose data.
