@@ -24,7 +24,11 @@ pub fn run() -> bool {
     ink.extend(150.0, 150.0, 0.5); // one fast swipe across the first line
     check!("eraser removes what it crosses", (ink.finish(), ink.strokes().len()), (true, 1));
     check!("undo brings it back", (ink.undo(), ink.strokes().len()), (true, 2));
-    check!("every change is reported", hits.get(), 4);
+    check!("redo erases it again", (ink.redo(), ink.strokes().len(), ink.redo()), (true, 1, false));
+    ink.undo();
+    line(Tool::Pen, 300.0);
+    check!("new writing ends redo", (ink.redo(), ink.strokes().len()), (false, 3));
+    check!("every change is reported", hits.get(), 7);
     let many = quire_core::demo::scribble(500, 1);
     let (n, points) = (many.len(), many.iter().map(|s| s.pts.len()).sum::<usize>());
     let big = InkLayer::new(many, Rc::new(|| {}));

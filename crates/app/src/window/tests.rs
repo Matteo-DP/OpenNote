@@ -12,6 +12,16 @@ fn run_for(ms: u64) {
     }
 }
 
+/// The headless display draws one frame and then waits for a viewer that never
+/// comes, so later layouts have to be asked for.
+fn lay_out(ui: &Ui) {
+    run_for(20);
+    let (w, h) = (ui.win.width(), ui.win.height());
+    ui.win.measure(gtk::Orientation::Horizontal, -1);
+    ui.win.allocate(w, h, -1, None);
+    run_for(20);
+}
+
 fn titles(ui: &Ui) -> Vec<String> {
     (0..ui.pages.n_items()).filter_map(|i| row::<PageRow>(ui.pages.item(i))).map(|r| r.title).collect()
 }
@@ -89,6 +99,28 @@ pub fn run() -> bool {
     ui.open_page(&id);
     let ink = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
     check!("and shows again", ink.strokes().len(), 1);
+
+    ui.zoom_to(2.0);
+    lay_out(&ui);
+    let canvas = ink.parent().unwrap();
+    let seen = canvas.compute_point(&ui.desk, &gtk::graphene::Point::new(100.0, 50.0)).unwrap();
+    check!("zoom doubles the page", (seen.x(), seen.y()), (200.0, 100.0));
+    let v = ui.scroll.vadjustment();
+    v.set_value(300.0);
+    ui.zoom_at(3.0, 0.0, 100.0);
+    lay_out(&ui);
+    check!("the point under the pointer stays put", v.value(), 500.0);
+    ui.zoom_to(99.0);
+    check!("zoom has limits", ui.desk.level(), crate::zoom::MAX);
+    ui.open_page("p1");
+    lay_out(&ui);
+    check!("another page opens at the top", v.value(), 0.0);
+    ui.zoom_fit();
+    lay_out(&ui);
+    let h = ui.scroll.hadjustment();
+    check!("fit to width leaves nothing to the side", h.upper() <= h.page_size(), true);
+    ui.zoom_to(1.0);
+    ui.open_page(&id);
 
     ui.import_pdf("/nonexistent.pdf".into());
     run_for(400);

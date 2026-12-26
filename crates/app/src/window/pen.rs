@@ -29,6 +29,8 @@ impl Ui {
             }
         ));
         pen.connect_motion(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
             #[weak]
             ink,
             move |g, x, y| {
@@ -37,15 +39,17 @@ impl Ui {
                 }
                 let force = |v: Option<f64>| v.unwrap_or(0.5) as f32;
                 // Every sample the pen reported, not just one per frame. The
-                // samples are in surface coordinates; shift them to the page.
+                // samples are in surface coordinates; move them to the page.
                 if let Some(log) = g.backlog().filter(|l| !l.is_empty()) {
                     let last = log.last().unwrap().axes();
-                    let (dx, dy) = (x - last[gdk::ffi::GDK_AXIS_X as usize], y - last[gdk::ffi::GDK_AXIS_Y as usize]);
+                    let zoom = ui.desk.level() as f64;
+                    let place =
+                        |now: f64, a: &[f64], axis: u32| (now + (a[axis as usize] - last[axis as usize]) / zoom) as f32;
                     for t in &log[..log.len() - 1] {
                         let a = t.axes();
                         ink.extend(
-                            (a[gdk::ffi::GDK_AXIS_X as usize] + dx) as f32,
-                            (a[gdk::ffi::GDK_AXIS_Y as usize] + dy) as f32,
+                            place(x, a, gdk::ffi::GDK_AXIS_X as u32),
+                            place(y, a, gdk::ffi::GDK_AXIS_Y as u32),
                             a[gdk::ffi::GDK_AXIS_PRESSURE as usize] as f32,
                         );
                     }

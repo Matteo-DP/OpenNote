@@ -12,7 +12,12 @@ impl Ui {
         let t = Instant::now();
         let doc = self.store.borrow().page(id);
         match doc {
-            Ok(Some(d)) => self.show(id, d),
+            Ok(Some(d)) => {
+                self.show(id, d);
+                // Start at the top, not where the last page was left.
+                self.scroll.hadjustment().set_value(0.0);
+                self.scroll.vadjustment().set_value(0.0);
+            }
             Ok(None) => {
                 // Remember the page, so it appears when it arrives.
                 *self.page.borrow_mut() = Some(Open {
@@ -141,7 +146,10 @@ impl Ui {
         );
         canvas.put(&ink, 0.0, 0.0);
         self.pen_input(&canvas, &ink);
-        self.scroll.set_child(Some(&canvas));
+        self.desk.set_child(&canvas);
+        if self.desk.parent().is_none() {
+            self.scroll.set_child(Some(&self.desk));
+        }
         *self.page.borrow_mut() =
             Some(Open { id: id.into(), prev: doc, title, outlines, ink: Some(ink), dirty: false });
     }

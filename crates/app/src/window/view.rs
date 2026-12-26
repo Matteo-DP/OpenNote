@@ -1,0 +1,91 @@
+//! How the page is shown: zoom.
+use super::*;
+
+impl Ui {
+    /// Zoom while the point (x, y) of the visible area stays where it is.
+    pub(super) fn zoom_at(&self, level: f32, x: f64, y: f64) {
+        let old = self.desk.level();
+        let ratio = (self.desk.set_level(level) / old) as f64;
+        for (a, p) in [(self.scroll.hadjustment(), x), (self.scroll.vadjustment(), y)] {
+            let to = (a.value() + p) * ratio - p;
+            // The new size is only known after layout; make room now, so the
+            // position is not cut off.
+            a.set_upper((a.upper() * ratio).max(a.page_size()));
+            a.set_value(to);
+        }
+    }
+
+    /// Zoom around the middle of what is visible.
+    pub(super) fn zoom_to(&self, level: f32) {
+        self.zoom_at(level, self.scroll.width() as f64 / 2.0, self.scroll.height() as f64 / 2.0);
+    }
+
+    /// Make everything on the page fit the width of the window.
+    pub(super) fn zoom_fit(&self) {
+        let wide = self.page.borrow().as_ref().map_or(0.0, |p| {
+            let items = p.prev.items.iter().map(|i| {
+                let pic = i.units.iter().map(|u| match &u.body {
+                    Body::Opaque(View::Image { w, .. }) => *w,
+                    _ => 0.0,
+                });
+                i.x + pic.fold(i.w, f32::max)
+            });
+            items.chain(p.ink.as_ref().map(|i| i.right_edge())).fold(0.0, f32::max)
+        });
+        if wide > 0.0 && self.scroll.width() > 0 {
+            self.desk.set_level(self.scroll.width() as f32 / (wide + 24.0));
+            self.scroll.hadjustment().set_value(0.0);
+        }
+    }
+
+    /// Ctrl and scroll, or pinch on a touchpad or touch screen.
+    pub(super) fn zoom_input(self: &Rc<Self>) {
+        let at = Rc::new(Cell::new((0.0, 0.0)));
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(glib::clone!(
+            #[strong]
+            at,
+            move |_, x, y| at.set((x, y))
+        ));
+        self.scroll.add_controller(motion);
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+        wheel.connect_scroll(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            #[strong]
+            at,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |c, _, dy| {
+                if !c.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
+                    return glib::Propagation::Proceed;
+                }
+                // Touchpads count in pixels, wheels in clicks.
+                let clicks = if c.unit() == gdk::ScrollUnit::Surface { dy / 40.0 } else { dy };
+                let (x, y) = at.get();
+                ui.zoom_at(ui.desk.level() * 1.1f32.powf(-clicks as f32), x, y);
+                glib::Propagation::Stop
+            }
+        ));
+        self.scroll.add_controller(wheel);
+        let pinch = gtk::GestureZoom::new();
+        let from = Rc::new(Cell::new(1.0f32));
+        pinch.connect_begin(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            #[strong]
+            from,
+            move |_, _| from.set(ui.desk.level())
+        ));
+        pinch.connect_scale_changed(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            move |g, s| {
+                let (x, y) = g.bounding_box_center().unwrap_or(at.get());
+                ui.zoom_at(from.get() * s as f32, x, y);
+            }
+        ));
+        self.scroll.add_controller(pinch);
+    }
+}

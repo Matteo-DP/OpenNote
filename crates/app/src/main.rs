@@ -5,6 +5,7 @@ mod editor_tests;
 mod ink;
 mod ink_tests;
 mod window;
+mod zoom;
 
 use gtk::{gio, glib, prelude::*};
 use std::{path::PathBuf, time::Instant};

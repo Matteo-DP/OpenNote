@@ -175,7 +175,7 @@ impl Ui {
         act("bold", &["<Ctrl>b"], |u| with(u, |o| o.toggle_mark(Mark::Bold)));
         act("italic", &["<Ctrl>i"], |u| with(u, |o| o.toggle_mark(Mark::Italic)));
         act("underline", &["<Ctrl>u"], |u| with(u, |o| o.toggle_mark(Mark::Underline)));
-        act("strike", &["<Ctrl>minus"], |u| with(u, |o| o.toggle_mark(Mark::Strike)));
+        act("strike", &["<Ctrl><Shift>x"], |u| with(u, |o| o.toggle_mark(Mark::Strike)));
         act("bullet", &["<Ctrl>period"], |u| with(u, |o| o.set_kind(Kind::Bullet)));
         act("number", &["<Ctrl>slash"], |u| with(u, |o| o.set_kind(Kind::Number)));
         act("todo", &["<Ctrl>1"], |u| with(u, |o| o.toggle_todo()));
@@ -192,6 +192,19 @@ impl Ui {
                 }
             }
         });
+        act("redo", &["<Ctrl><Shift>z", "<Ctrl>y"], |u| {
+            let ink = u.page.borrow().as_ref().and_then(|p| p.ink.clone());
+            if !(u.ink_last.get() && ink.is_some_and(|i| i.redo())) {
+                let o = u.focus.borrow().clone();
+                if let Some(o) = o {
+                    o.buffer().redo();
+                }
+            }
+        });
+        act("zoom-in", &["<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"], |u| u.zoom_to(u.desk.level() * 1.25));
+        act("zoom-out", &["<Ctrl>KP_Subtract", "<Ctrl>minus"], |u| u.zoom_to(u.desk.level() / 1.25));
+        act("zoom-reset", &["<Ctrl>0"], |u| u.zoom_to(1.0));
+        act("zoom-fit", &["<Ctrl>9"], |u| u.zoom_fit());
         let state = gio::SimpleAction::new_stateful("tool", Some(glib::VariantTy::STRING), &"pen".to_variant());
         state.connect_activate(glib::clone!(
             #[weak]

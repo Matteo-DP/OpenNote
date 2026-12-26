@@ -7,11 +7,13 @@ mod page;
 mod paths;
 mod pen;
 pub mod tests;
+mod view;
 
 use crate::{
     Options,
     editor::{Mark, Outline},
     ink::{InkLayer, Tool},
+    zoom::Zoom,
 };
 use gtk::{gdk, gio, glib, prelude::*};
 pub use paths::{client_id, data_dir, tenant};
@@ -76,6 +78,8 @@ pub struct Ui {
     listed: RefCell<HashMap<String, Instant>>,
     search: gtk::SearchEntry,
     scroll: gtk::ScrolledWindow,
+    /// Holds the page, at the chosen zoom.
+    desk: Zoom,
     notice: gtk::Label,
     status: gtk::Label,
     page: RefCell<Option<Open>>,
@@ -162,6 +166,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         listed: RefCell::default(),
         search: gtk::SearchEntry::builder().placeholder_text("Search all notes").build(),
         scroll: gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).css_classes(["canvas"]).build(),
+        desk: Zoom::new(),
         notice: gtk::Label::builder().visible(false).wrap(true).xalign(0.0).css_classes(["notice"]).build(),
         status: gtk::Label::builder()
             .xalign(0.0)
@@ -181,6 +186,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         opts,
     });
     ui.build(app);
+    ui.zoom_input();
     ui.load_tree();
     ui.first_section();
 

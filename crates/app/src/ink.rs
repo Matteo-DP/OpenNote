@@ -24,6 +24,7 @@ mod imp {
         pub strokes: RefCell<Vec<Stroke>>,
         pub nodes: RefCell<Vec<Option<gsk::RenderNode>>>,
         pub undo: RefCell<Vec<Vec<Stroke>>>,
+        pub redo: RefCell<Vec<Vec<Stroke>>>,
         /// State before the current gesture.
         pub before: RefCell<Option<Vec<Stroke>>>,
         pub live: RefCell<Option<Stroke>>,
@@ -214,6 +215,7 @@ impl InkLayer {
             u.remove(0);
         }
         drop(u);
+        i.redo.borrow_mut().clear();
         self.queue_resize();
         self.queue_draw();
         (i.changed.get().unwrap())();
@@ -221,9 +223,24 @@ impl InkLayer {
     }
 
     pub fn undo(&self) -> bool {
-        let Some(s) = self.imp().undo.borrow_mut().pop() else { return false };
+        self.step(&self.imp().undo, &self.imp().redo)
+    }
+    pub fn redo(&self) -> bool {
+        self.step(&self.imp().redo, &self.imp().undo)
+    }
+    fn step(&self, from: &RefCell<Vec<Vec<Stroke>>>, to: &RefCell<Vec<Vec<Stroke>>>) -> bool {
+        // Not in the middle of a stroke: finishing it would mix up the steps.
+        if self.busy() {
+            return false;
+        }
+        let Some(s) = from.borrow_mut().pop() else { return false };
+        to.borrow_mut().push(self.strokes());
         self.set(s);
         (self.imp().changed.get().unwrap())();
         true
+    }
+    /// How far the writing reaches, in page pixels.
+    pub fn right_edge(&self) -> f32 {
+        self.imp().strokes.borrow().iter().map(|s| s.bounds().2 as f32 * PX).fold(0.0, f32::max)
     }
 }
