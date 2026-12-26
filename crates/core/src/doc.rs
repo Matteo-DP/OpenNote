@@ -6,6 +6,9 @@
 use crate::ink::{self, Stroke};
 use serde::{Deserialize, Serialize};
 
+/// Prefix of the address of a file kept by `Store::keep_file`.
+pub const LOCAL_FILE: &str = "quire:";
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Doc {
     pub title: String,
@@ -39,6 +42,50 @@ pub enum Body {
     Text(Line),
     List(Vec<Line>),
     Opaque(View),
+    Table(Table),
+}
+
+/// A table that can be edited. Tables with merged cells, lists or pictures
+/// inside are shown as `View::Table` instead.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Table {
+    /// Raw CSS, preserved as is.
+    pub css: String,
+    pub border: bool,
+    pub data_id: String,
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Cell {
+    pub css: String,
+    /// Never empty.
+    pub lines: Vec<Line>,
+}
+
+impl Cell {
+    pub fn blank() -> Cell {
+        Cell { css: String::new(), lines: vec![Line::default()] }
+    }
+}
+
+impl Table {
+    pub fn blank(rows: usize, cols: usize) -> Table {
+        Table { border: true, rows: vec![vec![Cell::blank(); cols]; rows], ..Default::default() }
+    }
+    fn same(&self, o: &Table) -> bool {
+        self.css == o.css
+            && self.border == o.border
+            && self.rows.len() == o.rows.len()
+            && self.rows.iter().zip(&o.rows).all(|(a, b)| {
+                a.len() == b.len()
+                    && a.iter().zip(b).all(|(a, b)| {
+                        a.css == b.css
+                            && a.lines.len() == b.lines.len()
+                            && a.lines.iter().zip(&b.lines).all(|(a, b)| a.same(b))
+                    })
+            })
+    }
 }
 
 /// How to display a unit that we do not edit.
@@ -58,6 +105,12 @@ pub enum View {
     },
     Table(Vec<Vec<String>>),
     Text(String),
+    /// An online video, by the address of its page.
+    Video {
+        url: String,
+        w: f32,
+        h: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,14 +230,14 @@ impl Unit {
         match &self.body {
             Body::Text(l) => std::slice::from_ref(l),
             Body::List(l) => l,
-            Body::Opaque(_) => &[],
+            Body::Opaque(_) | Body::Table(_) => &[],
         }
     }
     pub fn is_opaque(&self) -> bool {
         matches!(self.body, Body::Opaque(_))
     }
     pub fn is_blank(&self) -> bool {
-        !self.is_opaque() && self.lines().iter().all(|l| l.text().trim().is_empty())
+        matches!(self.body, Body::Text(_) | Body::List(_)) && self.lines().iter().all(|l| l.text().trim().is_empty())
     }
     /// Same content, ignoring ids.
     pub fn same(&self, o: &Unit) -> bool {
@@ -192,14 +245,31 @@ impl Unit {
             (Body::Opaque(a), Body::Opaque(b)) => a.same(b),
             (Body::Text(a), Body::Text(b)) => a.same(b),
             (Body::List(a), Body::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same(b)),
+            (Body::Table(a), Body::Table(b)) => a.same(b),
             _ => false,
         }
+    }
+    /// A picture, file or video that was added here and is not on the server.
+    pub fn is_added(&self) -> bool {
+        self.id.starts_with("new:")
+            && match &self.body {
+                Body::Opaque(View::Image { src: a, .. } | View::File { url: a, .. }) => a.starts_with(LOCAL_FILE),
+                Body::Opaque(View::Video { .. }) => true,
+                _ => false,
+            }
     }
     pub fn plain(&self, out: &mut String) {
         match &self.body {
             Body::Opaque(View::Text(t)) => out.push_str(t),
             Body::Opaque(View::Image { alt, .. }) => out.push_str(alt),
             Body::Opaque(View::File { name, .. }) => out.push_str(name),
+            Body::Opaque(View::Video { url, .. }) => out.push_str(url),
+            Body::Table(t) => {
+                for l in t.rows.iter().flatten().flat_map(|c| &c.lines) {
+                    l.runs.iter().for_each(|r| out.push_str(&r.text));
+                    out.push(' ');
+                }
+            }
             Body::Opaque(View::Table(rows)) => {
                 for c in rows.iter().flatten() {
                     out.push_str(c);
@@ -280,7 +350,7 @@ impl Doc {
     pub fn words(&self) -> Vec<String> {
         let mut s = String::new();
         self.units()
-            .filter(|u| !matches!(u.body, Body::Opaque(View::Image { .. } | View::File { .. })))
+            .filter(|u| !matches!(u.body, Body::Opaque(View::Image { .. } | View::File { .. } | View::Video { .. })))
             .for_each(|u| u.plain(&mut s));
         s.split_whitespace().map(String::from).collect()
     }

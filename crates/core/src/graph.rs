@@ -400,9 +400,19 @@ impl Client {
         Ok(serde_json::from_str::<RawPage>(&t)?.last_modified_date_time.unwrap_or_default())
     }
 
-    pub fn patch(&self, id: &str, ops: &[Op]) -> Result<()> {
+    /// Change a page in place. `files` are request parts the changes refer to.
+    pub fn patch(&self, id: &str, ops: &[Op], files: &[(String, Vec<u8>)]) -> Result<()> {
         let body = serde_json::to_string(ops)?;
         let url = format!("{}/content", self.page_url(id));
+        if !files.is_empty() {
+            let mut parts = vec![("Commands".to_string(), "application/json", body.as_bytes())];
+            parts.extend(files.iter().map(|(n, f)| (n.clone(), media_type(f), f.as_slice())));
+            let (kind, body) = multipart(&parts);
+            self.call(Priority::Interactive, &url, |h, a| {
+                h.patch(&url).header("Authorization", a).header("Content-Type", &kind).send(&body[..])
+            })?;
+            return Ok(());
+        }
         self.call(Priority::Interactive, &url, |h, a| {
             h.patch(&url).header("Authorization", a).header("Content-Type", "application/json").send(&body)
         })?;

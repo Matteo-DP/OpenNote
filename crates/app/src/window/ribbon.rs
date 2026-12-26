@@ -217,9 +217,16 @@ impl Ui {
         s
     }
 
-    fn insert_tab(&self) -> gtk::Box {
+    fn insert_tab(self: &Rc<Self>) -> gtk::Box {
         let s = strip();
         s.append(&worded("page-add", "Page", "New page (Ctrl+N)", "win.new"));
+        s.append(&divider());
+        s.append(&self.table_button());
+        s.append(&drop_down(
+            &gtk::Label::new(Some("Edit table")),
+            "Rows, columns and look of the table",
+            &insert::table_menu(),
+        ));
         s.append(&divider());
         s.append(&worded("pdf", "PDF", "Import a PDF to write on (Ctrl+O)", "win.import"));
         s

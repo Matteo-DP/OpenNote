@@ -87,9 +87,9 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 
 | # | Feature | State | Notes |
 |---|---|---|---|
-| 4.1 | Click anywhere and type | 🔲 | New version |
-| 4.2 | Move and resize text boxes | 🔲 | New version |
-| 4.3 | Delete a text box | 🔲 | New version |
+| 4.1 | Click anywhere and type | ✅ | New version |
+| 4.2 | Move and resize text boxes | ✅ | New version; drag the bar above or the right edge |
+| 4.3 | Delete a text box | ✅ | New version; an emptied box goes away |
 | 4.4 | Page date under the title | 🔲 | |
 | 4.5 | Page grows as needed | ✅ | |
 | 4.6 | Several authors at once | ✅ | Changes are merged by paragraph |
@@ -98,8 +98,8 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 
 | # | Feature | State | Notes |
 |---|---|---|---|
-| 5.1 | Table | 🔲 | |
-| 5.2 | Edit tables: cells, rows, columns, shading, borders, alignment, Tab key | 🔲 | Shown only |
+| 5.1 | Table | ✅ | |
+| 5.2 | Edit tables: cells, rows, columns, shading, borders, Tab key | ✅ | Tables with merged cells, lists or pictures inside are shown only |
 | 5.3 | Picture from a file, by paste or by dropping | 🔲 | |
 | 5.4 | Resize, crop, rotate, describe or save a picture | 🔲 | |
 | 5.5 | Attach a file; save an attachment | 🔲 | Saving works |

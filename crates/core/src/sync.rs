@@ -3,7 +3,7 @@
 use crate::{
     Error, Result,
     auth::Tokens,
-    doc::Doc,
+    doc::{Doc, LOCAL_FILE},
     graph::{Client, Priority},
     html, ink, merge,
     store::{Pending, Store, now, parse_base},
@@ -328,7 +328,7 @@ impl Worker {
             return Ok(());
         }
         let base = p.base.as_deref().map(parse_base).transpose()?.unwrap_or_default();
-        if !ink::same(&base.ink, &local.ink) {
+        if !ink::same(&base.ink, &local.ink) || merge::structural(&base, &local) {
             return self.push_ink(&p, local);
         }
         // Someone else may have added ink the service does not show us, so
@@ -346,7 +346,14 @@ impl Worker {
             (self.notify)(Event::Page(id.clone()));
             return Ok(());
         }
-        match self.client.patch(id, &ops) {
+        let added = |a: &&str| a.starts_with(LOCAL_FILE) && ops.iter().any(|o| o.content.contains(&html::part_name(a)));
+        let files = local
+            .attachments()
+            .into_iter()
+            .filter(added)
+            .map(|a| Ok((html::part_name(a), std::fs::read(self.download(a)?)?)))
+            .collect::<Result<Vec<_>>>()?;
+        match self.client.patch(id, &ops, &files) {
             Ok(()) => self.store.mark_acked(id),
             // The request may have arrived; `confirm` finds out.
             Err(e @ Error::Offline(_)) => Err(e),
@@ -357,11 +364,16 @@ impl Worker {
         }
     }
 
-    /// Handwriting can be sent only with a new page. So write a new version,
+    /// Handwriting and the arrangement of blocks can be sent only with a new
+    /// page. So write a new version,
     /// verify it (see `confirm`), and only then delete the old one.
     fn push_ink(&mut self, p: &Pending, mut local: Doc) -> Result<()> {
         if p.owned.is_empty() || !local.portable() {
-            self.store.defer(&p.id, 3600, "this page cannot take handwriting; make a copy of it")?;
+            self.store.defer(
+                &p.id,
+                3600,
+                "this page was made in OneNote and cannot take this change; make a copy of it",
+            )?;
             return Ok(());
         }
         let quiet = now() - p.edited_at;

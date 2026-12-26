@@ -98,7 +98,7 @@ pub fn run() -> bool {
     let (title, outline) = {
         let p = ui.page.borrow();
         let p = p.as_ref().unwrap();
-        (p.title.clone(), p.outlines[0].clone())
+        (p.title.clone(), p.outlines().next().unwrap().clone())
     };
     title.set_text("Keys");
     outline.buffer().insert(&mut outline.buffer().start_iter(), "Moved: ");
@@ -150,6 +150,44 @@ pub fn run() -> bool {
     check!("fit to width leaves nothing to the side", h.upper() <= h.page_size(), true);
     ui.zoom_to(1.0);
     ui.open_page(&id);
+
+    // Blocks on the page
+    let doc = || ui.current().unwrap();
+    let boxes = || doc().items.iter().filter(|i| i.outline).count();
+    let first = ui.page.borrow().as_ref().unwrap().outlines().next().unwrap().clone();
+    first.buffer().insert_at_cursor("first");
+    let was = boxes();
+    ui.new_box(500.0, 400.0);
+    check!("an empty text box is not kept", boxes(), was);
+    let o = ui.focus.borrow().clone().unwrap();
+    o.buffer().insert_at_cursor("over here");
+    check!("a click makes a text box there", (boxes(), doc().items.last().unwrap().x), (was + 1, 500.0));
+    ui.insert_table("2x2");
+    let table = || doc().units().find_map(|u| if let Body::Table(t) = &u.body { Some(t.clone()) } else { None });
+    check!("a table goes in at the cursor", table().map(|t| t.rows.len()), Some(2));
+    ui.table_action("row-below");
+    ui.table_action("shade-#ffe699");
+    let shaded = |t: &Table| t.rows[0][0].css.contains("ffe699") || t.rows[1][0].css.contains("ffe699");
+    check!("the table menu works on the cell", table().map(|t| (t.rows.len(), shaded(&t))), Some((3, true)));
+    ui.step_history(true);
+    ui.step_history(true);
+    check!("undo takes back the row", table().map(|t| (t.rows.len(), shaded(&t))), Some((2, false)));
+    ui.step_history(true);
+    check!("undo takes the table out", (table().is_none(), boxes()), (true, was + 1));
+    ui.step_history(false);
+    check!("redo puts it back", table().is_some(), true);
+    ui.save();
+    let stored = ui.store.borrow().page(&id).unwrap().unwrap();
+    check!("the page is stored that way", stored.same(&doc()), true);
+    let tid = stored.units().find(|u| matches!(u.body, Body::Table(_))).unwrap().id.clone();
+    ui.edit_unit(&tid, |_| false);
+    check!("a block can be removed", table().is_none(), true);
+    let before = doc();
+    ui.page.borrow().as_ref().unwrap().outlines().last().unwrap().set_place(10.0, 700.0, 300.0);
+    ui.moved(before);
+    check!("a box can be moved", doc().items.last().unwrap().y, 700.0);
+    ui.step_history(true);
+    check!("and moved back", doc().items.last().unwrap().y, 390.0);
 
     // Drawing tools
     let act = |name: &str, v: Option<&str>| {

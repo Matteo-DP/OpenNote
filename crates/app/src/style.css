@@ -28,7 +28,7 @@ menubutton.tab { padding: 0; }
 .listbar { padding: 4px 6px; }
 .listbar entry { min-height: 26px; background: #2c2c2c; border: 1px solid transparent; box-shadow: none; }
 .listbar entry:focus-within { border-color: @accent; outline: none; }
-.lists paned > separator { background: #303030; min-width: 1px; }
+.lists paned > separator { background: #303030; min-width: 1px; padding: 0; margin: 0; box-shadow: none; }
 .books > button { background: none; border: none; box-shadow: none; padding: 2px 6px; font-weight: 600; min-height: 24px; border-radius: 5px; }
 .books > button:hover { background: alpha(#fff, 0.09); }
 .books > button:disabled { color: inherit; opacity: 1; }
@@ -46,13 +46,22 @@ menubutton.tab { padding: 0; }
 
 .canvas, .canvas > viewport { background: @paper; color: #e8e8e8; }
 .canvas textview, .canvas textview text { background: none; color: #e8e8e8; font-family: Carlito, Calibri, sans-serif; font-size: 11pt; caret-color: @accent; }
+.canvas textview.no-caret, .canvas textview.no-caret text { caret-color: transparent; }
 .canvas textview text selection, .canvas .title > selection { background: #2f5c4a; color: #fff; }
 .canvas .title { background: none; border: none; border-bottom: 1px solid #3a3a3a; padding-bottom: 5px; color: #f2f2f2; font-size: 20pt; font-weight: 300; caret-color: @accent; }
 .outline { border: 1px solid transparent; border-radius: 4px; }
 .outline:hover { border-color: #343434; }
 .outline:focus-within { border-color: #4a4a4a; }
 .ntable { border: 1px solid #555; border-width: 1px 0 0 1px; }
-.ntable > label { border: 1px solid #555; border-width: 0 1px 1px 0; padding: 4px 9px; }
+.ntable > label, .ntable > .cell { border: 1px solid #555; border-width: 0 1px 1px 0; padding: 3px 7px; }
+.ntable.plain, .ntable.plain > .cell { border-color: transparent; }
+.ntable.plain:hover > .cell { border-color: alpha(#777, 0.35); }
+.size { min-width: 18px; min-height: 18px; padding: 0; border-radius: 2px; background: #2b2b2b; border: 1px solid #555; box-shadow: none; }
+.size.on { background: alpha(#58c79a, 0.45); border-color: #58c79a; }
+.block > .bar, .block > .edge { border-radius: 4px; background: transparent; }
+.block:hover > .bar { background: #333; }
+.block:hover > .edge { background: #2a2a2a; }
+.video { background: #2b2b2b; border: 1px solid #444; box-shadow: none; }
 .picture { background: #fff; }
 .locked { color: #b4b4b4; background: #262626; border-radius: 4px; padding: 4px 8px; }
 
@@ -62,7 +71,10 @@ menubutton.tab { padding: 0; }
 .canvas.light .title { color: #1c1c1c; border-bottom-color: #d5d5d5; }
 .canvas.light .outline:hover { border-color: #e2e2e2; }
 .canvas.light .outline:focus-within { border-color: #c4c4c4; }
-.canvas.light .ntable, .canvas.light .ntable > label { border-color: #bbb; }
+.canvas.light .ntable, .canvas.light .ntable > label, .canvas.light .ntable > .cell { border-color: #bbb; }
+.canvas.light .block:hover > .bar { background: #ddd; }
+.canvas.light .block:hover > .edge { background: #eee; }
+.canvas.light .video { background: #f3f3f3; color: #222; }
 .canvas.light .locked { color: #555; background: #f3f3f3; }
 
 .notice { background: #3b3216; color: #f0dfa8; padding: 4px 12px; }

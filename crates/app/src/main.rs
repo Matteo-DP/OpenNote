@@ -8,6 +8,7 @@ mod ink;
 mod ink_tests;
 mod paper;
 mod prefs;
+mod table;
 mod window;
 mod zoom;
 
@@ -24,12 +25,23 @@ pub struct Options {
     /// Tab to show first.
     pub tab: Option<String>,
     pub screenshot: Option<PathBuf>,
+    /// Actions to run on the sample notebook before the screenshot.
+    pub actions: Vec<String>,
     pub started: Instant,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { demo: false, timing: false, bulk: 0, page: 0, tab: None, screenshot: None, started: Instant::now() }
+        Options {
+            demo: false,
+            timing: false,
+            bulk: 0,
+            page: 0,
+            tab: None,
+            screenshot: None,
+            actions: vec![],
+            started: Instant::now(),
+        }
     }
 }
 
@@ -42,6 +54,7 @@ Usage: quire [OPTIONS]
   --tab NAME           start on the Home, Insert, Draw or View tab
   --timing             print startup and page-open times
   --screenshot FILE    save the window as a PNG and exit
+  --do ACTION          with --demo and --screenshot: do this first, such as table::row-below
   --ink-check          test handwriting on your account, on a new page
   --self-test          run the interface checks and exit";
 
@@ -57,6 +70,7 @@ fn main() -> glib::ExitCode {
             "--timing" => o.timing = true,
             "--bulk" => o.bulk = args.next().and_then(|n| n.parse().ok()).unwrap_or(5000),
             "--screenshot" => o.screenshot = args.next().map(PathBuf::from),
+            "--do" => o.actions.extend(args.next()),
             "--self-test" => test = true,
             "--ink-check" => {
                 return match check::run() {
@@ -73,8 +87,11 @@ fn main() -> glib::ExitCode {
             }
         }
     }
+    if !o.demo {
+        o.actions.clear(); // never on real notes
+    }
     if test {
-        let ok = editor_tests::run() && ink_tests::run() && window::tests::run();
+        let ok = editor_tests::run() && table::run() && ink_tests::run() && window::tests::run();
         println!("{}", if ok { "all checks passed" } else { "CHECKS FAILED" });
         return if ok { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };
     }

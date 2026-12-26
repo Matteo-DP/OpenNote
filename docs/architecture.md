@@ -1,7 +1,7 @@
 # Architecture
 
     crates/core   everything without a user interface; no GTK, no unsafe code
-      doc.rs      page model: outlines made of units (a paragraph, heading or list), and strokes
+      doc.rs      page model: outlines made of units (a paragraph, heading, list or table), and strokes
       html.rs     OneNote page HTML to the model and back
       ink.rs      strokes, InkML, and merging handwriting
       merge.rs    three-way merge, and planning the smallest update
@@ -12,7 +12,7 @@
       sync.rs     the two background threads
       demo.rs     sample notebook and generated data
     crates/app    the GTK 4 interface
-      editor.rs   one text outline
+      editor.rs   one text outline; table.rs is a table in it, with an outline per cell
       ink.rs      the handwriting layer
       drawer.rs   the sliding lists; zoom.rs scales the page
       window/     the main window, one file per subject
@@ -39,6 +39,12 @@ date. Background work may use 240 of the 400 requests allowed per hour, so openi
 
 Pictures that exist only here (imported slides) are kept in `files/` next to the store, not in the cache, and are
 referred to as `quire:<sha256>`. They are removed an hour after no unsent page needs them.
+
+## Two ways to send an edit
+
+Text, tables, and pictures added between paragraphs go as an update of the page (`merge::plan`). The service cannot
+move, resize or remove blocks, and takes handwriting only with a new page. `merge::structural` recognises such edits,
+and `push_ink` writes a new version of the page for them. That is only allowed for pages in `owned`.
 
 ## Rules that protect notes
 

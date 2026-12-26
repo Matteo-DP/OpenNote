@@ -45,7 +45,9 @@ impl Server {
             let end = rest.find('>').unwrap();
             let tag = &rest[..end];
             let name: String = tag[1..].chars().take_while(|c| c.is_alphanumeric()).collect();
-            if ["p", "h1", "h2", "ul", "ol", "li", "div", "img", "object"].contains(&&*name) && !tag.contains(" id=") {
+            if ["p", "h1", "h2", "ul", "ol", "li", "div", "img", "object", "table"].contains(&&*name)
+                && !tag.contains(" id=")
+            {
                 self.next_id += 1;
                 out.push_str(&format!("<{name} id=\"{name}:n{}\"{}", self.next_id, &tag[1 + name.len()..]));
             } else {
@@ -153,7 +155,21 @@ impl Server {
                 (200, serde_json::json!({"id": id, "lastModifiedDateTime": self.pages[*id].1.to_string()}).to_string())
             }
             ("PATCH", ["pages", id, "content"]) => {
-                self.patch(id, serde_json::from_str(body).unwrap());
+                let mut body = body.to_string();
+                if body.starts_with("--") {
+                    let mut parts = body.split("\r\n--").map(|p| p.split_once("\r\n\r\n").unwrap_or((p, "")));
+                    let mut json = parts.next().unwrap().1.to_string();
+                    for (head, data) in parts.filter(|p| p.0.contains("name=")) {
+                        let name = head.split_once("name=\"").unwrap().1.split('"').next().unwrap();
+                        self.made += 1;
+                        let key = format!("{id}-x{}", self.made);
+                        self.files.insert(key.clone(), data.into());
+                        let url = format!("http://{host}/v1.0/me/onenote/resources/{key}/$value");
+                        json = json.replace(&format!("name:{name}"), &url);
+                    }
+                    body = json;
+                }
+                self.patch(id, serde_json::from_str(&body).unwrap());
                 (204, String::new())
             }
             ("POST", ["sections", _, "pages"]) => {
@@ -656,4 +672,62 @@ fn a_page_that_is_too_large_stays_here_and_says_why() {
     assert!(r.w.store.errors().unwrap().unwrap().contains("upload limit"));
     assert_eq!(r.doc(&id).ink.len(), 1);
     assert!(r.w.store.pending().unwrap().is_empty(), "not retried right away");
+}
+
+#[test]
+fn a_picture_can_be_added_to_a_page_made_in_onenote() {
+    let mut r = rig("addpic", BODY);
+    let mut d = r.doc("p");
+    let prev = d.clone();
+    let src = r.w.store.keep_file(b"CAT").unwrap();
+    let pic = Body::Opaque(View::Image { src, w: 20.0, h: 10.0, alt: "cat".into() });
+    d.items[0].units.insert(1, Unit { id: "new:pic".into(), body: pic });
+    r.w.store.save_local("p", &prev, &d).unwrap();
+    r.sync();
+    let after = r.doc("p");
+    let urls: Vec<_> = after.attachments().into_iter().filter(|u| u.contains("p-x")).collect();
+    assert_eq!(urls.len(), 1, "{after:?}");
+    assert!(r.w.store.pending().unwrap().is_empty());
+    assert_eq!(r.srv.lock().unwrap().files.iter().filter(|f| f.1 == "CAT").count(), 1);
+}
+
+#[test]
+fn moving_a_block_writes_a_new_version_or_explains() {
+    let mut r = rig("moving", BODY);
+    // A page from OneNote stays as it is.
+    let mut d = r.doc("p");
+    let prev = d.clone();
+    d.items[0].x += 100.0;
+    r.w.store.save_local("p", &prev, &d).unwrap();
+    r.w.push_all().unwrap();
+    assert!(r.w.store.errors().unwrap().unwrap().contains("make a copy"));
+    assert_eq!(r.srv.lock().unwrap().pages.len(), 1);
+    r.w.store.save_local("p", &d, &prev).unwrap();
+    r.sync();
+
+    let id = r.w.store.create_page("s", "Mine").unwrap();
+    let prev = r.doc(&id);
+    let mut d = prev.clone();
+    d.items[0].units[0] = Unit { id: "new:first".into(), body: line("hello") };
+    r.w.store.save_local(&id, &prev, &d).unwrap();
+    r.sync();
+    let prev = r.doc("made1");
+    let mut d = prev.clone();
+    d.items[0].x = 300.0;
+    let more = Item {
+        id: "new:b".into(),
+        x: 20.0,
+        y: 500.0,
+        w: 200.0,
+        outline: true,
+        units: vec![Unit { id: "new:c".into(), body: line("more") }],
+    };
+    d.items.push(more);
+    r.w.store.save_local("made1", &prev, &d).unwrap();
+    r.sync();
+    let now = r.doc("made2");
+    assert_eq!((now.items.len(), now.items[0].x, now.items[1].y), (2, 300.0, 500.0));
+    assert_eq!(now.words(), ["hello", "more"]);
+    let s = r.srv.lock().unwrap();
+    assert!(!s.pages.contains_key("made1") && s.pages.contains_key("p"));
 }

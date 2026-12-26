@@ -94,9 +94,12 @@ fn align<'b>(a: &Doc, b: &'b Doc, loose: bool) -> HashMap<String, &'b Unit> {
 pub fn remap(old: &Doc, fresh: &Doc) -> HashMap<String, String> {
     let mut m: HashMap<String, String> =
         align(old, fresh, true).into_iter().filter(|(k, v)| *k != v.id).map(|(k, v)| (k, v.id.clone())).collect();
-    for (a, b) in old.items.iter().filter(|i| i.outline).zip(fresh.items.iter().filter(|i| i.outline)) {
-        if a.id != b.id && a.id.starts_with("new:") {
-            m.insert(a.id.clone(), b.id.clone());
+    for kind in [true, false] {
+        let of = |d: &'_ Doc| d.items.iter().filter(|i| i.outline == kind).map(|i| i.id.clone()).collect::<Vec<_>>();
+        for (a, b) in of(old).into_iter().zip(of(fresh)) {
+            if a != b && a.starts_with("new:") {
+                m.insert(a, b);
+            }
         }
     }
     m
@@ -161,6 +164,22 @@ pub fn rebase(prev: &Doc, local: &Doc, fresh: &Doc) -> (Doc, Doc) {
     (base, local)
 }
 
+/// Whether `local` differs from `base` in a way the service cannot change in
+/// place: blocks added, moved, resized or taken away. Text, lists, tables and
+/// pictures added between paragraphs can be sent as updates.
+pub fn structural(base: &Doc, local: &Doc) -> bool {
+    let place = |a: &Item, b: &Item| {
+        a.id == b.id
+            && a.outline == b.outline
+            && [(a.x, b.x), (a.y, b.y), (a.w, b.w)].iter().all(|(a, b)| (a - b).abs() <= 1.0)
+    };
+    let fixed = |i: &Item, new: bool| -> Vec<Unit> {
+        i.units.iter().filter(|u| u.is_opaque() && !(new && i.outline && u.is_added())).cloned().collect()
+    };
+    base.items.len() != local.items.len()
+        || base.items.iter().zip(&local.items).any(|(a, b)| !place(a, b) || fixed(a, false) != fixed(b, true))
+}
+
 /// Plan the update that applies the `base` → `local` edits on top of `fresh`.
 pub fn plan(base: &Doc, local: &Doc, fresh: &Doc) -> Vec<Op> {
     let mut inserts = vec![];
@@ -183,7 +202,7 @@ pub fn plan(base: &Doc, local: &Doc, fresh: &Doc) -> Vec<Op> {
             let p = pos.get(u.id.as_str()).copied().filter(|p| *p >= next);
             if let Some(p) = p {
                 next = p + 1;
-            } else if u.is_opaque() {
+            } else if u.is_opaque() && !u.is_added() {
                 continue;
             }
             kept.push((p, u));
@@ -336,6 +355,44 @@ mod tests {
     }
 
     #[test]
+    fn tables_are_replaced_whole_and_pictures_added_in_place() {
+        let b = page(&format!("{}<table id=\"t\"><tr><td>1</td></tr></table><img id=\"i\" src=\"u\" />", p("a", "x")));
+        let mut l = b.clone();
+        let Body::Table(t) = &mut l.items[0].units[1].body else { panic!() };
+        t.rows[0][0].lines[0].push("2", Style::default());
+        let pic = View::Image { src: format!("{LOCAL_FILE}ab"), w: 9.0, h: 8.0, alt: "n".into() };
+        l.items[0].units.insert(1, Unit { id: "new:p".into(), body: Body::Opaque(pic) });
+        assert!(!structural(&b, &l));
+        assert_eq!(
+            brief(&plan(&b, &l, &b)),
+            [
+                r#"insert after a <img src="name:fab" alt="n" width="9" height="8" />"#,
+                r#"replace - t <table border="0"><tr><td>12</td></tr></table>"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn moving_and_removing_blocks_is_structural() {
+        let b = page(&format!("{}<img id=\"i\" src=\"u\" width=\"5\" />", p("a", "x")));
+        assert!(!structural(&b, &b));
+        let change = |f: &dyn Fn(&mut Doc)| {
+            let mut l = b.clone();
+            f(&mut l);
+            structural(&b, &l)
+        };
+        assert!(change(&|d| d.items[0].x += 20.0));
+        assert!(!change(&|d| d.items[0].y += 0.5), "rounding is not a move");
+        assert!(change(&|d| drop(d.items[0].units.pop())));
+        assert!(change(&|d| d.items.push(Item { id: "new:1".into(), outline: true, ..Item::default() })));
+        assert!(change(&|d| {
+            let Body::Opaque(View::Image { w, .. }) = &mut d.items[0].units[1].body else { panic!() };
+            *w = 50.0;
+        }));
+        assert!(!change(&|d| d.items[0].units[0] = unit("a", "other text")));
+    }
+
+    #[test]
     fn conflict_keeps_both() {
         let b = page(&p("a", "1"));
         let mut l = b.clone();
@@ -357,7 +414,7 @@ mod tests {
 
     #[test]
     fn opaque_is_never_touched() {
-        let b = page(&(p("a", "1") + "<table id=\"t\"><tr><td>x</td></tr></table>"));
+        let b = page(&(p("a", "1") + "<img id=\"t\" src=\"u\" />"));
         let mut l = b.clone();
         l.items[0].units.truncate(1);
         assert!(plan(&b, &l, &b).is_empty());

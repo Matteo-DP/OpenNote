@@ -3,7 +3,10 @@
 //! Character styles are text tags. Paragraph data lives in `State::metas`, one
 //! entry per buffer line, kept in step by the insert and delete signals. The
 //! buffer always ends in one spare empty line that is not part of the page.
-use crate::paper;
+use crate::{
+    paper,
+    table::{TableView, WeakTable},
+};
 use gtk::{gdk, glib, graphene, pango, prelude::*, subclass::prelude::*};
 use quire_core::{doc::*, html};
 use std::{
@@ -20,6 +23,7 @@ struct Meta {
     line: Line,
     unit: String,
     opaque: Option<Unit>,
+    table: Option<TableView>,
 }
 
 impl Meta {
@@ -36,6 +40,36 @@ pub struct State {
     touched: Cell<Option<(usize, usize)>>,
     /// Style chosen without a selection, valid at one offset.
     typing: RefCell<Option<(i32, Style)>>,
+    /// Left, top and width on the page.
+    place: Cell<(f32, f32, f32)>,
+    /// Set for table cells, which hold plain paragraphs only.
+    parent: Option<WeakTable>,
+}
+
+/// What an outline needs from the page around it.
+pub struct Hooks {
+    /// The widget for a unit that is not text.
+    #[allow(clippy::type_complexity)]
+    pub embed: Box<dyn Fn(&Unit, &View) -> gtk::Widget>,
+    pub changed: Box<dyn Fn()>,
+    pub focused: Box<dyn Fn(&Outline)>,
+    /// Called before (false) and after (true) rows, columns or the look of a
+    /// table change.
+    pub reshaped: Box<dyn Fn(bool)>,
+    /// Added to the right-click menu of table cells.
+    pub cell_menu: gtk::gio::Menu,
+}
+
+impl Hooks {
+    pub fn none() -> Hooks {
+        Hooks {
+            embed: Box::new(|_, _| gtk::Label::new(None).upcast()),
+            changed: Box::new(|| {}),
+            focused: Box::new(|_| {}),
+            reshaped: Box::new(|_| {}),
+            cell_menu: gtk::gio::Menu::new(),
+        }
+    }
 }
 
 fn new_id() -> String {
@@ -52,6 +86,8 @@ mod imp {
     #[derive(Default)]
     pub struct NoteView {
         pub state: OnceCell<Rc<State>>,
+        /// Height last asked for by tables, and how often.
+        pub fitted: Cell<(i32, u32)>,
     }
 
     #[glib::object_subclass]
@@ -61,7 +97,34 @@ mod imp {
         type ParentType = gtk::TextView;
     }
     impl ObjectImpl for NoteView {}
-    impl WidgetImpl for NoteView {}
+    impl WidgetImpl for NoteView {
+        fn size_allocate(&self, w: i32, h: i32, baseline: i32) {
+            self.parent_size_allocate(w, h, baseline);
+            // GTK measures a line once, but cells find their height later.
+            let missing = self.short_lines();
+            let (last, tries) = self.fitted.get();
+            let total: i32 = missing.iter().map(|m| m.1).sum();
+            if missing.is_empty() || (total == last && tries > 3) {
+                return;
+            }
+            self.fitted.set((total, if total == last { tries + 1 } else { 1 }));
+            let view = self.obj().downgrade();
+            glib::idle_add_local_once(move || {
+                let Some(view) = view.upgrade() else { return };
+                let buf = view.buffer();
+                for (n, _) in view.imp().short_lines() {
+                    if let Some(a) = buf.iter_at_line(n as i32) {
+                        let mut b = a;
+                        b.forward_to_line_end();
+                        // Any change of a tag with a size measures it again.
+                        let t = tag(&buf, "p:again");
+                        buf.apply_tag(&t, &a, &b);
+                        buf.remove_tag(&t, &a, &b);
+                    }
+                }
+            });
+        }
+    }
     impl TextViewImpl for NoteView {
         fn snapshot_layer(&self, layer: gtk::TextViewLayer, snapshot: gtk::Snapshot) {
             if layer == gtk::TextViewLayer::BelowText
@@ -74,6 +137,25 @@ mod imp {
     }
 
     impl NoteView {
+        /// Lines lower than the table in them, with the height it needs.
+        pub fn short_lines(&self) -> Vec<(usize, i32)> {
+            let Some(metas) = self.state.get().and_then(|s| s.metas.try_borrow().ok()) else { return vec![] };
+            let view = self.obj();
+            let tables = metas.iter().enumerate().filter_map(|(n, m)| Some((n, m.table.as_ref()?.widget())));
+            tables
+                .filter_map(|(n, t)| {
+                    let need = t
+                        .measure(
+                            gtk::Orientation::Vertical,
+                            t.width().max(t.measure(gtk::Orientation::Horizontal, -1).0),
+                        )
+                        .1;
+                    let (_, has) = view.line_yrange(&view.buffer().iter_at_line(n as i32)?);
+                    (has < need).then_some((n, need))
+                })
+                .collect()
+        }
+
         /// Bullets, numbers and check boxes, for visible lines only.
         fn markers(&self, metas: &[Meta], snap: &gtk::Snapshot) {
             let view = self.obj();
@@ -170,6 +252,7 @@ fn tag(buf: &gtk::TextBuffer, name: &str) -> gtk::TextTag {
             t.set_scale(0.75);
         }
         "p:ro" => t.set_editable(false),
+        "p:again" => t.set_pixels_above_lines(1),
         "p:done" => t.set_foreground(Some("#8b9390")),
         _ => {
             if let Some(n) = name.strip_prefix("p:m") {
@@ -301,26 +384,35 @@ pub struct Outline {
 
 impl Outline {
     /// `embed` supplies the widget that shows an opaque unit.
-    pub fn new(
-        item: &Item,
-        table: &gtk::TextTagTable,
-        embed: &dyn Fn(&View) -> gtk::Widget,
-        changed: Rc<dyn Fn()>,
-    ) -> Outline {
+    pub fn new(item: &Item, table: &gtk::TextTagTable, hooks: Rc<Hooks>, parent: Option<WeakTable>) -> Outline {
         let buf = gtk::TextBuffer::new(Some(table));
         let view: NoteView = glib::Object::builder()
             .property("buffer", &buf)
             .property("wrap-mode", gtk::WrapMode::WordChar)
             .property("pixels-below-lines", 3)
             .property("accepts-tab", true)
-            .property("width-request", item.w.clamp(120.0, 2000.0) as i32)
             .build();
-        view.add_css_class("outline");
-        let st = Rc::new(State::default());
+        if parent.is_none() {
+            view.set_width_request(item.w.clamp(80.0, 4000.0) as i32);
+            view.add_css_class("outline");
+        } else {
+            view.set_width_request(60);
+            view.set_extra_menu(Some(&hooks.cell_menu));
+        }
+        let st = Rc::new(State { place: Cell::new((item.x, item.y, item.w)), parent, ..State::default() });
         let _ = view.imp().state.set(st.clone());
         let o = Outline { view, item: Item { units: vec![], ..item.clone() }, st };
-        o.load(&item.units, embed);
-        o.connect(changed);
+        o.load(&item.units, &hooks);
+        let focus = gtk::EventControllerFocus::new();
+        let (weak, h) = (o.downgrade(), hooks.clone());
+        // Not when a cell inside gets the focus.
+        focus.connect_is_focus_notify(move |f| {
+            if let Some(o) = weak.upgrade().filter(|_| f.is_focus()) {
+                (h.focused)(&o);
+            }
+        });
+        o.view.add_controller(focus);
+        o.connect(hooks);
         o
     }
 
@@ -328,7 +420,55 @@ impl Outline {
         self.view.buffer()
     }
 
-    fn load(&self, units: &[Unit], embed: &dyn Fn(&View) -> gtk::Widget) {
+    pub fn id(&self) -> String {
+        self.item.id.clone()
+    }
+    pub fn place(&self) -> (f32, f32, f32) {
+        self.st.place.get()
+    }
+    pub fn set_place(&self, x: f32, y: f32, w: f32) {
+        self.st.place.set((x, y, w));
+    }
+    /// The table this is a cell of.
+    pub fn table(&self) -> Option<TableView> {
+        TableView::upgrade(self.st.parent.as_ref()?)
+    }
+    pub fn has_table(&self, t: &TableView) -> bool {
+        self.st.metas.borrow().iter().any(|m| m.table.as_ref().is_some_and(|o| o.widget() == t.widget()))
+    }
+    /// Put the cursor at a unit.
+    pub fn go_to(&self, unit: &str) {
+        let n = self.st.metas.borrow().iter().position(|m| m.unit == unit);
+        if let Some(it) = n.and_then(|n| self.buffer().iter_at_line(n as i32)) {
+            self.buffer().place_cursor(&it);
+        }
+    }
+    pub fn table_at_cursor(&self) -> Option<TableView> {
+        let b = self.buffer();
+        self.table_at(b.iter_at_mark(&b.get_insert()).line() as usize)
+    }
+    pub fn table_at(&self, line: usize) -> Option<TableView> {
+        self.st.metas.borrow().get(line)?.table.clone()
+    }
+    /// The unit id of a table in this outline.
+    pub fn table_unit(&self, t: &TableView) -> Option<String> {
+        let metas = self.st.metas.borrow();
+        metas.iter().find(|m| m.table.as_ref().is_some_and(|o| o.widget() == t.widget())).map(|m| m.unit.clone())
+    }
+    /// Index of the unit with the cursor, and whether it is an empty line.
+    pub fn cursor_unit(&self) -> (usize, bool) {
+        let b = self.buffer();
+        let line = b.iter_at_mark(&b.get_insert()).line() as usize;
+        let units = self.item().units;
+        let metas = self.st.metas.borrow();
+        let Some(m) = metas.get(line) else { return (units.len(), true) };
+        match units.iter().position(|u| u.id == m.unit) {
+            Some(n) => (n, units[n].is_blank()),
+            None => (units.len(), true), // the spare line at the end
+        }
+    }
+
+    fn load(&self, units: &[Unit], hooks: &Rc<Hooks>) {
         let buf = self.buffer();
         self.st.loading.set(true);
         buf.begin_irreversible_action();
@@ -336,9 +476,16 @@ impl Outline {
         for u in units {
             if let Body::Opaque(v) = &u.body {
                 let a = buf.create_child_anchor(&mut buf.end_iter());
-                self.view.add_child_at_anchor(&embed(v), &a);
+                self.view.add_child_at_anchor(&(hooks.embed)(u, v), &a);
                 buf.insert(&mut buf.end_iter(), "\n");
                 metas.push(Meta { opaque: Some(u.clone()), unit: u.id.clone(), ..Default::default() });
+            }
+            if let Body::Table(t) = &u.body {
+                let a = buf.create_child_anchor(&mut buf.end_iter());
+                let t = TableView::new(t, &buf.tag_table(), hooks.clone());
+                self.view.add_child_at_anchor(&t.widget(), &a);
+                buf.insert(&mut buf.end_iter(), "\n");
+                metas.push(Meta { opaque: Some(u.clone()), table: Some(t), unit: u.id.clone(), ..Default::default() });
             }
             for l in u.lines() {
                 for r in &l.runs {
@@ -349,10 +496,19 @@ impl Outline {
                     }
                 }
                 buf.insert(&mut buf.end_iter(), "\n");
-                metas.push(Meta { line: Line { runs: vec![], ..l.clone() }, unit: u.id.clone(), opaque: None });
+                metas.push(Meta { line: Line { runs: vec![], ..l.clone() }, unit: u.id.clone(), ..Default::default() });
             }
         }
-        metas.push(Meta { unit: new_id(), ..Default::default() });
+        if self.st.parent.is_some() {
+            // A cell ends with its text; there is no spare line to click on.
+            let mut end = buf.end_iter();
+            let mut a = end;
+            if a.backward_char() {
+                buf.delete(&mut a, &mut end);
+            }
+        } else {
+            metas.push(Meta { unit: new_id(), ..Default::default() });
+        }
         let n = metas.len();
         *self.st.metas.borrow_mut() = metas;
         self.restyle(0, n);
@@ -401,7 +557,7 @@ impl Outline {
         }
     }
 
-    fn connect(&self, changed: Rc<dyn Fn()>) {
+    fn connect(&self, hooks: Rc<Hooks>) {
         let buf = self.buffer();
         let st = self.st.clone();
         buf.connect_insert_text(move |buf, it, text| {
@@ -420,7 +576,7 @@ impl Outline {
             let k = text.replace("\r\n", "\n").matches(['\n', '\r', '\u{2029}']).count();
             let mut metas = st.metas.borrow_mut();
             if k > 0 && n < metas.len() {
-                let mut proto = Meta { opaque: None, ..metas[n].clone() };
+                let mut proto = Meta { opaque: None, table: None, ..metas[n].clone() };
                 proto.line.data_id.clear();
                 if proto.line.todo().is_some() {
                     proto.line.set_todo(Some(false));
@@ -494,14 +650,14 @@ impl Outline {
                 o.restyle(a, b + 1);
             }
             o.view.queue_draw();
-            changed();
+            (hooks.changed)();
             let me = o.downgrade();
             // Outside the signal, so undo history stays consistent.
             glib::idle_add_local_once(move || {
                 let Some(o) = me.upgrade() else { return };
                 let buf = o.buffer();
                 let mut end = buf.end_iter();
-                if !end.starts_line() {
+                if !end.starts_line() && o.st.parent.is_none() {
                     let cursor = buf.cursor_position();
                     buf.insert(&mut end, "\n");
                     if let Some(m) = o.st.metas.borrow_mut().last_mut() {
@@ -547,6 +703,20 @@ impl Outline {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed(move |_, key, _, mods| {
             let Some(o) = me.upgrade() else { return glib::Propagation::Proceed };
+            if let Some(t) = o.table() {
+                let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter);
+                match key {
+                    gdk::Key::Tab => t.step(&o, false),
+                    gdk::Key::ISO_Left_Tab => t.step(&o, true),
+                    _ if enter && mods.contains(gdk::ModifierType::CONTROL_MASK) => {
+                        if let Some((y, _)) = t.find(&o) {
+                            t.insert_row(y + 1);
+                        }
+                    }
+                    _ => return glib::Propagation::Proceed,
+                }
+                return glib::Propagation::Stop;
+            }
             if mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
                 return glib::Propagation::Proceed;
             }
@@ -620,7 +790,7 @@ impl Outline {
         }
         // The spare last line has no newline to carry tags; make it real.
         let buf = self.buffer();
-        if b + 1 == self.st.metas.borrow().len() {
+        if b + 1 == self.st.metas.borrow().len() && self.st.parent.is_none() {
             let at = buf.cursor_position();
             buf.insert(&mut buf.end_iter(), "\n");
             if let Some(m) = self.st.metas.borrow_mut().last_mut() {
@@ -635,6 +805,9 @@ impl Outline {
 
     /// Toggle a paragraph kind on the selected lines.
     pub fn set_kind(&self, k: Kind) {
+        if k.is_list() && self.st.parent.is_some() {
+            return;
+        }
         let (a, b) = self.selected_lines();
         let on = self.st.metas.borrow().iter().take(b + 1).skip(a).all(|m| m.line.kind == k);
         let k = if on { Kind::Para } else { k };
@@ -707,11 +880,15 @@ impl Outline {
         let mut in_list = false;
         for (n, m) in metas.iter_mut().enumerate() {
             let Some(mut it) = buf.iter_at_line(n as i32) else { break };
-            if n + 1 == count && it.is_end() {
+            if n + 1 == count && it.is_end() && self.st.parent.is_none() {
                 break;
             }
             if let Some(u) = &m.opaque {
-                units.push(u.clone());
+                let mut u = u.clone();
+                if let Some(t) = &m.table {
+                    u.body = Body::Table(t.get());
+                }
+                units.push(u);
                 in_list = false;
                 continue;
             }
@@ -751,7 +928,8 @@ impl Outline {
             let body = if in_list { Body::List(vec![l]) } else { Body::Text(l) };
             units.push(Unit { id: m.unit.clone(), body });
         }
-        Item { units, ..self.item.clone() }
+        let (x, y, w) = self.st.place.get();
+        Item { units, x, y, w, ..self.item.clone() }
     }
 
     pub fn downgrade(&self) -> Weak {

@@ -147,15 +147,17 @@ impl Ui {
 
     /// Whether the open page takes ink; if not, offer a copy that does.
     pub(super) fn may_ink(self: &Rc<Self>) -> bool {
-        let Some(id) = self.page.borrow().as_ref().map(|p| p.id.clone()) else { return false };
-        if self.opts.demo || self.opts.bulk > 0 || self.store.borrow().can_ink(&id).unwrap_or(false) {
+        if self.page.borrow().is_none() {
+            return false;
+        }
+        if self.can_rewrite() {
             return true;
         }
         self.ask(
-            "Write on a copy of this page?",
-            "Microsoft gives other apps no way to add handwriting to a page made in OneNote. \
+            "Work on a copy of this page?",
+            "Microsoft gives other apps no way to add handwriting to a page made in OneNote, or to move things on it. \
              Quire can make its own copy, with pictures, files and the handwriting it can see. \
-             Tables lose their styling. The original stays as it is.",
+             The original stays as it is.",
             "Make a copy",
             |ui| {
                 ui.save();

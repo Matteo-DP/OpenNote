@@ -360,6 +360,53 @@ fn list(n: &Node, depth: u8, out: &mut Vec<Line>) -> bool {
     true
 }
 
+/// A table we can write back exactly, or nothing.
+fn table(n: &Node) -> Option<Table> {
+    let mut t = Table::default();
+    for (k, v) in &n.attrs {
+        match k.as_str() {
+            "id" | "lang" => {}
+            "data-id" => t.data_id.clone_from(v),
+            "style" => t.css.clone_from(v),
+            "border" => t.border = v != "0",
+            _ => return None,
+        }
+    }
+    fn rows(n: &Node, t: &mut Table) -> Option<()> {
+        for k in &n.kids {
+            match k.tag.as_str() {
+                "" if k.text.trim().is_empty() => {}
+                "tbody" if k.attrs.is_empty() => rows(k, t)?,
+                "tr" if k.attrs.iter().all(|a| a.0 == "id") => {
+                    let tds = k.kids.iter().filter(|c| !(c.tag.is_empty() && c.text.trim().is_empty()));
+                    t.rows.push(tds.map(cell).collect::<Option<Vec<_>>>()?);
+                }
+                _ => return None,
+            }
+        }
+        Some(())
+    }
+    rows(n, &mut t)?;
+    (!t.rows.is_empty() && t.rows.iter().all(|r| !r.is_empty())).then_some(t)
+}
+
+fn cell(n: &Node) -> Option<Cell> {
+    if n.tag != "td" || n.attrs.iter().any(|a| !matches!(a.0.as_str(), "id" | "style" | "lang")) {
+        return None;
+    }
+    let block = |k: &&Node| matches!(k.tag.as_str(), "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
+    let lines = if n.kids.iter().any(|k| block(&k)) {
+        let kids = n.kids.iter().filter(|k| !(k.tag.is_empty() && k.text.trim().is_empty()));
+        kids.map(|k| if block(&k) { text_block(k) } else { None }).collect::<Option<Vec<_>>>()?
+    } else {
+        let mut l = Line::default();
+        n.kids.iter().all(|k| inline(k, &Style::default(), &mut l)).then_some(())?;
+        trim_line(&mut l);
+        vec![l]
+    };
+    Some(Cell { css: n.attr("style").into(), lines })
+}
+
 fn view(n: &Node) -> View {
     let num = |k: &str| n.attr(k).parse().ok().or_else(|| px(n.attr("style"), k)).unwrap_or(0.0);
     match n.tag.as_str() {
@@ -374,7 +421,7 @@ fn view(n: &Node) -> View {
             url: n.attr("data").into(),
             mime: n.attr("type").into(),
         },
-        "iframe" => View::Text(format!("Video: {}", n.attr("data-original-src"))),
+        "iframe" => View::Video { url: n.attr("data-original-src").into(), w: num("width"), h: num("height") },
         "table" => {
             fn rows(n: &Node, out: &mut Vec<Vec<String>>) {
                 for k in &n.kids {
@@ -424,6 +471,7 @@ fn units(n: &Node, out: &mut Vec<Unit>) {
                 let mut l = vec![];
                 (list(k, 0, &mut l) && !l.is_empty()).then_some(Body::List(l))
             }
+            "table" if editable => table(k).map(Body::Table),
             _ => None,
         };
         // Paragraphs that merely wrap an image should still show the image.
@@ -583,35 +631,67 @@ fn render_list(ls: &[Line], i: &mut usize, out: &mut String) {
     let _ = write!(out, "</{tag}>");
 }
 
-/// Input HTML for a unit. Opaque units are never rendered.
+/// Name of the request part that holds a file kept on this computer.
+pub fn part_name(address: &str) -> String {
+    format!("f{}", address.trim_start_matches(LOCAL_FILE))
+}
+
+/// Input HTML for a unit. Opaque units are rendered only when they are new.
 pub fn render(u: &Unit, out: &mut String) {
     match &u.body {
+        Body::Opaque(v) if u.is_added() => match v {
+            View::Image { src: a, .. } | View::File { url: a, .. } => embed(v, "", &mut || part_name(a), out),
+            _ => embed(v, "", &mut String::new, out),
+        },
         Body::Opaque(_) => {}
+        Body::Table(t) => {
+            out.push_str("<table");
+            attr(out, "data-id", &t.data_id);
+            attr(out, "border", if t.border { "1" } else { "0" });
+            attr(out, "style", &t.css);
+            out.push('>');
+            for r in &t.rows {
+                out.push_str("<tr>");
+                for c in r {
+                    out.push_str("<td");
+                    attr(out, "style", &c.css);
+                    out.push('>');
+                    match &c.lines[..] {
+                        [l] if l.kind == Kind::Para && [&l.tag, &l.css, &l.data_id].iter().all(|a| a.is_empty()) => {
+                            render_runs(l, out)
+                        }
+                        ls => ls.iter().for_each(|l| render_line(l, out)),
+                    }
+                    out.push_str("</td>");
+                }
+                out.push_str("</tr>");
+            }
+            out.push_str("</table>");
+        }
         Body::List(ls) => {
             let mut i = 0;
             while i < ls.len() {
                 render_list(ls, &mut i, out);
             }
         }
-        Body::Text(l) => {
-            let tag = match l.kind {
-                Kind::Head(n) => ["h1", "h2", "h3", "h4", "h5", "h6"][(n.clamp(1, 6) - 1) as usize],
-                _ => "p",
-            };
-            open_block(tag, l, out);
-            render_runs(l, out);
-            let _ = write!(out, "</{tag}>");
-        }
+        Body::Text(l) => render_line(l, out),
     }
 }
 
-/// Input HTML for a picture, file or table. Resources refer to the request
-/// parts `part0`, `part1`…, in the order of `Doc::attachments`.
-fn embed(v: &View, style: &str, part: &mut usize, out: &mut String) {
-    let mut next = || {
-        *part += 1;
-        format!("name:part{}", *part - 1)
+fn render_line(l: &Line, out: &mut String) {
+    let tag = match l.kind {
+        Kind::Head(n) => ["h1", "h2", "h3", "h4", "h5", "h6"][(n.clamp(1, 6) - 1) as usize],
+        _ => "p",
     };
+    open_block(tag, l, out);
+    render_runs(l, out);
+    let _ = write!(out, "</{tag}>");
+}
+
+/// Input HTML for a picture, file, video or table. `part` names the request
+/// part with the data.
+fn embed(v: &View, style: &str, part: &mut dyn FnMut() -> String, out: &mut String) {
+    let mut next = || format!("name:{}", part());
     match v {
         View::Image { w, h, alt, .. } => {
             out.push_str("<img");
@@ -646,16 +726,32 @@ fn embed(v: &View, style: &str, part: &mut usize, out: &mut String) {
             }
             out.push_str("</table>");
         }
+        View::Video { url, w, h } => {
+            out.push_str("<iframe");
+            attr(out, "data-original-src", url);
+            for (k, n) in [("width", w), ("height", h)] {
+                if *n > 0.0 {
+                    attr(out, k, &n.to_string());
+                }
+            }
+            attr(out, "style", style);
+            out.push_str("></iframe>");
+        }
         View::Text(_) => {}
     }
 }
 
-/// A complete document, used when creating a page.
+/// A complete document, used when creating a page. Data goes in the parts
+/// `part0`, `part1`…, in the order of `Doc::attachments`.
 pub fn render_page(d: &Doc) -> String {
     let mut s = String::from("<!DOCTYPE html><html><head><title>");
     escape(&d.title, &mut s);
     s.push_str("</title></head><body data-absolute-enabled=\"true\">");
-    let mut part = 0;
+    let mut count = 0;
+    let mut part = || {
+        count += 1;
+        format!("part{}", count - 1)
+    };
     for i in &d.items {
         let place = format!("position:absolute;left:{}px;top:{}px", i.x, i.y);
         if i.outline {
@@ -708,7 +804,8 @@ mod tests {
         assert_eq!(u[2].lines()[0].todo(), Some(true));
         let l = u[3].lines();
         assert_eq!((l.len(), l[1].indent, l[1].kind), (3, 1, Kind::Number));
-        assert_eq!(u[4].body, Body::Opaque(View::Table(vec![vec!["a".into(), "b".into()]])));
+        let Body::Table(t) = &u[4].body else { panic!("{:?}", u[4]) };
+        assert_eq!(t.rows[0].iter().map(|c| c.lines[0].text()).collect::<Vec<_>>(), ["a", "b"]);
         // Unknown elements, entities and attributes lock the block.
         assert!(u[5..].iter().all(Unit::is_opaque), "{:?}", &u[5..]);
         assert!(!d.items[1].outline);
@@ -749,11 +846,45 @@ mod tests {
         assert!(d.portable());
         let new = parse(&render_page(&d).replace("name:part0", "http://x/1").replace("name:part1", "http://x/2"));
         // Without server ids the paragraph itself reads back as locked text.
-        let kept = |u: &&Unit| u.is_opaque() && !matches!(u.body, Body::Opaque(View::Text(_)));
-        let bodies = |d: &Doc| d.units().filter(kept).map(|u| u.body.clone()).collect::<Vec<_>>();
-        assert_eq!(bodies(&new), bodies(&d));
+        let kept = |u: &&Unit| {
+            (u.is_opaque() || matches!(u.body, Body::Table(_))) && !matches!(u.body, Body::Opaque(View::Text(_)))
+        };
+        let (a, b): (Vec<_>, Vec<_>) = (new.units().filter(kept).collect(), d.units().filter(kept).collect());
+        assert_eq!((a.len(), b.len()), (3, 3));
+        for (a, b) in a.iter().zip(&b) {
+            // A table without server id is shown, not edited, until it is synced.
+            assert!(a.same(b) || matches!(b.body, Body::Table(_)), "{a:?} {b:?}");
+        }
         assert_eq!((new.items[1].x, new.items[1].y, new.items[1].outline), (5.0, 6.0, false));
         assert!(!parse("<body><div><video></video></div></body>").portable());
+    }
+
+    #[test]
+    fn tables_and_videos_round_trip() {
+        let src = r#"<body><div id="d"><table id="t" border="1" style="border-collapse:collapse"><tr><td style="background-color:#eee"><b>a</b> &amp; b</td><td><p>x</p><p data-tag="to-do">y</p></td></tr><tr><td></td><td>z<br />w</td></tr></table>
+            <iframe data-original-src="https://v/1" width="340" height="280"></iframe></div></body>"#;
+        let d = parse(src);
+        let units = &d.items[0].units;
+        let Body::Table(t) = &units[0].body else { panic!("{units:?}") };
+        assert_eq!((t.rows.len(), t.rows[0][1].lines.len(), t.border), (2, 2, true));
+        assert!(t.rows[0][0].lines[0].runs[0].style.bold);
+        assert_eq!(units[1].body, Body::Opaque(View::Video { url: "https://v/1".into(), w: 340.0, h: 280.0 }));
+        assert!(d.portable());
+        let mut s = String::new();
+        render(&units[0], &mut s);
+        let again = parse(&format!("<body><div>{}</div></body>", s.replacen("<table", "<table id=\"t\"", 1)));
+        assert!(again.items[0].units[0].same(&units[0]), "{s}");
+        assert_eq!(parse(&render_page(&d)).words(), d.words());
+    }
+
+    #[test]
+    fn unusual_tables_are_shown_but_not_edited() {
+        for t in
+            ["<td colspan=\"2\">x</td>", "<th>x</th>", "<td><ul><li>x</li></ul></td>", "<td><img src=\"u\" /></td>"]
+        {
+            let d = parse(&format!("<body><div><table id=\"t\"><tr>{t}</tr></table></div></body>"));
+            assert!(d.items[0].units[0].is_opaque(), "{t}");
+        }
     }
 
     #[test]

@@ -177,6 +177,16 @@ impl Ui {
             ui.win.add_action(&a);
             app.set_accels_for_action(&format!("win.{name}"), keys);
         };
+        // The same, for actions with a parameter.
+        let act_on = |name: &str, f: fn(&Rc<Ui>, &str)| {
+            let a = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
+            a.connect_activate(glib::clone!(
+                #[weak]
+                ui,
+                move |_, v| f(&ui, v.and_then(|v| v.str()).unwrap_or_default())
+            ));
+            ui.win.add_action(&a);
+        };
         fn with(ui: &Rc<Ui>, f: impl Fn(&Outline)) {
             let o = ui.focus.borrow().clone();
             if let Some(o) = o {
@@ -195,24 +205,8 @@ impl Ui {
         act("h2", &["<Ctrl><Alt>2"], |u| with(u, |o| o.set_kind(Kind::Head(2))));
         act("h3", &["<Ctrl><Alt>3"], |u| with(u, |o| o.set_kind(Kind::Head(3))));
         act("para", &["<Ctrl><Shift>n"], |u| with(u, |o| o.set_kind(Kind::Para)));
-        act("undo", &["<Ctrl>z"], |u| {
-            let ink = u.page.borrow().as_ref().and_then(|p| p.ink.clone());
-            if !(u.ink_last.get() && ink.is_some_and(|i| i.undo())) {
-                let o = u.focus.borrow().clone();
-                if let Some(o) = o {
-                    o.buffer().undo();
-                }
-            }
-        });
-        act("redo", &["<Ctrl><Shift>z", "<Ctrl>y"], |u| {
-            let ink = u.page.borrow().as_ref().and_then(|p| p.ink.clone());
-            if !(u.ink_last.get() && ink.is_some_and(|i| i.redo())) {
-                let o = u.focus.borrow().clone();
-                if let Some(o) = o {
-                    o.buffer().redo();
-                }
-            }
-        });
+        act("undo", &["<Ctrl>z"], |u| u.step_history(true));
+        act("redo", &["<Ctrl>y", "<Ctrl><Shift>z"], |u| u.step_history(false));
         act("zoom-in", &["<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"], |u| u.zoom_to(u.desk.level() * 1.25));
         act("zoom-out", &["<Ctrl>KP_Subtract", "<Ctrl>minus"], |u| u.zoom_to(u.desk.level() / 1.25));
         act("zoom-reset", &["<Ctrl>0"], |u| u.zoom_to(1.0));
@@ -268,6 +262,8 @@ impl Ui {
             }
         ));
         ui.win.add_action(&book);
+        act_on("table", Ui::table_action);
+        act_on("insert-table", Ui::insert_table);
         act("ribbon", &["<Ctrl>F1"], |u| u.show_ribbon(!u.ribbon.reveals_child()));
         // Only the page changes; everything around it is always dark.
         let dark = gio::SimpleAction::new_stateful("dark-page", None, &(!paper::is_light()).to_variant());

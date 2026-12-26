@@ -246,6 +246,12 @@ impl InkLayer {
         true
     }
 
+    /// Continue the undo history of the layer this one replaces.
+    pub fn take_history(&self, old: &InkLayer) {
+        self.imp().undo.replace(old.imp().undo.take());
+        self.imp().redo.replace(old.imp().redo.take());
+    }
+
     pub fn undo(&self) -> bool {
         self.step(&self.imp().undo, &self.imp().redo)
     }

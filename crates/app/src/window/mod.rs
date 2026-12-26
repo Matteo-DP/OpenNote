@@ -1,7 +1,9 @@
 //! The main window. `Ui` owns the widgets and the state; its methods are
 //! spread over the submodules by subject.
+mod blocks;
 mod build;
 mod dialogs;
+mod insert;
 mod lists;
 mod page;
 mod paths;
@@ -14,12 +16,13 @@ mod view;
 use crate::{
     Options,
     drawer::{Drawer, Lists},
-    editor::{Mark, Outline},
+    editor::{Hooks, Mark, Outline},
     ink::{InkLayer, Pen},
     paper,
     prefs::Prefs,
     zoom::Zoom,
 };
+use blocks::Part;
 use gtk::{gdk, gio, glib, prelude::*};
 pub use paths::{client_id, data_dir, tenant};
 use paths::{env_dir, private_dir};
@@ -62,12 +65,20 @@ enum Tool {
     Eraser,
 }
 
+/// What undo should take back first.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Last {
+    Text,
+    Ink,
+    Layout,
+}
+
 struct Open {
     id: String,
     /// What the store and this editor last agreed on.
     prev: Doc,
     title: gtk::Text,
-    outlines: Vec<Outline>,
+    parts: Vec<Part>,
     ink: Option<InkLayer>,
     dirty: bool,
 }
@@ -117,7 +128,11 @@ pub struct Ui {
     /// Whether the lists were docked before full page view.
     docked: Cell<bool>,
     full: Cell<bool>,
-    ink_last: Cell<bool>,
+    last_edit: Cell<Last>,
+    /// Earlier and later arrangements of the open page.
+    layouts: RefCell<(Vec<Doc>, Vec<Doc>)>,
+    /// Pictures of the open page, ready to draw.
+    textures: RefCell<HashMap<String, gdk::Texture>>,
     /// Pictures and files waiting for a download.
     waiting: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
     saves: RefCell<HashMap<String, PathBuf>>,
@@ -234,7 +249,9 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         drawer: Drawer::new(),
         docked: Cell::new(true),
         full: Cell::new(false),
-        ink_last: Cell::new(false),
+        last_edit: Cell::new(Last::Text),
+        layouts: RefCell::default(),
+        textures: RefCell::default(),
         waiting: RefCell::default(),
         saves: RefCell::default(),
         timer: RefCell::default(),
@@ -379,7 +396,7 @@ impl Ui {
 
     /// Report startup time, and take the screenshot if asked.
     fn measure(self: &Rc<Self>) {
-        let frames = Cell::new(0);
+        let frames = Cell::new(0usize);
         self.win.add_tick_callback(glib::clone!(
             #[weak(rename_to = ui)]
             self,
@@ -390,7 +407,13 @@ impl Ui {
                 if frames.get() == 2 && ui.opts.timing {
                     println!("first frame after {:.1?}", ui.opts.started.elapsed());
                 }
-                if frames.get() < 30 {
+                // One action per frame, once the window is up.
+                if let Some(a) = frames.get().checked_sub(5).and_then(|n| ui.opts.actions.get(n))
+                    && let Ok((name, target)) = gio::Action::parse_detailed_name(a)
+                {
+                    gio::prelude::ActionGroupExt::activate_action(&ui.win, &name, target.as_ref());
+                }
+                if frames.get() < 30 + ui.opts.actions.len() {
                     w.queue_draw();
                     return glib::ControlFlow::Continue;
                 }

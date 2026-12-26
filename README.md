@@ -76,8 +76,8 @@ is no documented way to change the strokes on an existing page. So:
 - **Pages made in Quire** can be written on freely. After 45 seconds without edits Quire creates a new version, checks
   that every stroke and word arrived, and only then deletes the old version. Links to the page and its version history
   do not survive this.
-- **Pages made in OneNote** show their handwriting, but to write on one you make a copy. The copy has the pictures,
-  files and handwriting; tables lose their styling. The original is not touched.
+- **Pages made in OneNote** show their handwriting, but to write on one or to rearrange it you make a
+  copy. The copy has the pictures, files and handwriting. The original is not touched.
 - **Microsoft accepts about 4 MB per page.** A page with more pictures or very dense writing stays on this computer,
   and the status line says so.
 - If a page also changed on another device, both versions are kept.
@@ -98,12 +98,11 @@ to 12 slides, because of the upload limit. The text of the slides can be searche
 - **Handwriting uses a beta interface**; see below.
 - **Paragraphs cannot be deleted**, only emptied, so a deleted paragraph can come back as a blank line.
 - **400 requests an hour per user.** Large notebooks take several hours to download in full the first time. Pages you open go first.
-- Sections cannot be reordered, and new outlines cannot be placed freely on an existing page.
+- Sections cannot be reordered. Moving or adding text boxes writes a new version, as handwriting does.
 
 ## Not built yet
 
-Editing tables, adding images or files, moving pages, creating notebooks and sections, zoom, shared notebooks
-from other people, and undo for formatting (undo covers text).
+See the 🔲 lines in [the feature list](docs/features.md).
 
 ## Documentation
 

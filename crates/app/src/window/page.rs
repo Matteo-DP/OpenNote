@@ -26,6 +26,8 @@ impl Ui {
 
     pub(super) fn open_page(self: &Rc<Self>, id: &str) {
         self.save();
+        *self.layouts.borrow_mut() = Default::default();
+        self.textures.borrow_mut().clear();
         let t = Instant::now();
         let doc = self.store.borrow().page(id);
         match doc {
@@ -41,7 +43,7 @@ impl Ui {
                     id: id.into(),
                     prev: Doc::default(),
                     title: gtk::Text::new(),
-                    outlines: vec![],
+                    parts: vec![],
                     ink: None,
                     dirty: false,
                 });
@@ -59,10 +61,9 @@ impl Ui {
     pub(super) fn reload(self: &Rc<Self>) {
         let Some((id, prev, focus)) = self.page.borrow().as_ref().map(|p| {
             let focus = p
-                .outlines
-                .iter()
+                .outlines()
                 .position(|o| o.view.has_focus())
-                .map(|i| (i, p.outlines[i].buffer().cursor_position()));
+                .map(|i| (i, p.outlines().nth(i).unwrap().buffer().cursor_position()));
             (p.id.clone(), p.prev.clone(), focus)
         }) else {
             return;
@@ -71,9 +72,11 @@ impl Ui {
         if d.same(&prev) {
             return; // only ids changed; saving translates them
         }
+        // Earlier arrangements do not have what just arrived.
+        *self.layouts.borrow_mut() = Default::default();
         let scroll = self.scroll.vadjustment().value();
         self.show(&id, d);
-        let o = focus.and_then(|(i, at)| Some((self.page.borrow().as_ref()?.outlines.get(i)?.clone(), at)));
+        let o = focus.and_then(|(i, at)| Some((self.page.borrow().as_ref()?.outlines().nth(i)?.clone(), at)));
         if let Some((o, at)) = o {
             o.buffer().place_cursor(&o.buffer().iter_at_offset(at));
             o.view.grab_focus();
@@ -94,33 +97,76 @@ impl Ui {
             .width_request(620)
             .build();
         canvas.put(&title, 48.0, 48.0);
-        let changed: Rc<dyn Fn()> = Rc::new(glib::clone!(
+        title.connect_changed(glib::clone!(
             #[weak(rename_to = ui)]
             self,
-            move || ui.touch()
+            move |_| ui.touch()
         ));
-        let c = changed.clone();
-        title.connect_changed(move |_| c());
+        let weak = Rc::downgrade(self);
+        let hooks = Rc::new(Hooks {
+            embed: Box::new({
+                let weak = weak.clone();
+                move |u, v| match weak.upgrade() {
+                    Some(ui) => ui.embed(&u.id, v),
+                    None => gtk::Label::new(None).upcast(),
+                }
+            }),
+            changed: Box::new({
+                let weak = weak.clone();
+                move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.touch();
+                    }
+                }
+            }),
+            reshaped: Box::new({
+                let weak = weak.clone();
+                move |done| match weak.upgrade() {
+                    Some(ui) if done => ui.last_edit.set(Last::Layout),
+                    Some(ui) => {
+                        if let Some(d) = ui.current() {
+                            ui.remember(d);
+                        }
+                    }
+                    None => {}
+                }
+            }),
+            focused: Box::new(move |o| {
+                if let Some(ui) = weak.upgrade() {
+                    if let Some(p) = &*ui.page.borrow() {
+                        // Only one cursor at a time, also around a table.
+                        // GTK goes on drawing it when a cell takes the focus.
+                        p.outlines().for_each(|b| {
+                            if b.view == o.view {
+                                b.view.remove_css_class("no-caret");
+                            } else {
+                                b.view.add_css_class("no-caret");
+                            }
+                        });
+                    }
+                    ui.focus.replace(Some(o.clone()));
+                }
+            }),
+            cell_menu: insert::table_menu(),
+        });
         let table = gtk::TextTagTable::new();
-        let mut outlines = vec![];
+        let mut parts = vec![];
         for item in &doc.items {
             if item.outline {
-                let o = Outline::new(item, &table, &|v| self.embed(v), changed.clone());
-                let f = gtk::EventControllerFocus::new();
-                let weak = o.downgrade();
-                f.connect_enter(glib::clone!(
-                    #[weak(rename_to = ui)]
-                    self,
-                    move |_| drop(ui.focus.replace(weak.upgrade()))
-                ));
-                o.view.add_controller(f);
-                canvas.put(&o.view, item.x as f64, item.y as f64);
-                outlines.push(o);
-            } else if let Some(Unit { body: Body::Opaque(v), .. }) = item.units.first() {
-                canvas.put(&self.embed(v), item.x as f64, item.y as f64);
+                let o = Outline::new(item, &table, hooks.clone(), None);
+                self.text_frame(&canvas, &o);
+                parts.push(Part::Text(o));
+            } else {
+                if let Some(Unit { id, body: Body::Opaque(v) }) = item.units.first() {
+                    self.fixed_frame(&canvas, item, &self.embed(id, v));
+                }
+                parts.push(Part::Fixed(item.clone()));
             }
         }
-        let first = outlines.first().cloned();
+        let first = parts.iter().find_map(|p| match p {
+            Part::Text(o) => Some(o.clone()),
+            _ => None,
+        });
         *self.focus.borrow_mut() = first.clone();
         title.connect_activate(move |_| {
             if let Some(o) = &first {
@@ -137,6 +183,9 @@ impl Ui {
             move |_, _, x, y| {
                 if canvas.pick(x, y, gtk::PickFlags::DEFAULT).as_ref() != Some(canvas.upcast_ref()) {
                     return;
+                }
+                if ui.can_rewrite() && ui.tool.get() == Tool::Text {
+                    return ui.new_box(x, y);
                 }
                 let o = ui.focus.borrow().clone();
                 if let Some(o) = o {
@@ -157,33 +206,23 @@ impl Ui {
                 ui,
                 move || {
                     ui.touch();
-                    ui.ink_last.set(true);
+                    ui.last_edit.set(Last::Ink);
                 }
             )),
         );
         canvas.put(&ink, 0.0, 0.0);
-        ink.set_pictures(picture_areas(&canvas));
-        // Pictures inside text find their place only when it is laid out.
-        ink.connect_map(|ink| {
-            let ink = ink.clone();
-            glib::idle_add_local_once(move || {
-                if let Some(c) = ink.parent() {
-                    ink.set_pictures(picture_areas(&c));
-                }
-            });
-        });
         self.pen_input(&canvas, &ink);
         self.desk.set_child(&canvas);
         if self.desk.parent().is_none() {
             self.scroll.set_child(Some(&self.desk));
         }
-        *self.page.borrow_mut() =
-            Some(Open { id: id.into(), prev: doc, title, outlines, ink: Some(ink), dirty: false });
+        *self.page.borrow_mut() = Some(Open { id: id.into(), prev: doc, title, parts, ink: Some(ink), dirty: false });
         self.apply_tool();
+        self.place_pictures();
     }
 
     /// Read-only widget for content the editor does not change.
-    pub(super) fn embed(self: &Rc<Self>, v: &View) -> gtk::Widget {
+    pub(super) fn embed(self: &Rc<Self>, _id: &str, v: &View) -> gtk::Widget {
         match v {
             View::Image { src, w, h, alt } => {
                 let side = |v: f32, d: i32| if v > 0.0 { v.min(4000.0) as i32 } else { d };
@@ -195,7 +234,9 @@ impl Ui {
                     .css_classes(["picture"])
                     .build();
                 let here = self.store.borrow().local_file(src);
-                if let Some(path) = here {
+                if let Some(t) = self.textures.borrow().get(src) {
+                    p.set_paintable(Some(t));
+                } else if let Some(path) = here {
                     self.waiting.borrow_mut().entry(src.clone()).or_default().push(p.downgrade());
                     self.resource_ready(src, path);
                 } else if src.starts_with("http") {
@@ -231,6 +272,23 @@ impl Ui {
                 }
                 g.upcast()
             }
+            View::Video { url, w, h } => {
+                let name = url.split_once("//").map_or(url.as_str(), |u| u.1);
+                let c = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                c.set_halign(gtk::Align::Center);
+                c.append(&crate::icons::icon("replay"));
+                c.append(&gtk::Label::builder().label(name).ellipsize(gtk::pango::EllipsizeMode::Middle).build());
+                let b = gtk::Button::builder().child(&c).css_classes(["video"]).tooltip_text("Watch in the browser");
+                let b =
+                    b.width_request((*w as i32).clamp(200, 800)).height_request((*h as i32 / 3).clamp(60, 200)).build();
+                let url = url.clone();
+                b.connect_clicked(glib::clone!(
+                    #[weak(rename_to = ui)]
+                    self,
+                    move |_| ui.browse(&url)
+                ));
+                b.upcast()
+            }
             View::Text(t) => gtk::Label::builder()
                 .label(t)
                 .xalign(0.0)
@@ -252,11 +310,16 @@ impl Ui {
             });
         }
         let Some(pics) = self.waiting.borrow_mut().remove(url) else { return };
+        let url = url.to_string();
+        let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             // Decode away from the interface thread.
             let t = gio::spawn_blocking(move || gdk::Texture::from_filename(path)).await;
             if let Ok(Ok(t)) = t {
                 pics.iter().filter_map(|p| p.upgrade()).for_each(|p| p.set_paintable(Some(&t)));
+                if let Some(ui) = weak.upgrade() {
+                    ui.textures.borrow_mut().insert(url, t);
+                }
             }
         });
     }
@@ -339,9 +402,16 @@ impl Ui {
         );
     }
 
+    /// Open a web address. Notes can come from other people, so nothing else.
+    pub(super) fn browse(&self, url: &str) {
+        if ["https://", "http://"].iter().any(|p| url.starts_with(p)) {
+            gtk::UriLauncher::new(url).launch(Some(&self.win), gio::Cancellable::NONE, |_| {});
+        }
+    }
+
     /// The open page was edited; save after a short pause.
     pub(super) fn touch(self: &Rc<Self>) {
-        self.ink_last.set(false);
+        self.last_edit.set(Last::Text);
         if let Some(p) = self.page.borrow_mut().as_mut() {
             p.dirty = true;
         }
@@ -362,18 +432,10 @@ impl Ui {
     }
 
     pub(super) fn save(&self) {
+        let tidy = self.can_rewrite();
         let mut cur = self.page.borrow_mut();
         let Some(p) = cur.as_mut().filter(|p| p.dirty) else { return };
-        let mut doc = Doc { title: p.title.text().into(), ..p.prev.clone() };
-        let mut edited = p.outlines.iter();
-        for i in doc.items.iter_mut().filter(|i| i.outline) {
-            if let Some(o) = edited.next() {
-                *i = o.item();
-            }
-        }
-        if let Some(i) = &p.ink {
-            doc.ink = i.strokes();
-        }
+        let doc = p.doc(tidy);
         if doc == p.prev {
             p.dirty = false;
             return;

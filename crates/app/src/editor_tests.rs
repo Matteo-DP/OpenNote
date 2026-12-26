@@ -1,5 +1,5 @@
 //! Text editor checks, run by `--self-test`: they need a display.
-use crate::editor::{Mark, Outline};
+use crate::editor::{Hooks, Mark, Outline};
 use gtk::{glib, prelude::*};
 use quire_core::{doc::*, html, merge};
 use std::rc::Rc;
@@ -10,8 +10,7 @@ const BODY: &str = r#"<h1 id="h">Head</h1><p id="p1">Some <span style="font-weig
 
 fn outline() -> (Doc, Outline) {
     let d = html::parse(&format!("<body><div id=\"d\">{BODY}</div></body>"));
-    let embed = |_: &View| gtk::Label::new(None).upcast::<gtk::Widget>();
-    let o = Outline::new(&d.items[0], &gtk::TextTagTable::new(), &embed, Rc::new(|| {}));
+    let o = Outline::new(&d.items[0], &gtk::TextTagTable::new(), Rc::new(Hooks::none()), None);
     (d, o)
 }
 
@@ -88,7 +87,11 @@ pub fn run() -> bool {
 
     let (d, o) = outline();
     put(&o, 6, 0, "typed");
-    check!("typing at a locked block makes a new line", show(&o)[4..6].to_vec(), ["+ <p>typed</p>", "tb "]);
+    check!(
+        "typing at a locked block makes a new line",
+        show(&o)[4..6].to_vec(),
+        ["+ <p>typed</p>", "tb <table border=\"0\"><tr><td>x</td></tr></table>"]
+    );
     check!("locked block survives", o.item().units[5], d.items[0].units[4]);
 
     let (d, o) = outline();
@@ -132,7 +135,8 @@ pub fn run() -> bool {
     b.select_range(&b.start_iter(), &b.end_iter());
     b.delete_selection(true, true);
     settle();
-    check!("select all and delete leaves locked blocks", o.item().units.iter().any(Unit::is_opaque), true);
+    let kept = o.item().units.iter().any(|u| matches!(u.body, Body::Table(_)));
+    check!("select all and delete leaves tables", kept, true);
     b.insert_at_cursor("again");
     settle();
     check!("and the outline stays usable", show(&o).iter().any(|s| s.contains("again")), true);
