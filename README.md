@@ -34,6 +34,7 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Keys | Action |
 |---|---|
 | Ctrl+N | New page |
+| Ctrl+O | Import a PDF |
 | Ctrl+F or Ctrl+E | Search all notes |
 | Ctrl+B / I / U | Bold, italic, underline |
 | Ctrl+. and Ctrl+/ | Bulleted and numbered list |
@@ -66,6 +67,11 @@ is no documented way to change the strokes on an existing page. So:
 Run this once after connecting. It makes one test page and reports what your account really supports:
 
     quire --ink-check
+
+### Slides and PDFs
+
+**Import PDF…** (Ctrl+O) turns a PDF into pages you can write on. Long documents are spread over several pages of up
+to 12 slides, because of the upload limit. The text of the slides can be searched. This needs the `poppler` tools.
 
 ## Limits set by the service
 

@@ -7,6 +7,7 @@ pub mod graph;
 pub mod html;
 pub mod ink;
 pub mod merge;
+pub mod pdf;
 pub mod store;
 pub mod sync;
 

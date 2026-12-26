@@ -158,7 +158,11 @@ impl Ui {
                     .alternative_text(alt)
                     .css_classes(["picture"])
                     .build();
-                if src.starts_with("http") {
+                let here = self.store.borrow().local_file(src);
+                if let Some(path) = here {
+                    self.waiting.borrow_mut().entry(src.clone()).or_default().push(p.downgrade());
+                    self.resource_ready(src, path);
+                } else if src.starts_with("http") {
                     self.waiting.borrow_mut().entry(src.clone()).or_default().push(p.downgrade());
                     self.send(Cmd::Resource(src.clone()));
                 }
@@ -219,6 +223,64 @@ impl Ui {
                 pics.iter().filter_map(|p| p.upgrade()).for_each(|p| p.set_paintable(Some(&t)));
             }
         });
+    }
+
+    pub(super) fn choose_pdf(self: &Rc<Self>) {
+        let pdfs = gtk::FileFilter::new();
+        pdfs.set_name(Some("PDF documents"));
+        pdfs.add_mime_type("application/pdf");
+        let d = gtk::FileDialog::builder().title("Import PDF").default_filter(&pdfs).build();
+        d.open(
+            Some(&self.win),
+            gio::Cancellable::NONE,
+            glib::clone!(
+                #[weak(rename_to = ui)]
+                self,
+                move |r| {
+                    if let Some(p) = r.ok().and_then(|f| f.path()) {
+                        ui.import_pdf(p);
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Import into the open section, without blocking the interface.
+    pub(super) fn import_pdf(self: &Rc<Self>, pdf: PathBuf) {
+        let section = self.section.borrow().clone();
+        if section.is_empty() {
+            self.status.set_text("Choose a section first");
+            return;
+        }
+        let store = match self.store.borrow().sibling() {
+            Ok(s) => s,
+            Err(e) => return self.status.set_text(&e.to_string()),
+        };
+        self.status.set_text("Importing the PDF…");
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            async move {
+                let to = section.clone();
+                let mut store = store;
+                let r = gio::spawn_blocking(move || quire_core::pdf::import(&mut store, &to, &pdf)).await;
+                match r {
+                    Ok(Ok(ids)) => {
+                        let n = ids.len();
+                        ui.status.set_text(&format!("Imported as {n} page{}", if n == 1 { "" } else { "s" }));
+                        // Do not pull the user away from another section.
+                        if *ui.section.borrow() == section {
+                            ui.search.set_text("");
+                            ui.open_page(&ids[0]);
+                            ui.load_pages();
+                        }
+                        ui.send(Cmd::Push);
+                    }
+                    Ok(Err(e)) => ui.status.set_text(&format!("Not imported: {e}")),
+                    Err(_) => ui.status.set_text("Not imported: something went wrong"),
+                }
+            }
+        ));
     }
 
     pub(super) fn save_file(self: &Rc<Self>, name: &str, url: &str) {

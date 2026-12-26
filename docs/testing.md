@@ -9,7 +9,7 @@
 | Editor, handwriting layer, window | `quire --self-test`, run headless by `crates/app/tests/ui.rs` |
 | Speed | `cargo run --release -p quire-core --example bench`, and `quire --bulk 5000 --timing` |
 
-The interface tests use GTK's Broadway backend, so `gtk4-broadwayd` must be installed (it is part of GTK 4).
+The PDF tests need `poppler`. The interface tests use GTK's Broadway backend, so `gtk4-broadwayd` must be installed (it is part of GTK 4).
 Tests never use the network, the system keyring or your notes.
 
 ## Not covered automatically

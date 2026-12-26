@@ -254,6 +254,9 @@ impl Worker {
 
     /// The local copy of a resource, downloaded if needed.
     fn download(&self, url: &str) -> Result<PathBuf> {
+        if let Some(p) = self.store.local_file(url) {
+            return Ok(p);
+        }
         let path = cache_path(&self.cache, url);
         if !path.exists() {
             let data = self.client.resource(url)?;
@@ -418,7 +421,12 @@ impl Worker {
             // have. Keep our copies: requests are scarce, and the originals
             // do not lose quality by being converted again and again.
             for (ours, theirs) in sent.matching_attachments(&got) {
-                let _ = std::fs::hard_link(cache_path(&self.cache, ours), cache_path(&self.cache, theirs));
+                let from = self.store.local_file(ours).unwrap_or_else(|| cache_path(&self.cache, ours));
+                let to = cache_path(&self.cache, theirs);
+                // Copy when notes and cache are on different disks.
+                if !to.exists() && std::fs::hard_link(&from, &to).is_err() {
+                    let _ = std::fs::copy(&from, &to);
+                }
             }
             let stamp = self.client.stamp(&p.id)?;
             if !p.supersedes.is_empty() {
@@ -432,6 +440,7 @@ impl Worker {
         }
         if landed || (p.acked && age > 600) {
             self.store.settle(&p.id, &html)?;
+            self.store.sweep_files(Duration::from_secs(3600))?;
             (self.notify)(Event::Page(p.id.clone()));
             Ok(())
         } else if !p.acked && age > 60 {

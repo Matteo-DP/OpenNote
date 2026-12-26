@@ -53,6 +53,7 @@ impl Ui {
         let menu = gio::Menu::new();
         for (l, a) in [
             ("Connect account…", "win.connect"),
+            ("Import PDF…", "win.import"),
             ("Sync now", "win.sync"),
             ("Delete page…", "win.delete"),
             ("Sign out…", "win.signout"),
@@ -236,6 +237,7 @@ impl Ui {
             u.send(Cmd::Refresh);
         });
         act("new", &["<Ctrl>n"], Ui::new_page);
+        act("import", &["<Ctrl>o"], Ui::choose_pdf);
         act("delete", &[], Ui::confirm_delete);
         act("connect", &[], Ui::connect_dialog);
         act("signout", &[], Ui::confirm_sign_out);

@@ -8,6 +8,7 @@
       store.rs    SQLite store and full-text search
       auth.rs     sign-in (authorization code with PKCE) and token storage
       graph.rs    Microsoft Graph client and request budget
+      pdf.rs      importing PDFs, with poppler in separate processes
       sync.rs     the two background threads
       demo.rs     sample notebook and generated data
     crates/app    the GTK 4 interface
@@ -34,6 +35,9 @@ date. Background work may use 240 of the 400 requests allowed per hour, so openi
 | `sent_over` | the server copy just before an update; when it differs, the update has landed |
 | `owned` | server timestamp of a page Quire wrote completely; empty if anyone else changed it |
 | `supersedes` | older version to delete once this one is verified |
+
+Pictures that exist only here (imported slides) are kept in `files/` next to the store, not in the cache, and are
+referred to as `quire:<sha256>`. They are removed an hour after no unsent page needs them.
 
 ## Rules that protect notes
 

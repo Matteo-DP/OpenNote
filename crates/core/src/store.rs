@@ -5,6 +5,7 @@ use crate::{
     html, merge,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 const SCHEMA: &str = "
@@ -60,6 +61,9 @@ pub struct Hit {
     pub title: String,
     pub snippet: String,
 }
+
+/// Prefix of the address of a file kept by `Store::keep_file`.
+pub const LOCAL_FILE: &str = "quire:";
 
 /// A page with unfinished work.
 pub struct Pending {
@@ -303,6 +307,70 @@ impl Store {
         Ok(id)
     }
 
+    /// Add finished pages at the end of a section.
+    pub fn add_pages(&mut self, section: &str, docs: &[Doc]) -> Result<Vec<String>> {
+        docs.iter()
+            .map(|d| {
+                let id = self.create_page(section, &d.title)?;
+                let prev = self.page(&id)?.unwrap_or_default();
+                self.save_local(&id, &prev, d)?;
+                Ok(id)
+            })
+            .collect()
+    }
+
+    // ---- files that exist only here until they are sent ----
+
+    /// Next to the notes, not in the cache: these may be the only copy.
+    fn files_dir(&self) -> PathBuf {
+        self.path.with_file_name("files")
+    }
+
+    /// A new empty folder for temporary work.
+    pub fn new_work_dir(&self) -> Result<PathBuf> {
+        let mut b = [0u8; 8];
+        getrandom::fill(&mut b).map_err(|e| crate::Error::Other(e.to_string()))?;
+        let d = self.files_dir().join(format!("work-{:016x}", u64::from_ne_bytes(b)));
+        std::fs::create_dir_all(&d)?;
+        Ok(d)
+    }
+
+    /// Keep data under an address that a page can refer to.
+    pub fn keep_file(&self, data: &[u8]) -> Result<String> {
+        let name: String = Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect();
+        let dir = self.files_dir();
+        std::fs::create_dir_all(&dir)?;
+        let tmp = dir.join(format!("{name}.tmp"));
+        std::fs::write(&tmp, data)?;
+        std::fs::rename(tmp, dir.join(&name))?;
+        Ok(format!("{LOCAL_FILE}{name}"))
+    }
+
+    /// Where a kept file is, if `address` names one.
+    pub fn local_file(&self, address: &str) -> Option<PathBuf> {
+        let name = address.strip_prefix(LOCAL_FILE)?;
+        (name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())).then(|| self.files_dir().join(name))
+    }
+
+    /// Remove kept files that no unsent page needs any more. Recent ones stay:
+    /// an import may be about to use them.
+    pub fn sweep_files(&self, min_age: std::time::Duration) -> Result<()> {
+        let Ok(dir) = std::fs::read_dir(self.files_dir()) else { return Ok(()) };
+        for e in dir.flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a >= min_age));
+            let name = e.file_name().to_string_lossy().into_owned();
+            let used = self
+                .db
+                .prepare_cached("SELECT 1 FROM pages WHERE instr(local,?1) OR instr(pushed,?1) OR instr(base,?1)")?
+                .exists([&name])?;
+            if old && !used {
+                let _ =
+                    if e.path().is_dir() { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
+            }
+        }
+        Ok(())
+    }
+
     pub fn delete_page(&mut self, id: &str) -> Result<()> {
         let tx = self.tx()?;
         tx.execute("DELETE FROM search WHERE rowid=(SELECT pk FROM pages WHERE id=?1)", [id])?;
@@ -510,6 +578,7 @@ impl Store {
     }
 
     pub fn wipe(&mut self) -> Result<()> {
+        let _ = std::fs::remove_dir_all(self.files_dir());
         self.db.execute_batch("BEGIN; DELETE FROM nodes; DELETE FROM pages; DELETE FROM search; COMMIT;")?;
         Ok(())
     }
@@ -616,6 +685,25 @@ mod tests {
         assert_eq!(s.page("p1").unwrap().unwrap().title, "Field station handover");
         t.0.wipe().unwrap();
         assert!(s.nodes().unwrap().is_empty() && s.page("p1").unwrap().is_none());
+    }
+
+    #[test]
+    fn kept_files_stay_while_a_page_needs_them() {
+        let mut t = temp("files");
+        let (a, b) = (t.0.keep_file(b"slide").unwrap(), t.0.keep_file(b"unused").unwrap());
+        let mut d = Doc::blank("x");
+        let body = Body::Opaque(View::Image { src: a.clone(), w: 1.0, h: 1.0, alt: String::new() });
+        d.items[0].units.push(Unit { id: "new:i".into(), body });
+        let id = t.0.add_pages("s1", &[d]).unwrap().remove(0);
+        t.0.sweep_files(std::time::Duration::from_secs(3600)).unwrap();
+        assert!(t.0.local_file(&b).unwrap().exists(), "too recent to remove");
+        t.0.sweep_files(std::time::Duration::ZERO).unwrap();
+        assert_eq!(std::fs::read(t.0.local_file(&a).unwrap()).unwrap(), b"slide");
+        assert!(!t.0.local_file(&b).unwrap().exists());
+        t.0.delete_page(&id).unwrap();
+        t.0.sweep_files(std::time::Duration::ZERO).unwrap();
+        assert!(!t.0.local_file(&a).unwrap().exists());
+        assert_eq!(t.0.local_file("quire:../../etc/passwd"), None);
     }
 
     #[test]

@@ -90,6 +90,10 @@ pub fn run() -> bool {
     let ink = ui.page.borrow().as_ref().unwrap().ink.clone().unwrap();
     check!("and shows again", ink.strokes().len(), 1);
 
+    ui.import_pdf("/nonexistent.pdf".into());
+    run_for(400);
+    check!("a failed import says so", ui.status.text().starts_with("Not imported"), true);
+
     let n = titles(&ui).len();
     ui.delete_open_page();
     check!(
