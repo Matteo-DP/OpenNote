@@ -238,6 +238,122 @@ pub fn run() -> bool {
     }
     ui.set_dictionary("");
 
+    {
+        // Links
+        let was = text();
+        let o1 = first();
+        o1.buffer().insert(&mut o1.buffer().start_iter(), "see site now ");
+        check!("an address must make sense", ui.put_link(&o1, (4, 8), "site", "nonsense"), false);
+        ui.put_link(&o1, (4, 8), "site", "example.org");
+        let run =
+            |n: usize| doc().items[0].units[0].lines()[0].runs.get(n).map(|r| (r.text.clone(), r.style.href.clone()));
+        check!("a link is put in", run(1), Some(("site".to_string(), "https://example.org".to_string())));
+        o1.buffer().place_cursor(&o1.buffer().iter_at_offset(6));
+        check!(
+            "it is found from inside",
+            o1.link_here(),
+            ((4, 8), "site".to_string(), "https://example.org".to_string())
+        );
+        check!("a right click offers to edit it", ui.context_menu(&o1, 6).n_items(), 1);
+        ui.put_link(&o1, (4, 8), "their page", "https://example.org/2");
+        check!(
+            "text and address can change",
+            run(1),
+            Some(("their page".to_string(), "https://example.org/2".to_string()))
+        );
+        o1.buffer().place_cursor(&o1.buffer().iter_at_offset(6));
+        ui.link_action("remove");
+        check!("a link can be removed", run(0).unwrap().0.starts_with("see their page now "), true);
+        o1.buffer().place_cursor(&o1.buffer().start_iter());
+        ui.format(|o| o.type_text("Ω"));
+        ui.insert_date("time");
+        let t = text();
+        check!("symbols and the time are typed", (t.starts_with('Ω'), t.chars().nth(3)), (true, Some(':')));
+        while text() != was {
+            ui.step_history(true);
+        }
+
+        // Pictures and files
+        let media = || -> Vec<View> {
+            doc().units().filter_map(|u| if let Body::Opaque(v) = &u.body { Some(v.clone()) } else { None }).collect()
+        };
+        let size = || media().iter().find_map(|v| if let View::Image { w, h, .. } = v { Some((*w, *h)) } else { None });
+        let n = media().len();
+        let dir = ui.dir.join("drop");
+        std::fs::create_dir_all(&dir).unwrap();
+        let pic =
+            gdk::MemoryTexture::new(40, 20, gdk::MemoryFormat::R8g8b8, &glib::Bytes::from_owned(vec![90u8; 2400]), 120);
+        pic.save_to_png(dir.join("hut.png")).unwrap();
+        std::fs::write(dir.join("log.csv"), "a,b").unwrap();
+        std::fs::write(dir.join("bad.png"), "no").unwrap();
+        ui.focus_box(&first().id());
+        ui.add_files(vec![dir.join("hut.png")], true);
+        until(|| media().len() == n + 1);
+        check!("a dropped picture is shown", size(), Some((40.0, 20.0)));
+        ui.add_files(vec![dir.join("log.csv"), dir.join("bad.png")], true);
+        run_for(100);
+        let file = media()
+            .into_iter()
+            .find_map(|v| if let View::File { name, mime, url } = v { Some((name, mime, url)) } else { None });
+        let (name, mime, url) = file.unwrap();
+        check!(
+            "another file is attached, a broken picture is not",
+            (media().len(), name.as_str(), mime.as_str()),
+            (n + 2, "log.csv", "text/csv")
+        );
+        let got = Rc::new(RefCell::new(vec![]));
+        let g = got.clone();
+        ui.with_file(&url, move |_, p| *g.borrow_mut() = std::fs::read(p).unwrap());
+        check!("its content is kept", got.borrow().as_slice(), b"a,b");
+        let pick = || {
+            let id = doc().units().find(|u| matches!(u.body, Body::Opaque(View::Image { .. }))).unwrap().id.clone();
+            *ui.pointed.borrow_mut() = id;
+        };
+        pick();
+        ui.picture_action("size:200");
+        check!("a picture can be resized", size(), Some((80.0, 40.0)));
+        ui.picture_action("right");
+        until(|| size() == Some((40.0, 80.0)));
+        check!("and turned", size(), Some((40.0, 80.0)));
+        pick();
+        let id = ui.pointed.borrow().clone();
+        ui.change_picture(&id, quire_core::picture::Change::Crop(0.0, 0.0, 1.0, 0.5));
+        until(|| size() == Some((40.0, 40.0)));
+        check!("and cropped", size(), Some((40.0, 40.0)));
+        pick();
+        let id = ui.pointed.borrow().clone();
+        ui.describe(&id, "The hut");
+        check!("and described", ui.picture(&id).unwrap().3, "The hut");
+        ui.step_history(true);
+        ui.step_history(true);
+        check!("cropping can be undone", size(), Some((40.0, 80.0)));
+        pick();
+        ui.picture_action("delete");
+        check!("and deleted", size().is_none(), true);
+        check!("a video needs an address", ui.insert_video("a film"), false);
+        ui.insert_video("https://youtu.be/x");
+        check!(
+            "a video goes in",
+            media().iter().any(|v| matches!(v, View::Video { url, .. } if url == "https://youtu.be/x")),
+            true
+        );
+        // A made tone, never the microphone
+        if std::process::Command::new("ffmpeg").arg("-version").output().is_ok() {
+            let n = media().len();
+            ui.record_from(&["-re", "-f", "lavfi", "-i", "sine=frequency=300"]);
+            run_for(700);
+            check!("recording shows", ui.win.action_state("record").unwrap().get::<bool>(), Some(true));
+            ui.finish_recording();
+            let ok = media()
+                .iter()
+                .any(|v| matches!(v, View::File { name, mime, .. } if name.ends_with(".m4a") && mime == "audio/mp4"));
+            check!("a recording is attached", (media().len(), ok), (n + 1, true));
+            ui.record_from(&["-f", "lavfi", "-i", "nothing"]);
+            until(|| ui.recording.borrow().is_none());
+            check!("without a microphone nothing is added", media().len(), n + 1);
+        }
+    }
+
     // One history for everything
     let o = || ui.page.borrow().as_ref().unwrap().outlines().next().unwrap().clone();
     let (text, inks) = (

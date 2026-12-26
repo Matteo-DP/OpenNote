@@ -54,6 +54,8 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Ctrl+plus / minus / 0 | Zoom in, out, reset; also Ctrl+scroll or pinch |
 | Ctrl+Alt+0 | Fit the page to the window |
 | Ctrl+click | Open a link |
+| Ctrl+K | Insert or change a link |
+| Alt+Shift+D, T, F | Date, time, or both |
 | Ctrl+D | Switch between drawing and typing |
 | Ctrl+X, Ctrl+C, Ctrl+V, Delete, Esc | With the lasso: act on the selected handwriting |
 | F9 | Show or hide the lists |

@@ -8,11 +8,14 @@ mod find;
 mod format;
 mod history;
 mod insert;
+mod links;
 mod lists;
+mod media;
 mod page;
 mod paths;
 mod pen;
 mod pens;
+mod picture;
 mod ribbon;
 mod select;
 mod spelling;
@@ -152,7 +155,12 @@ pub struct Ui {
     textures: RefCell<HashMap<String, gdk::Texture>>,
     /// Pictures and files waiting for a download.
     waiting: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
-    saves: RefCell<HashMap<String, PathBuf>>,
+    /// What to do with files after their download.
+    wanted: RefCell<HashMap<String, Vec<media::Then>>>,
+    /// The picture or file that was right-clicked.
+    pointed: RefCell<String>,
+    player: RefCell<Option<(std::process::Child, gtk::Button)>>,
+    recording: RefCell<Option<media::Recording>>,
     timer: RefCell<Option<glib::SourceId>>,
     /// Set while the lists change under program control.
     quiet: Cell<bool>,
@@ -277,7 +285,10 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         spelling: Default::default(),
         textures: RefCell::default(),
         waiting: RefCell::default(),
-        saves: RefCell::default(),
+        wanted: RefCell::default(),
+        pointed: RefCell::default(),
+        player: RefCell::default(),
+        recording: RefCell::default(),
         timer: RefCell::default(),
         quiet: Cell::new(false),
         opts,
@@ -328,6 +339,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         #[strong]
         ui,
         move |_| {
+            ui.leave_sound();
             ui.save();
             if ui.opts.demo || ui.opts.bulk > 0 {
                 let _ = std::fs::remove_dir_all(&ui.dir);

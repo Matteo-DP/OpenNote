@@ -162,15 +162,7 @@ impl Ui {
                     return;
                 }
                 g.set_state(gtk::EventSequenceState::Claimed);
-                let pop = gtk::PopoverMenu::from_model(Some(&menu()));
-                pop.set_parent(&canvas);
-                pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-                // The chosen action still needs its place in the window.
-                pop.connect_closed(|p| {
-                    let p = p.clone();
-                    glib::idle_add_local_once(move || p.unparent());
-                });
-                pop.popup();
+                ribbon::menu_at(&canvas, &menu(), x, y);
             }
         ));
         canvas.add_controller(ask);

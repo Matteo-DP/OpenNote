@@ -72,6 +72,21 @@ pub(super) fn drop_down(child: &impl IsA<gtk::Widget>, tip: &str, model: &gio::M
         .build()
 }
 
+/// A menu at a place on a widget, as after a right click.
+pub(super) fn menu_at(w: &impl IsA<gtk::Widget>, m: &gio::Menu, x: f64, y: f64) {
+    let pop = gtk::PopoverMenu::from_model(Some(m));
+    pop.set_parent(w);
+    pop.set_has_arrow(false);
+    pop.set_halign(gtk::Align::Start);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    // The chosen action still needs its place in the window.
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+}
+
 pub(super) fn divider() -> gtk::Separator {
     gtk::Separator::builder().orientation(gtk::Orientation::Vertical).margin_top(7).margin_bottom(7).build()
 }
@@ -199,7 +214,26 @@ impl Ui {
             &insert::table_menu(),
         ));
         s.append(&divider());
+        s.append(&worded("picture", "Picture", "Insert pictures from files", "win.insert-picture"));
+        s.append(&worded("attach", "File", "Attach files", "win.attach"));
         s.append(&worded("pdf", "PDF", "Import a PDF to write on (Ctrl+O)", "win.import"));
+        s.append(&divider());
+        s.append(&worded("link", "Link", "Link to a web address (Ctrl+K)", "win.link"));
+        s.append(&drop_down(
+            &labelled("clock", "Date"),
+            "Date and time",
+            &menu(&[
+                ("Date (Alt+Shift+D)", "win.date::date"),
+                ("Time (Alt+Shift+T)", "win.date::time"),
+                ("Date and time (Alt+Shift+F)", "win.date::both"),
+            ]),
+        ));
+        s.append(&self.symbols_button());
+        s.append(&divider());
+        let record = choice("microphone", "Record sound; choose again to stop", "win.record", None);
+        record.set_child(Some(&labelled("microphone", "Record")));
+        s.append(&record);
+        s.append(&worded("video", "Video", "Online video, by its address", "win.video"));
         s
     }
 
@@ -237,7 +271,7 @@ impl Ui {
         s.append(&choice("space", "Insert space: drag down to make room, up to close it", "win.tool", Some("space")));
         s.append(&divider());
         s.append(&drop_down(&labelled("cursor", "Selection"), "What to do with selected handwriting", &select::menu()));
-        s.append(&button("play", "Replay the handwriting on this page", "win.ink::replay"));
+        s.append(&button("replay", "Replay the handwriting on this page", "win.ink::replay"));
         s.append(&choice("touch", "Draw with touch. Off: a finger moves the page", "win.touch", None));
         s
     }

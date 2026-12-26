@@ -35,7 +35,7 @@ impl Outline {
         }
     }
 
-    fn restyle_range(&self, a: &gtk::TextIter, b: &gtk::TextIter, f: &impl Fn(&mut Style)) {
+    pub(super) fn restyle_range(&self, a: &gtk::TextIter, b: &gtk::TextIter, f: &impl Fn(&mut Style)) {
         let buf = self.buffer();
         self.stretches(a, b, |a, b| {
             let mut s = style_at(a);

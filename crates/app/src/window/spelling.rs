@@ -109,6 +109,14 @@ impl Ui {
             add(&keep, "Add to my words", "win.learn", &word);
             m.append_section(None, &keep);
         }
+        if at >= 0 && !o.link_at(at).is_empty() {
+            // The menu acts on the link at the cursor.
+            if !o.buffer().has_selection() {
+                o.buffer().place_cursor(&o.buffer().iter_at_offset(at));
+            }
+            *self.focus.borrow_mut() = Some(o.clone());
+            m.append_section(None, &Self::link_menu());
+        }
         if o.table().is_some() {
             m.append_section(None, &insert::table_menu());
         }

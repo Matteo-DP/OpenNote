@@ -24,7 +24,12 @@ impl Ui {
         self.scroll.set_child(Some(&gtk::Label::builder().label(text).wrap(true).css_classes(["empty"]).build()));
     }
 
+    pub(super) fn open_id(&self) -> Option<String> {
+        self.page.borrow().as_ref().map(|p| p.id.clone())
+    }
+
     pub(super) fn open_page(self: &Rc<Self>, id: &str) {
+        self.leave_sound();
         self.save();
         self.textures.borrow_mut().clear();
         let t = Instant::now();
@@ -146,6 +151,14 @@ impl Ui {
                     }
                 }
             }),
+            follow: Box::new({
+                let weak = weak.clone();
+                move |url| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.open_link(url);
+                    }
+                }
+            }),
             menu: Box::new({
                 let weak = weak.clone();
                 move |o, at| weak.upgrade().map(|ui| ui.context_menu(o, at)).unwrap_or_default()
@@ -254,7 +267,7 @@ impl Ui {
     }
 
     /// Read-only widget for content the editor does not change.
-    pub(super) fn embed(self: &Rc<Self>, _id: &str, v: &View) -> gtk::Widget {
+    pub(super) fn embed(self: &Rc<Self>, id: &str, v: &View) -> gtk::Widget {
         match v {
             View::Image { src, w, h, alt } => {
                 let side = |v: f32, d: i32| if v > 0.0 { v.min(4000.0) as i32 } else { d };
@@ -275,18 +288,9 @@ impl Ui {
                     self.waiting.borrow_mut().entry(src.clone()).or_default().push(p.downgrade());
                     self.send(Cmd::Resource(src.clone()));
                 }
-                p.upcast()
+                self.picture_frame(id, &p)
             }
-            View::File { name, url, .. } => {
-                let b = gtk::Button::builder().label(name).tooltip_text("Save attachment").build();
-                let (name, url) = (name.clone(), url.clone());
-                b.connect_clicked(glib::clone!(
-                    #[weak(rename_to = ui)]
-                    self,
-                    move |_| ui.save_file(&name, &url)
-                ));
-                b.upcast()
-            }
+            View::File { name, url, mime } => self.file_widget(id, name, url, mime),
             View::Table(rows) => {
                 let g = gtk::Grid::builder().css_classes(["ntable"]).build();
                 for (y, r) in rows.iter().enumerate() {
@@ -334,13 +338,8 @@ impl Ui {
     }
 
     pub(super) fn resource_ready(self: &Rc<Self>, url: &str, path: PathBuf) {
-        if let Some(to) = self.saves.borrow_mut().remove(url) {
-            let r = std::fs::copy(&path, &to);
-            self.status.set_text(&match r {
-                Ok(_) => format!("Saved {}", to.display()),
-                Err(e) => format!("Could not save the attachment: {e}"),
-            });
-        }
+        let wanted = self.wanted.borrow_mut().remove(url);
+        wanted.into_iter().flatten().for_each(|f| f(self, &path));
         let Some(pics) = self.waiting.borrow_mut().remove(url) else { return };
         let url = url.to_string();
         let weak = Rc::downgrade(self);
@@ -412,26 +411,6 @@ impl Ui {
                 }
             }
         ));
-    }
-
-    pub(super) fn save_file(self: &Rc<Self>, name: &str, url: &str) {
-        let name = name.rsplit(['/', '\\']).next().unwrap_or("attachment");
-        let d = gtk::FileDialog::builder().title("Save attachment").initial_name(name).build();
-        let url = url.to_string();
-        d.save(
-            Some(&self.win),
-            gio::Cancellable::NONE,
-            glib::clone!(
-                #[weak(rename_to = ui)]
-                self,
-                move |r| {
-                    if let Some(p) = r.ok().and_then(|f| f.path()) {
-                        ui.saves.borrow_mut().insert(url.clone(), p);
-                        ui.send(Cmd::Resource(url));
-                    }
-                }
-            ),
-        );
     }
 
     /// Open a web address. Notes can come from other people, so nothing else.

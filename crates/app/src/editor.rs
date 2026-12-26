@@ -21,6 +21,7 @@ use std::{
 
 pub mod find;
 pub mod format;
+mod link;
 
 const STEP: i32 = 26;
 
@@ -70,6 +71,8 @@ pub struct Hooks {
     /// Called before and after a change that is a step of its own in undo.
     pub reshaped: Box<dyn Fn()>,
     /// Added to the right-click menu for a place in the text.
+    /// A link was chosen. It can come from other people.
+    pub follow: Box<dyn Fn(&str)>,
     pub menu: Box<dyn Fn(&Outline, i32) -> gtk::gio::Menu>,
 }
 
@@ -82,6 +85,7 @@ impl Hooks {
             focused: Box::new(|_| {}),
             moved: Box::new(|_| {}),
             reshaped: Box::new(|| {}),
+            follow: Box::new(|_| {}),
             menu: Box::new(|_, _| gtk::gio::Menu::new()),
         }
     }
@@ -747,10 +751,8 @@ impl Outline {
                 && let Some(it) = o.view.iter_at_location(bx, by)
             {
                 let url = style_at(&it).href;
-                // Notes can come from other people: only open web and mail links.
-                if ["https://", "http://", "mailto:"].iter().any(|p| url.starts_with(p)) {
-                    let win = o.view.root().and_downcast::<gtk::Window>();
-                    gtk::UriLauncher::new(&url).launch(win.as_ref(), gtk::gio::Cancellable::NONE, |_| {});
+                if !url.is_empty() {
+                    (o.st.hooks.get().unwrap().follow)(&url);
                 }
                 g.set_state(gtk::EventSequenceState::Claimed);
             }

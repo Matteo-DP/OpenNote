@@ -100,16 +100,16 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 |---|---|---|---|
 | 5.1 | Table | ✅ | |
 | 5.2 | Edit tables: cells, rows, columns, shading, borders, Tab key | ✅ | Tables with merged cells, lists or pictures inside are shown only |
-| 5.3 | Picture from a file, by paste or by dropping | 🔲 | |
-| 5.4 | Resize, crop, rotate, describe or save a picture | 🔲 | |
-| 5.5 | Attach a file; save an attachment | 🔲 | Saving works |
+| 5.3 | Picture from a file, by paste or by dropping | ✅ | A dropped PDF is imported to write on. Large pictures are made small enough to send |
+| 5.4 | Resize, crop, rotate, describe or save a picture | ✅ | Pull the corner, or right-click |
+| 5.5 | Attach a file; save an attachment | ✅ | Up to about 4 MB, the limit for other apps |
 | 5.6 | PDF as pictures to write on | ✅ | |
-| 5.7 | Links: insert, edit, remove, open | 🔲 | Opening works |
+| 5.7 | Links: insert, edit, remove, open | ✅ | Ctrl+K |
 | 5.8 | Link to another page | 🔲 | |
-| 5.9 | Date and time | 🔲 | |
-| 5.10 | Symbols and emoji | 🔲 | |
-| 5.11 | Audio recording | 🔲 | As an attachment |
-| 5.12 | Online video | 🔲 | Shown as text now |
+| 5.9 | Date and time | ✅ | Alt+Shift+D, T and F |
+| 5.10 | Symbols and emoji | ✅ | |
+| 5.11 | Audio recording | ✅ | As an attachment that plays in place. Needs ffmpeg |
+| 5.12 | Online video | ✅ | Plays in the browser |
 | 5.13 | Equations | ⛔ | The service leaves them out of what it hands over and has no way to send them |
 | 5.14 | Forms, meeting details, Loop, stickers | ⛔ | Other Microsoft services |
 

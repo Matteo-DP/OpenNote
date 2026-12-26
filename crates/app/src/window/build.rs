@@ -278,6 +278,29 @@ impl Ui {
         ));
         ui.win.add_action(&book);
         act_on("table", Ui::table_action);
+        act_on("picture", Ui::picture_action);
+        act("insert-picture", &[], |u| u.choose_files(true));
+        act("attach", &[], |u| u.choose_files(false));
+        act("remove-block", &[], |u| {
+            let id = u.pointed.borrow().clone();
+            u.edit_unit(&id, |_| false);
+        });
+        act("link", &["<Ctrl>k"], |u| u.link_dialog());
+        act_on("link-do", Ui::link_action);
+        act_on("symbol", |u, s| u.format(|o| o.type_text(s)));
+        act_on("date", Ui::insert_date);
+        app.set_accels_for_action("win.date::date", &["<Alt><Shift>d"]);
+        app.set_accels_for_action("win.date::time", &["<Alt><Shift>t"]);
+        app.set_accels_for_action("win.date::both", &["<Alt><Shift>f"]);
+        act("video", &[], |u| u.video_dialog());
+        let record = gio::SimpleAction::new_stateful("record", None, &false.to_variant());
+        record.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |_, _| ui.toggle_recording()
+        ));
+        ui.win.add_action(&record);
+        ui.accept_drops();
         act_on("insert-table", Ui::insert_table);
         act("ribbon", &["<Ctrl>F1"], |u| u.show_ribbon(!u.ribbon.reveals_child()));
         // Only the page changes; everything around it is always dark.

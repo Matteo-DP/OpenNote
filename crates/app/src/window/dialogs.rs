@@ -27,6 +27,100 @@ impl Ui {
         );
     }
 
+    /// A small window around `content`. `then` says whether it may close.
+    pub(super) fn dialog(
+        self: &Rc<Self>,
+        title: &str,
+        content: &impl IsA<gtk::Widget>,
+        verb: &str,
+        then: impl Fn(&Rc<Ui>) -> bool + 'static,
+    ) {
+        let w = gtk::Window::builder()
+            .title(title)
+            .transient_for(&self.win)
+            .modal(true)
+            .default_width(420)
+            .resizable(false)
+            .build();
+        let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).build();
+        col.add_css_class("form");
+        col.append(content);
+        let row = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
+        let no = gtk::Button::with_label("Cancel");
+        let yes = gtk::Button::builder().label(verb).css_classes(["suggested-action"]).build();
+        row.append(&no);
+        row.append(&yes);
+        col.append(&row);
+        w.set_child(Some(&col));
+        w.set_default_widget(Some(&yes));
+        no.connect_clicked(glib::clone!(
+            #[weak]
+            w,
+            move |_| w.close()
+        ));
+        yes.connect_clicked(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            #[weak]
+            w,
+            move |_| {
+                if then(&ui) {
+                    w.close();
+                }
+            }
+        ));
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(glib::clone!(
+            #[weak]
+            w,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, _| {
+                if key == gdk::Key::Escape {
+                    w.close();
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        w.add_controller(keys);
+        w.present();
+    }
+
+    /// Ask for a few words. `fields` are labels with their first text.
+    pub(super) fn form(
+        self: &Rc<Self>,
+        title: &str,
+        fields: &[(&str, &str)],
+        verb: &str,
+        then: impl Fn(&Rc<Ui>, &[String]) -> bool + 'static,
+    ) {
+        let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
+        let entries: Vec<gtk::Entry> = fields
+            .iter()
+            .map(|(label, text)| {
+                col.append(&gtk::Label::builder().label(*label).xalign(0.0).css_classes(["dim-label"]).build());
+                let e = gtk::Entry::builder().text(*text).activates_default(true).hexpand(true).build();
+                col.append(&e);
+                e
+            })
+            .collect();
+        // Start where something is still missing.
+        if let Some(e) = entries.iter().find(|e| e.text().is_empty()).or(entries.last()) {
+            let e = e.clone();
+            glib::idle_add_local_once(move || {
+                e.grab_focus();
+            });
+        }
+        self.dialog(title, &col, verb, move |ui| {
+            let ok = then(ui, &entries.iter().map(|e| e.text().to_string()).collect::<Vec<_>>());
+            if !ok && let Some(e) = entries.last() {
+                e.add_css_class("error");
+            }
+            ok
+        });
+    }
+
     pub(super) fn confirm_delete(self: &Rc<Self>) {
         let Some(title) = self.page.borrow().as_ref().map(|p| p.title.text()) else { return };
         let title = if title.is_empty() { "this page".into() } else { format!("“{title}”") };

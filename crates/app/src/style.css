@@ -101,3 +101,10 @@ menubutton.tab { padding: 0; }
 
 /* The menu whose tool is in hand. */
 menubutton.held > button { background: alpha(@accent, .28); }
+
+/* The corner that resizes a picture, seen when the pointer is on it. */
+.pic > .grip { background: @accent; border: 2px solid #fff; opacity: 0; }
+.pic:hover > .grip { opacity: 1; }
+.file button.playing { color: @accent; }
+.form { padding: 18px; }
+button.symbol { min-width: 28px; min-height: 28px; padding: 0; font-size: 1.1em; }

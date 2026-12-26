@@ -84,7 +84,7 @@ impl Ui {
             if !kinds.contains_type(glib::Type::STRING)
                 && let Ok(Some(t)) = clip.read_texture_future().await
             {
-                return ui.insert_picture(&t.save_to_png_bytes(), "Picture");
+                return ui.add_picture(t.save_to_png_bytes().to_vec(), "Picture");
             }
             if let Ok(Some(t)) = clip.read_text_future().await {
                 let line = |t: &str| {
