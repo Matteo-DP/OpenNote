@@ -14,6 +14,7 @@
     crates/app    the GTK 4 interface
       editor.rs   one text outline
       ink.rs      the handwriting layer
+      drawer.rs   the sliding lists; zoom.rs scales the page
       window/     the main window, one file per subject
 
 ## Flow

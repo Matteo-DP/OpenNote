@@ -13,6 +13,7 @@ mod view;
 
 use crate::{
     Options,
+    drawer::{Drawer, Lists},
     editor::{Mark, Outline},
     ink::{InkLayer, Pen},
     zoom::Zoom,
@@ -106,8 +107,9 @@ pub struct Ui {
     pen: Cell<usize>,
     pens_box: gtk::Box,
     tabs: gtk::Stack,
-    /// The columns beside the page.
-    nav: RefCell<Vec<gtk::Widget>>,
+    drawer: Drawer,
+    /// Whether the lists were docked before full page view.
+    docked: Cell<bool>,
     full: Cell<bool>,
     ink_last: Cell<bool>,
     /// Pictures and files waiting for a download.
@@ -211,7 +213,8 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         config,
         pens_box: gtk::Box::new(gtk::Orientation::Horizontal, 0),
         tabs: gtk::Stack::new(),
-        nav: RefCell::default(),
+        drawer: Drawer::new(),
+        docked: Cell::new(true),
         full: Cell::new(false),
         ink_last: Cell::new(false),
         waiting: RefCell::default(),

@@ -19,17 +19,17 @@ impl Ui {
     pub(super) fn toggle_full_page(&self) {
         let full = !self.full.get();
         self.full.set(full);
-        self.show_nav(!full);
+        // Come back to how it was before.
+        if full {
+            self.docked.set(self.drawer.state() == Lists::Docked);
+        }
+        self.dock_lists(!full && self.docked.get());
         self.win.set_fullscreened(full);
     }
 
-    pub(super) fn nav_shown(&self) -> bool {
-        self.nav.borrow().iter().all(|w| w.get_visible())
-    }
-
-    /// Show or hide the columns with sections and pages.
-    pub(super) fn show_nav(&self, on: bool) {
-        self.nav.borrow().iter().for_each(|w| w.set_visible(on));
+    /// Lists beside the page, or out of the way.
+    pub(super) fn dock_lists(&self, on: bool) {
+        self.drawer.show(if on { Lists::Docked } else { Lists::Hidden });
     }
 
     /// Zoom around the middle of what is visible.

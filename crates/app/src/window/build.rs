@@ -100,24 +100,66 @@ impl Ui {
         right.append(&ui.notice);
         right.append(&ui.scroll);
         right.append(&ui.status);
-        let pane = |a: &gtk::Widget, b: &gtk::Widget, pos| {
-            gtk::Paned::builder()
-                .start_child(a)
-                .end_child(b)
-                .position(pos)
-                .resize_start_child(false)
-                .shrink_start_child(false)
-                .build()
-        };
-        let inner = pane(mid.upcast_ref(), right.upcast_ref(), 230);
-        let body = pane(left.upcast_ref(), inner.upcast_ref(), 190);
-        body.set_vexpand(true);
+        let lists = gtk::Paned::builder()
+            .start_child(&left)
+            .end_child(&mid)
+            .position(190)
+            .resize_start_child(false)
+            .shrink_start_child(false)
+            .shrink_end_child(false)
+            .css_classes(["lists"])
+            .build();
+        ui.drawer.set_vexpand(true);
+        ui.drawer.fill(
+            &lists,
+            &right,
+            glib::clone!(
+                #[weak]
+                ui,
+                #[upgrade_or]
+                false,
+                move || {
+                    let menu = ui.books.popover().is_some_and(|p| p.is_visible());
+                    menu || ui.search.focus_child().is_some()
+                }
+            ),
+            glib::clone!(
+                #[weak]
+                ui,
+                #[upgrade_or]
+                false,
+                move || ui.page.borrow().as_ref().and_then(|p| p.ink.as_ref()).is_some_and(|i| i.busy())
+            ),
+        );
+        // What held the lists open may let go while the pointer is elsewhere.
+        let release = glib::clone!(
+            #[weak(rename_to = d)]
+            ui.drawer,
+            move || {
+                glib::idle_add_local_once(move || d.release());
+            }
+        );
+        let focus = gtk::EventControllerFocus::new();
+        let r = release.clone();
+        focus.connect_leave(move |_| r());
+        ui.search.add_controller(focus);
+        ui.books.connect_active_notify(move |b| {
+            if !b.is_active() {
+                release();
+            }
+        });
+        ui.search.connect_stop_search(glib::clone!(
+            #[weak]
+            ui,
+            move |e| {
+                e.set_text("");
+                ui.scroll.child_focus(gtk::DirectionType::TabForward);
+            }
+        ));
         let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
         all.append(&ribbon);
-        all.append(&body);
+        all.append(&ui.drawer);
         ui.win.set_child(Some(&all));
-
-        ui.nav.replace(vec![left.upcast(), mid.upcast()]);
 
         // Actions
         let act = |name: &str, keys: &[&str], f: fn(&Rc<Ui>)| {
@@ -221,9 +263,11 @@ impl Ui {
             }
         ));
         ui.win.add_action(&book);
-        act("nav", &["F9"], |u| u.show_nav(!u.nav_shown()));
+        act("nav", &["F9"], |u| u.dock_lists(u.drawer.state() != Lists::Docked));
         act("find", &["<Ctrl>f", "<Ctrl>e"], |u| {
-            u.show_nav(true);
+            if u.drawer.state() == Lists::Hidden {
+                u.drawer.show(Lists::Floating);
+            }
             u.search.grab_focus();
         });
         act("sync", &["F5"], |u| {

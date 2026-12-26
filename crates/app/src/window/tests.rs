@@ -43,6 +43,8 @@ pub fn run() -> bool {
     let app = gtk::Application::new(None::<&str>, gio::ApplicationFlags::NON_UNIQUE);
     app.register(gio::Cancellable::NONE).expect("application registers");
     let ui = open(&app, Rc::new(Options { demo: true, ..Options::default() })).expect("window opens");
+    // No frames are drawn here, so nothing can move gradually.
+    ui.win.settings().set_gtk_enable_animations(false);
     run_for(50);
 
     check!("the first section and page open by themselves", open_id(&ui), "p1");
@@ -178,14 +180,45 @@ pub fn run() -> bool {
     ui.tabs.set_visible_child_name("Home");
     check!("the Home tab goes back to typing", (ui.tool.get(), state()), (Tool::Text, "text".to_string()));
     ui.toggle_full_page();
-    let shown = |ui: &Ui| ui.nav.borrow().iter().filter(|w| w.get_visible()).count();
-    check!("full page hides the lists", shown(&ui), 0);
-    ui.toggle_full_page();
-    check!("and brings them back", shown(&ui), 2);
-    act("nav", None);
-    check!("the lists can be hidden", shown(&ui), 0);
+    check!("full page hides the lists", ui.drawer.state(), Lists::Hidden);
+    let place = |ui: &Ui| {
+        lay_out(ui);
+        let at = |w: &gtk::Widget| w.compute_point(&ui.drawer, &gtk::graphene::Point::zero()).map(|p| p.x());
+        (ui.books.is_child_visible() && ui.books.is_mapped(), at(ui.scroll.upcast_ref()))
+    };
+    check!("the page then starts at the edge", place(&ui), (false, Some(0.0)));
+    ui.drawer.pointer_at(300.0, false);
+    run_for(150);
+    check!("the pointer elsewhere changes nothing", ui.drawer.state(), Lists::Hidden);
+    ui.drawer.pointer_at(2.0, true);
+    run_for(150);
+    check!("nor does dragging along the edge", ui.drawer.state(), Lists::Hidden);
+    ui.drawer.pointer_at(2.0, false);
+    ui.drawer.pointer_at(200.0, false);
+    run_for(150);
+    check!("nor does passing by the edge", ui.drawer.state(), Lists::Hidden);
+    ui.drawer.pointer_at(2.0, false);
+    run_for(150);
+    check!("resting at the edge brings the lists out", ui.drawer.state(), Lists::Floating);
+    check!("over the page, which stays in place", place(&ui), (true, Some(0.0)));
+    ui.drawer.pointer_at(900.0, false);
+    ui.drawer.pointer_at(100.0, false);
+    run_for(350);
+    check!("coming back in time keeps them", ui.drawer.state(), Lists::Floating);
+    ui.drawer.pointer_at(900.0, false);
+    run_for(350);
+    check!("leaving puts them away", ui.drawer.state(), Lists::Hidden);
     act("find", None);
-    check!("searching shows them again", shown(&ui), 2);
+    ui.drawer.pointer_at(900.0, false);
+    run_for(350);
+    check!("searching holds them open", ui.drawer.state(), Lists::Floating);
+    ui.toggle_full_page();
+    check!("leaving full page docks them again", (ui.drawer.state(), place(&ui)), (Lists::Docked, (true, Some(420.0))));
+    act("nav", None);
+    ui.toggle_full_page();
+    ui.toggle_full_page();
+    check!("unless they were hidden before", ui.drawer.state(), Lists::Hidden);
+    act("nav", None);
 
     ui.import_pdf("/nonexistent.pdf".into());
     run_for(400);

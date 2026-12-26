@@ -46,3 +46,6 @@
 .tint6 { border-left-color: #2ba5a0; }
 .tint7 { border-left-color: #a58a5b; }
 .add { margin: 4px 6px 6px; }
+.lists { background: @theme_bg_color; }
+.lists.floating { box-shadow: 0 0 18px alpha(#000, 0.45); }
+.grip:hover { background: alpha(#2f7d5b, 0.6); }

@@ -6,6 +6,7 @@
 - Read handwriting, and write it with a pen or the mouse on pages made in Quire.
 - Create, copy and delete pages; view pictures and tables; save attachments.
 - Black pens with coloured tips.
+- Hidden lists slide out when the pointer rests at the left edge.
 - One notebook at a time, with a switcher, coloured sections, and lists that can be hidden.
 - Tabs for the tools (Home, Insert, Draw, View), and a toolbox with your own pens. Full page view.
 - Zoom, and redo for text and handwriting. Strikethrough moved from Ctrl+minus to Ctrl+Shift+X.

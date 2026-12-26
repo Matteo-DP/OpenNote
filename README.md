@@ -57,6 +57,8 @@ The arrangement follows OneNote on the iPad: tabs with tools at the top, then th
 and the page. Switch notebooks with the name above the sections. Section colours are Quire's own, because Microsoft does
 not share the ones chosen in OneNote.
 
+F9 hides the lists. Rest the pointer at the left edge to slide them out over the page; they go away when you leave.
+
 ## Handwriting
 
 A pen draws straight away, with pressure; its eraser end erases. The **Draw** tab has an eraser and your own set of

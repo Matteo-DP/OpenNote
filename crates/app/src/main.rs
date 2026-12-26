@@ -1,5 +1,6 @@
 //! Quire: a native Linux client for OneNote notebooks.
 mod check;
+mod drawer;
 mod editor;
 mod editor_tests;
 mod ink;
