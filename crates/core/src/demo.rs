@@ -37,8 +37,13 @@ pub fn seed(s: &mut Store) -> Result<()> {
         node("n2", Notebook, "", "Home"),
         node("s4", Section, "n2", "Garden"),
     ])?;
-    let page =
-        |id: &str, title: &str, level| PageMeta { id: id.into(), title: title.into(), level, modified: "1".into() };
+    let page = |id: &str, title: &str, level| PageMeta {
+        id: id.into(),
+        title: title.into(),
+        level,
+        modified: "1".into(),
+        ..Default::default()
+    };
     let set = |s: &mut Store, sec: &str, v: &[(&str, &str, u8, &str)]| -> Result<()> {
         s.set_pages(sec, "1", &v.iter().map(|p| page(p.0, p.1, p.2)).collect::<Vec<_>>())?;
         for (id, title, _, body) in v {
@@ -116,7 +121,13 @@ pub fn bulk(s: &mut Store, n: usize) -> Result<()> {
     ];
     s.set_nodes(&[node("n", NodeKind::Notebook, "", "Bulk"), node("s", NodeKind::Section, "n", "Bulk")])?;
     let metas: Vec<_> = (0..n)
-        .map(|i| PageMeta { id: format!("p{i}"), title: format!("{} {i}", W[i % 16]), level: 0, modified: "1".into() })
+        .map(|i| PageMeta {
+            id: format!("p{i}"),
+            title: format!("{} {i}", W[i % 16]),
+            level: 0,
+            modified: "1".into(),
+            ..Default::default()
+        })
         .collect();
     s.set_pages("s", "1", &metas)?;
     for (i, m) in metas.iter().enumerate() {

@@ -1,6 +1,6 @@
 //! Widgets, menus, shortcuts and actions of the main window.
 use super::{
-    lists::{list, row, scrolled, tint},
+    lists::{list, row, scrolled},
     ribbon::worded,
     *,
 };
@@ -11,24 +11,52 @@ impl Ui {
         let ribbon = ui.build_ribbon();
 
         // Lists
-        let tree = list(&ui.tree_sel, |o, a, _| {
-            let r: TreeRow = row(Some(o.clone())).unwrap();
-            a.set_margin_start(r.depth * 14);
-            if r.node.kind == NodeKind::Section {
-                a.set_css_classes(&["section", &tint(&r.node.id)]);
-                a.set_text(&r.node.name);
-            } else {
-                a.set_css_classes(&["group"]);
-                a.set_text(&format!("{} {}", if r.open { "▾" } else { "▸" }, r.node.name));
-            }
-        });
-        let pages = list(&ui.pages_sel, |o, a, b| {
-            let r: PageRow = row(Some(o.clone())).unwrap();
-            a.set_margin_start(r.level as i32 * 16);
-            a.set_text(if r.title.is_empty() { "Untitled page" } else { &r.title });
-            b.set_visible(!r.snippet.is_empty());
-            b.set_text(&r.snippet);
-        });
+        let tree = list(
+            &ui.tree_sel,
+            |o, a, _| {
+                let r: TreeRow = row(Some(o.clone())).unwrap();
+                a.set_margin_start(r.depth * 14);
+                if r.node.kind == NodeKind::Section {
+                    a.set_css_classes(&["section", &r.tint]);
+                    a.set_text(&r.node.name);
+                } else {
+                    a.set_css_classes(&["group"]);
+                    a.set_text(&format!("{} {}", if r.open { "▾" } else { "▸" }, r.node.name));
+                }
+            },
+            {
+                let ui = Rc::downgrade(ui);
+                move |o| {
+                    let (Some(ui), Some(r)) = (ui.upgrade(), row::<TreeRow>(Some(o))) else { return gio::Menu::new() };
+                    *ui.pointed.borrow_mut() = r.node.id.clone();
+                    // What the menu makes goes where it was opened.
+                    if r.node.kind == NodeKind::Section && *ui.section.borrow() != r.node.id {
+                        ui.search.set_text("");
+                        ui.open_section(&r.node.id);
+                        glib::idle_add_local_once(move || ui.load_tree());
+                    }
+                    Ui::node_menu_of(&r.node)
+                }
+            },
+        );
+        let pages = list(
+            &ui.pages_sel,
+            |o, a, b| {
+                let r: PageRow = row(Some(o.clone())).unwrap();
+                a.set_margin_start(r.level as i32 * 16);
+                a.set_text(if r.title.is_empty() { "Untitled page" } else { &r.title });
+                b.set_visible(!r.snippet.is_empty());
+                b.set_text(&r.snippet);
+            },
+            {
+                let ui = Rc::downgrade(ui);
+                move |o| {
+                    let (Some(ui), Some(r)) = (ui.upgrade(), row::<PageRow>(Some(o))) else { return gio::Menu::new() };
+                    *ui.pointed.borrow_mut() = r.id.clone();
+                    ui.page_menu(&r.id)
+                }
+            },
+        );
         ui.tree_sel.connect_selected_item_notify(glib::clone!(
             #[weak]
             ui,
@@ -83,7 +111,22 @@ impl Ui {
             b.add_css_class("add");
             b
         };
-        mid.append(&add("Page", "New page in this section (Ctrl+N)", "win.new"));
+        left.append(&add("Section", "New section in this notebook", "win.make::here:section"));
+        let foot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let new = add("Page", "New page in this section (Ctrl+N)", "win.new");
+        new.set_hexpand(true);
+        foot.append(&new);
+        let order = gio::Menu::new();
+        for (by, label) in notes::SORTS {
+            let i = gio::MenuItem::new(Some(label), None);
+            i.set_action_and_target_value(Some("win.sort"), Some(&by.to_variant()));
+            order.append_item(&i);
+        }
+        let sort = ribbon::drop_down(&crate::icons::icon("sort"), "Order of the pages", &order);
+        sort.set_always_show_arrow(false);
+        sort.add_css_class("add");
+        foot.append(&sort);
+        mid.append(&foot);
         ui.search.set_hexpand(true);
         let top = gtk::Box::builder().spacing(4).css_classes(["listbar"]).build();
         ui.books.set_size_request(120, -1);
@@ -100,6 +143,11 @@ impl Ui {
         ));
         let right = gtk::Box::new(gtk::Orientation::Vertical, 0);
         right.append(&ui.notice);
+        ui.past_text.set_hexpand(true);
+        ui.past_bar.append(&ui.past_text);
+        let back = gtk::Button::builder().label("Restore").action_name("win.restore").build();
+        ui.past_bar.append(&back);
+        right.append(&ui.past_bar);
         right.append(&desk);
         let columns = gtk::Paned::builder()
             .start_child(&left)
@@ -327,6 +375,37 @@ impl Ui {
         act("next-wrong", &["<Alt>F7"], |u| u.next_wrong());
         act_on("correct", Ui::correct);
         act_on("learn", |u, w| u.learn(w));
+        act_on("page", Ui::page_action);
+        act_on("open-page", |u, what| {
+            if u.point_at_open_page() {
+                u.page_action(what);
+            }
+        });
+        act_on("move-page", Ui::move_to);
+        act_on("copy-page", Ui::copy_to);
+        act_on("tint", |u, n| u.set_tint(n));
+        act_on("make", Ui::make_dialog);
+        act("restore", &[], |u| {
+            let id = u.open_id().unwrap_or_default();
+            u.restore(&id);
+        });
+        act("commands", &["<Alt>q", "F1"], |u| u.commands_dialog());
+        act("recent", &["<Ctrl><Shift>e"], |u| {
+            u.dock_lists(true);
+            u.search.set_text("recent:");
+        });
+        act("deleted", &[], |u| {
+            u.dock_lists(true);
+            u.search.set_text("deleted:");
+        });
+        let by = ui.prefs.get("sort").unwrap_or_default();
+        let sort = gio::SimpleAction::new_stateful("sort", Some(glib::VariantTy::STRING), &by.to_variant());
+        sort.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |_, v| ui.set_sort(v.and_then(|v| v.str()).unwrap_or_default())
+        ));
+        ui.win.add_action(&sort);
         act("words", &[], |u| u.count_words());
         act("paste-plain", &["<Ctrl><Shift>v"], |u| u.paste(true));
         act("paste", &[], |u| u.paste(false));

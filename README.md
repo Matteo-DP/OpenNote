@@ -18,8 +18,6 @@ Microsoft only allows OneNote access through a registered app, so you need a fre
 4. Under **API permissions**, add the delegated Microsoft Graph permission `Notes.ReadWrite`.
 5. Copy the **Application (client) ID**, start Quire, and choose **Connect account…** in the menu.
 
-If the app is registered for one organisation only, also enter its domain (such as `example.org`) when connecting.
-
 If the app is registered for one organisation only, also fill in that organisation (its domain or tenant ID) when
 connecting. There is no client secret. A work or school tenant may require an administrator to approve the app.
 
@@ -33,10 +31,12 @@ connecting. There is no client secret. A work or school tenant may require an ad
 
 | Keys | Action |
 |---|---|
+| F1 or Alt+Q | Search all commands and shortcuts |
 | Ctrl+N | New page |
 | Ctrl+O | Import a PDF |
 | Ctrl+E | Search notes; `"exact words"` in quotes, `tag:` for tagged lines |
 | Ctrl+F, Ctrl+H | Find and replace on the page; F3 and Shift+F3 for the next and previous |
+| Ctrl+Shift+E | Recent pages |
 | Ctrl+Page Up / Down | Previous and next page |
 | Ctrl+B / I / U | Bold, italic, underline |
 | Ctrl+. and Ctrl+/ | Bulleted and numbered list |

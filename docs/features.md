@@ -25,9 +25,9 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 1.5 | Outline icons in one style° | ✅ | Drawn for Quire |
 | 1.6 | Full page | ✅ | F11 |
 | 1.7 | Status without a bar | ✅ | A note in the corner that goes away |
-| 1.8 | Keyboard shortcut overview | 🔲 | |
+| 1.8 | Keyboard shortcut overview | ✅ | F1, together with the command search |
 | 1.9 | Autosave, undo, redo | ✅ | |
-| 1.10 | "Tell me" command search° | 🔲 | |
+| 1.10 | "Tell me" command search° | ✅ | F1 or Alt+Q |
 
 ## 2. Navigation
 
@@ -36,26 +36,26 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 2.1 | Notebooks, section groups, sections, pages, subpages | ✅ | |
 | 2.2 | Show or hide the lists | ✅ | Also slides out at the left edge |
 | 2.3 | New page | ✅ | |
-| 2.4 | New section, section group, notebook | 🔲 | |
+| 2.4 | New section, section group, notebook | ✅ | Needs a connection |
 | 2.5 | Rename a page | ✅ | By its title |
 | 2.6 | Rename, delete or move a section or notebook | ⛔ | The service has no such call |
 | 2.7 | Delete a page | ✅ | |
-| 2.8 | Menus on pages and sections (right click) | 🔲 | |
-| 2.9 | Copy or move a page to another section | 🔲 | New version in the other section |
-| 2.10 | Copy a link to a page | 🔲 | |
-| 2.11 | Open the page in OneNote or the browser | 🔲 | |
-| 2.12 | Sort pages by name or date° | 🏠 🔲 | |
+| 2.8 | Menus on pages and sections (right click) | ✅ | |
+| 2.9 | Copy or move a page to another section | ✅ | Moving works for pages made in Quire; pages from OneNote can be copied |
+| 2.10 | Copy a link to a page | ✅ | The address that OneNote gives a page. Such links open here too |
+| 2.11 | Open the page in OneNote or the browser | ✅ | In the browser |
+| 2.12 | Sort pages by name or date° | 🏠 ✅ | Subpages stay with their page |
 | 2.13 | Reorder pages, make a subpage | ⛔ | The service only reports order and level |
-| 2.14 | Section colours | 🏠 🔲 | Choose your own; OneNote's are not shared |
-| 2.15 | Recent pages° | 🏠 🔲 | |
+| 2.14 | Section colours | 🏠 ✅ | Choose your own; OneNote's are not shared |
+| 2.15 | Recent pages° | 🏠 ✅ | Ctrl+Shift+E |
 | 2.16 | Search in all notes, this notebook, this section, this page | ✅ | Choose with the arrow beside the search box |
 | 2.17 | Exact phrases in search | ✅ | In quotes: "ridge hut" |
 | 2.18 | Mark what was found on the page | ✅ | |
 | 2.19 | Next and previous page by keyboard | ✅ | Ctrl+Page Up and Page Down |
 | 2.20 | Password-protected sections | ⛔ | The service does not hand them out |
-| 2.21 | Deleted notes° | 🏠 🔲 | Pages deleted here can be brought back |
-| 2.22 | Page versions | 🏠 🔲 | Versions seen on this computer |
-| 2.23 | Reopen where you left off | 🏠 🔲 | |
+| 2.21 | Deleted notes° | 🏠 ✅ | Pages deleted here can be brought back for 60 days, pictures included |
+| 2.22 | Page versions | 🏠 ✅ | States seen on this computer, at most one every ten minutes, 30 for each page |
+| 2.23 | Reopen where you left off | 🏠 ✅ | |
 
 ## 3. Home: text
 
@@ -105,7 +105,7 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 5.5 | Attach a file; save an attachment | ✅ | Up to about 4 MB, the limit for other apps |
 | 5.6 | PDF as pictures to write on | ✅ | |
 | 5.7 | Links: insert, edit, remove, open | ✅ | Ctrl+K |
-| 5.8 | Link to another page | 🔲 | |
+| 5.8 | Link to another page | ✅ | Type the title of the page as the address, or copy the link to a page |
 | 5.9 | Date and time | ✅ | Alt+Shift+D, T and F |
 | 5.10 | Symbols and emoji | ✅ | |
 | 5.11 | Audio recording | ✅ | As an attachment that plays in place. Needs ffmpeg |

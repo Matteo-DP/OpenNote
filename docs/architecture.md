@@ -41,6 +41,13 @@ date. Background work may use 240 of the 400 requests allowed per hour, so openi
 | `owned` | server timestamp of a page Quire wrote completely; empty if anyone else changed it |
 | `supersedes` | older version to delete once this one is verified |
 
+The table `past` keeps earlier versions and deleted pages (`store/past.rs`), compressed, for 60 days. Before a page is
+deleted from the service its pictures are downloaded, because they disappear with it. Such a state opens under an id
+like `past:12` and cannot be edited, only restored.
+
+A page moves to another section by being written again there. The original stays, hidden, until the new page is
+complete, and is kept when another device changed it in the meantime.
+
 Pictures that exist only here (imported slides) are kept in `files/` next to the store, not in the cache, and are
 referred to as `quire:<sha256>`. They are removed an hour after no unsent page needs them.
 

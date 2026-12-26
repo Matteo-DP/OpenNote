@@ -102,6 +102,24 @@ struct RawPage {
     order: Option<i64>,
     #[serde(default)]
     last_modified_date_time: Option<String>,
+    #[serde(default)]
+    created_date_time: Option<String>,
+    #[serde(default)]
+    links: Option<Links>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Links {
+    #[serde(default)]
+    one_note_web_url: Option<Link>,
+    #[serde(default)]
+    one_note_client_url: Option<Link>,
+}
+#[derive(Deserialize)]
+struct Link {
+    #[serde(default)]
+    href: Option<String>,
 }
 
 /// Media type from the first bytes; only what pages commonly hold.
@@ -360,21 +378,35 @@ impl Client {
     }
 
     pub fn pages(&self, p: Priority, section: &str) -> Result<Vec<PageMeta>> {
-        let mut v: Vec<RawPage> = self.list(
-            p,
-            &format!(
-                "sections/{}/pages?pagelevel=true&$top=100&$orderby=createdDateTime\
-                 &$select=id,title,level,order,createdDateTime,lastModifiedDateTime",
-                auth::encode(section)
-            ),
-        )?;
+        let ask = |more: &str| -> Result<Vec<RawPage>> {
+            self.list(
+                p,
+                &format!(
+                    "sections/{}/pages?pagelevel=true&$top=100&$orderby=createdDateTime\
+                     &$select=id,title,level,order,createdDateTime,lastModifiedDateTime{more}",
+                    auth::encode(section)
+                ),
+            )
+        };
+        let mut v = match ask(",links") {
+            // Addresses are nice to have; the list of pages is not.
+            Err(Error::Http(400, _)) => ask("")?,
+            r => r?,
+        };
         v.sort_by_key(|p| p.order.unwrap_or(i64::MAX));
+        let href = |l: Option<Link>| l.and_then(|l| l.href).unwrap_or_default();
         Ok(v.into_iter()
-            .map(|p| PageMeta {
-                id: p.id,
-                title: p.title.unwrap_or_default(),
-                level: p.level.unwrap_or(0),
-                modified: p.last_modified_date_time.unwrap_or_default(),
+            .map(|p| {
+                let l = p.links.unwrap_or_default();
+                PageMeta {
+                    id: p.id,
+                    title: p.title.unwrap_or_default(),
+                    level: p.level.unwrap_or(0),
+                    modified: p.last_modified_date_time.unwrap_or_default(),
+                    created: p.created_date_time.unwrap_or_default(),
+                    web: href(l.one_note_web_url),
+                    client: href(l.one_note_client_url),
+                }
             })
             .collect())
     }
@@ -392,6 +424,30 @@ impl Client {
         let body =
             r.body_mut().with_config().limit(128 << 20).read_to_string().map_err(|e| Error::Offline(e.to_string()))?;
         Ok(ink::join_parts(&kind, body))
+    }
+
+    /// Make a notebook (`parent` is `None`), section group or section.
+    pub fn create_node(&self, parent: Option<&Node>, kind: NodeKind, name: &str) -> Result<Node> {
+        let what = if kind == NodeKind::Section { "sections" } else { "sectionGroups" };
+        let path = match parent {
+            None => "notebooks".to_string(),
+            Some(p) if p.kind == NodeKind::Notebook => format!("notebooks/{}/{what}", auth::encode(&p.id)),
+            Some(p) => format!("sectionGroups/{}/{what}", auth::encode(&p.id)),
+        };
+        let url = format!("{}/me/onenote/{path}", self.base);
+        let body = serde_json::json!({ "displayName": name }).to_string();
+        let mut r = self.call(Priority::Interactive, &url, |h, a| {
+            h.post(&url).header("Authorization", a).header("Content-Type", "application/json").send(&body)
+        })?;
+        let c: Container =
+            serde_json::from_str(&r.body_mut().read_to_string().map_err(|e| Error::Offline(e.to_string()))?)?;
+        Ok(Node {
+            id: c.id,
+            kind,
+            parent: parent.map_or(String::new(), |p| p.id.clone()),
+            name: c.display_name.unwrap_or_else(|| name.into()),
+            modified: c.last_modified_date_time.unwrap_or_default(),
+        })
     }
 
     /// The server's modification time for one page.

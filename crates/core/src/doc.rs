@@ -305,6 +305,16 @@ impl Doc {
             })
             .collect()
     }
+    /// Give attachments another address where `f` has one.
+    pub fn map_attachments(&mut self, f: impl Fn(&str) -> Option<String>) {
+        for u in self.items.iter_mut().flat_map(|i| &mut i.units) {
+            if let Body::Opaque(View::Image { src: a, .. } | View::File { url: a, .. }) = &mut u.body
+                && let Some(b) = f(a)
+            {
+                *a = b;
+            }
+        }
+    }
     /// Pairs of (address here, address there) for resources that are certainly
     /// the same in another version: same kind, size, place and order.
     pub fn matching_attachments<'a>(&'a self, o: &'a Doc) -> Vec<(&'a str, &'a str)> {

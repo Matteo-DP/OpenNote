@@ -230,6 +230,10 @@ impl Ui {
         if self.can_rewrite() {
             return true;
         }
+        if self.past_bar.is_visible() {
+            self.say("Restore this page to change it");
+            return false;
+        }
         self.ask(
             "Work on a copy of this page?",
             "Microsoft gives other apps no way to add handwriting to a page made in OneNote, or to move things on it. \
@@ -239,7 +243,7 @@ impl Ui {
             |ui| {
                 ui.save();
                 let Some(id) = ui.page.borrow().as_ref().map(|p| p.id.clone()) else { return };
-                let made = ui.store.borrow_mut().copy_page(&id);
+                let made = ui.store.borrow_mut().copy_page(&id, None);
                 match made {
                     Ok(Some(new)) => {
                         ui.open_page(&new);

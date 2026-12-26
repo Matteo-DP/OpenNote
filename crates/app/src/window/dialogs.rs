@@ -122,13 +122,26 @@ impl Ui {
     }
 
     pub(super) fn confirm_delete(self: &Rc<Self>) {
-        let Some(title) = self.page.borrow().as_ref().map(|p| p.title.text()) else { return };
+        if self.point_at_open_page() {
+            let id = self.pointed.borrow().clone();
+            self.confirm_delete_of(&id);
+        }
+    }
+
+    /// Ask, then delete the page `pointed` names.
+    pub(super) fn confirm_delete_of(self: &Rc<Self>, id: &str) {
+        self.save();
+        let title = self.store.borrow().page(id).ok().flatten().map(|d| d.title).unwrap_or_default();
         let title = if title.is_empty() { "this page".into() } else { format!("“{title}”") };
         self.ask(
             &format!("Delete {title}?"),
-            "It is also deleted from your Microsoft account.",
+            "It is also deleted from your Microsoft account. Quire keeps a copy on this computer for 60 days, \
+             under Deleted pages in the notebook menu.",
             "Delete",
-            Ui::delete_open_page,
+            |ui| {
+                let id = ui.pointed.borrow().clone();
+                ui.delete_page(&id);
+            },
         );
     }
 
@@ -223,14 +236,17 @@ impl Ui {
     }
 
     /// Delete the open page here now, and on the server at the next send.
-    pub(super) fn delete_open_page(self: &Rc<Self>) {
-        let ui = self;
-        let Some(p) = ui.page.take() else { return };
-        if let Err(e) = ui.store.borrow_mut().delete_page(&p.id) {
-            ui.status.set_text(&e.to_string());
+    pub(super) fn delete_page(self: &Rc<Self>, id: &str) {
+        self.save();
+        if self.open_id().as_deref() == Some(id) {
+            self.page.take();
+            self.focus.take();
+            self.empty("Select a page.");
         }
-        ui.empty("Select a page.");
-        ui.load_pages();
-        ui.send(Cmd::Push);
+        if let Err(e) = self.store.borrow_mut().delete_page(id) {
+            self.status.set_text(&e.to_string());
+        }
+        self.load_pages();
+        self.send(Cmd::Push);
     }
 }

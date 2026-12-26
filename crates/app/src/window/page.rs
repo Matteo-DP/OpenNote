@@ -1,5 +1,6 @@
 //! Showing, editing and saving the open page.
 use super::*;
+use quire_core::store::PAST;
 
 /// Where the pictures on the page are.
 pub(super) fn picture_areas(canvas: &impl IsA<gtk::Widget>) -> Vec<gtk::graphene::Rect> {
@@ -21,6 +22,7 @@ pub(super) fn picture_areas(canvas: &impl IsA<gtk::Widget>) -> Vec<gtk::graphene
 impl Ui {
     pub(super) fn empty(&self, text: &str) {
         self.notice.set_visible(false);
+        self.past_bar.set_visible(false);
         self.scroll.set_child(Some(&gtk::Label::builder().label(text).wrap(true).css_classes(["empty"]).build()));
     }
 
@@ -38,6 +40,11 @@ impl Ui {
             Ok(Some(d)) => {
                 self.show(id, d);
                 self.reset_history();
+                self.show_past(id);
+                if !id.starts_with(PAST) {
+                    self.prefs.set("note:last", id);
+                    let _ = self.store.borrow().mark_opened(id);
+                }
                 self.mark_search();
                 // Start at the top, not where the last page was left.
                 self.scroll.hadjustment().set_value(0.0);
@@ -452,6 +459,7 @@ impl Ui {
             p.dirty = false;
             return;
         }
+        self.keep_version(&p.id, &p.prev);
         let r = self.store.borrow_mut().save_local(&p.id, &p.prev, &doc);
         match r {
             Ok(true) => {

@@ -29,16 +29,23 @@ impl Ui {
         let Some(o) = self.focus.borrow().clone() else { return };
         let (at, text, url) = o.link_here();
         let title = if url.is_empty() { "Insert link" } else { "Edit link" };
-        self.form(title, &[("Text to show", &text), ("Address", &url)], "OK", move |ui, v| {
+        self.form(title, &[("Text to show", &text), ("Address, or the title of a page", &url)], "OK", move |ui, v| {
             ui.put_link(&o, at, &v[0], &v[1])
         });
     }
 
     /// Returns false when the address makes no sense.
     pub(super) fn put_link(self: &Rc<Self>, o: &Outline, at: (i32, i32), text: &str, url: &str) -> bool {
-        let full = complete(url);
+        let mut full = complete(url);
         if full.is_empty() {
-            return false;
+            // Perhaps the title of a page.
+            let page = self.store.borrow().page_by_title(url.trim()).ok().flatten();
+            let Some(id) = page else { return false };
+            full = self.store.borrow().links(&id).unwrap_or_default().0;
+            if full.is_empty() {
+                self.say("That page gets an address after it was sent to OneNote. Try again later");
+                return false;
+            }
         }
         o.set_link(at, if text.is_empty() { url.trim() } else { text }, &full);
         o.view.grab_focus();
@@ -69,6 +76,13 @@ impl Ui {
     pub(super) fn open_link(self: &Rc<Self>, url: &str) {
         if url.starts_with("mailto:") {
             gtk::UriLauncher::new(url).launch(Some(&self.win), gio::Cancellable::NONE, |_| {});
+            return;
+        }
+        // A page that is here opens here.
+        let here = self.store.borrow().page_by_link(url).ok().flatten();
+        if let Some(id) = here {
+            self.search.set_text("");
+            self.go_to_page(&id);
         } else {
             self.browse(url);
         }

@@ -46,12 +46,16 @@ pub struct Node {
     pub modified: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageMeta {
     pub id: String,
     pub title: String,
     pub level: u8,
     pub modified: String,
+    pub created: String,
+    /// Addresses for the browser and for the OneNote apps.
+    pub web: String,
+    pub client: String,
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +80,22 @@ pub struct Pending {
     pub owned: String,
     pub supersedes: String,
     pub edited_at: i64,
+}
+
+mod past;
+pub use past::{PAST, Past};
+
+/// The last id of the form 8-4-4-4-12 in an address.
+fn last_guid(url: &str) -> Option<String> {
+    let url = url.replace("%2D", "-").replace("%2d", "-");
+    let b = url.as_bytes();
+    (0..b.len().saturating_sub(35)).rev().map(|i| &b[i..i + 36]).find_map(|w| {
+        let good = |(i, c): (usize, &u8)| match i {
+            8 | 13 | 18 | 23 => *c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        };
+        w.iter().enumerate().all(good).then(|| String::from_utf8_lossy(w).into())
+    })
 }
 
 pub struct Store {
@@ -111,12 +131,18 @@ impl Store {
              PRAGMA temp_store=MEMORY;",
         )?;
         db.execute_batch(SCHEMA)?;
+        db.execute_batch(past::SCHEMA)?;
         // owned: the server's timestamp when Quire last wrote the whole page.
         // supersedes: older version to delete once this one is verified.
         for col in [
             "owned TEXT NOT NULL DEFAULT ''",
             "supersedes TEXT NOT NULL DEFAULT ''",
             "edited_at INTEGER NOT NULL DEFAULT 0",
+            // Addresses for the browser and for the OneNote apps.
+            "web TEXT NOT NULL DEFAULT ''",
+            "client TEXT NOT NULL DEFAULT ''",
+            "created TEXT NOT NULL DEFAULT ''",
+            "opened INTEGER NOT NULL DEFAULT 0",
         ] {
             if db.execute(&format!("ALTER TABLE pages ADD COLUMN {col}"), []).is_ok() && col.starts_with("owned") {
                 db.execute("UPDATE pages SET fetched=''", [])?; // download again, with ink
@@ -180,10 +206,20 @@ impl Store {
 
     pub fn pages(&self, section: &str) -> Result<Vec<PageMeta>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id,title,level,modified FROM pages WHERE section=?1 AND deleted=0 ORDER BY ord,pk",
+            // Not those that were moved away and wait to be removed.
+            "SELECT id,title,level,modified,created,web,client FROM pages WHERE section=?1 AND deleted=0
+             AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY ord,pk",
         )?;
         let r = st.query_map([section], |r| {
-            Ok(PageMeta { id: r.get(0)?, title: r.get(1)?, level: r.get(2)?, modified: r.get(3)? })
+            Ok(PageMeta {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                level: r.get(2)?,
+                modified: r.get(3)?,
+                created: r.get(4)?,
+                web: r.get(5)?,
+                client: r.get(6)?,
+            })
         })?;
         Ok(r.collect::<rusqlite::Result<_>>()?)
     }
@@ -199,11 +235,12 @@ impl Store {
             }
             // Keep a locally edited title until it has been sent.
             tx.prepare_cached(
-                "INSERT INTO pages(id,section,title,level,ord,modified) VALUES(?1,?2,?3,?4,?5,?6)
-                 ON CONFLICT(id) DO UPDATE SET section=?2,level=?4,ord=?5,modified=?6,
+                "INSERT INTO pages(id,section,title,level,ord,modified,created,web,client)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                 ON CONFLICT(id) DO UPDATE SET section=?2,level=?4,ord=?5,modified=?6,created=?7,web=?8,client=?9,
                  title=CASE WHEN local IS NULL AND pushed IS NULL THEN ?3 ELSE title END",
             )?
-            .execute(params![p.id, section, p.title, p.level, i as i64, p.modified])?;
+            .execute(params![p.id, section, p.title, p.level, i as i64, p.modified, p.created, p.web, p.client])?;
         }
         let gone = "section=?1 AND ord=-1 AND local IS NULL AND pushed IS NULL";
         tx.execute(&format!("DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE {gone})"), [section])?;
@@ -218,6 +255,9 @@ impl Store {
 
     /// The page as the user should see it, or `None` if not downloaded yet.
     pub fn page(&self, id: &str) -> Result<Option<Doc>> {
+        if id.starts_with(PAST) {
+            return self.past_doc(id);
+        }
         let row: Option<(Option<String>, Option<String>, Option<String>)> = self
             .db
             .prepare_cached("SELECT local,pushed,base FROM pages WHERE id=?1")?
@@ -358,7 +398,10 @@ impl Store {
             let name = e.file_name().to_string_lossy().into_owned();
             let used = self
                 .db
-                .prepare_cached("SELECT 1 FROM pages WHERE instr(local,?1) OR instr(pushed,?1) OR instr(base,?1)")?
+                .prepare_cached(
+                    "SELECT 1 FROM pages WHERE instr(local,?1) OR instr(pushed,?1) OR instr(base,?1)
+                     UNION ALL SELECT 1 FROM past WHERE instr(files,?1)",
+                )?
                 .exists([&name])?;
             if old && !used {
                 let _ =
@@ -369,7 +412,13 @@ impl Store {
     }
 
     pub fn delete_page(&mut self, id: &str) -> Result<()> {
+        self.keep_deleted(id)?;
         let tx = self.tx()?;
+        // A page that was moved and not sent yet: the original goes too.
+        tx.execute(
+            "UPDATE pages SET deleted=1,retry_at=0 WHERE id=(SELECT supersedes FROM pages WHERE id=?1 AND id LIKE 'local:%')",
+            [id],
+        )?;
         tx.execute("DELETE FROM search WHERE rowid=(SELECT pk FROM pages WHERE id=?1)", [id])?;
         // A page being created right now must still be deleted remotely.
         tx.execute("DELETE FROM pages WHERE id=?1 AND id LIKE 'local:%' AND pushed IS NULL", [id])?;
@@ -382,7 +431,8 @@ impl Store {
     pub fn pending(&self) -> Result<Vec<Pending>> {
         let mut st = self.db.prepare_cached(
             "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at FROM pages
-             WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND retry_at<=?1 ORDER BY pk",
+             WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND retry_at<=?1
+             AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY pk",
         )?;
         let r = st.query_map([now()], |r| {
             Ok((
@@ -539,9 +589,16 @@ impl Store {
     }
     /// A new page with the content of another. Blocks that cannot be copied
     /// become text.
-    pub fn copy_page(&mut self, id: &str) -> Result<Option<String>> {
+    pub fn copy_page(&mut self, id: &str, section: Option<&str>) -> Result<Option<String>> {
         let (Some(mut d), Some(sec)) = (self.page(id)?, self.section_of(id)?) else { return Ok(None) };
-        d.title = format!("{} (Quire)", d.title).trim().into();
+        let other = section.filter(|s| *s != sec);
+        if other.is_none() {
+            d.title = format!("{} (Quire)", d.title).trim().into();
+        }
+        Ok(Some(self.add_copy(other.unwrap_or(&sec), d)?))
+    }
+
+    fn add_copy(&mut self, section: &str, mut d: Doc) -> Result<String> {
         d.has_hidden = false;
         for u in d.items.iter_mut().flat_map(|i| &mut i.units) {
             if let Body::Opaque(View::Text(t)) = &u.body {
@@ -553,10 +610,104 @@ impl Store {
         if d.items.is_empty() {
             d.items = Doc::blank("").items;
         }
-        let new = self.create_page(&sec, &d.title)?;
+        let new = self.create_page(section, &d.title)?;
         let prev = self.page(&new)?.unwrap_or_default();
         self.save_local(&new, &prev, &d)?;
+        Ok(new)
+    }
+
+    /// Move a page to another section, which the service can only do by
+    /// writing it again. The original is removed once the new page is
+    /// complete there. Returns the new id, or nothing for a page that cannot
+    /// be written again without losing something.
+    pub fn move_page(&mut self, id: &str, section: &str) -> Result<Option<String>> {
+        let Some(d) = self.page(id)? else { return Ok(None) };
+        let waiting = "SELECT 1 FROM pages WHERE id=?1 AND (pushed IS NOT NULL OR supersedes<>'')";
+        if self.section_of(id)?.as_deref() == Some(section) {
+            return Ok(Some(id.into()));
+        }
+        if !self.can_ink(id)? || !d.portable() || self.db.prepare_cached(waiting)?.exists([id])? {
+            return Ok(None);
+        }
+        if id.starts_with("local:") {
+            self.db.execute(
+                "UPDATE pages SET section=?2,ord=(SELECT COALESCE(MAX(ord),0)+1 FROM pages WHERE section=?2) WHERE id=?1",
+                [id, section],
+            )?;
+            return Ok(Some(id.into()));
+        }
+        let new = self.add_copy(section, d)?;
+        self.set_supersedes(&new, id)?;
+        self.db.execute("DELETE FROM search WHERE rowid=(SELECT pk FROM pages WHERE id=?1)", [id])?;
         Ok(Some(new))
+    }
+
+    /// The timestamp of a page that Quire wrote, to see if it changed since.
+    pub fn owned(&self, id: &str) -> Result<String> {
+        let r = self.db.prepare_cached("SELECT owned FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0));
+        Ok(r.optional()?.unwrap_or_default())
+    }
+
+    /// Addresses of a page for the browser and for the OneNote apps.
+    pub fn links(&self, id: &str) -> Result<(String, String)> {
+        let r = self
+            .db
+            .prepare_cached("SELECT web,client FROM pages WHERE id=?1")?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)));
+        Ok(r.optional()?.unwrap_or_default())
+    }
+
+    /// The page that a OneNote address leads to, if it is here.
+    pub fn page_by_link(&self, url: &str) -> Result<Option<String>> {
+        let exact = self
+            .db
+            .prepare_cached("SELECT id FROM pages WHERE deleted=0 AND ?1<>'' AND (web=?1 OR client=?1)")?
+            .query_row([url], |r| r.get(0))
+            .optional()?;
+        // The page's own id comes last, after that of its section.
+        let Some(id) = last_guid(url).filter(|_| exact.is_none()) else { return Ok(exact) };
+        Ok(self
+            .db
+            .prepare_cached("SELECT id FROM pages WHERE deleted=0 AND client LIKE '%page-id={'||?1||'}%'")?
+            .query_row([id], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn page_by_title(&self, title: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .prepare_cached("SELECT id FROM pages WHERE deleted=0 AND title=?1 COLLATE NOCASE ORDER BY opened DESC,pk")?
+            .query_row([title], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// Remember that a page was opened, for the list of recent pages.
+    pub fn mark_opened(&self, id: &str) -> Result<()> {
+        // Finer than seconds: pages can follow each other quickly.
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        self.db.prepare_cached("UPDATE pages SET opened=?2 WHERE id=?1")?.execute(params![id, t])?;
+        Ok(())
+    }
+
+    fn recent(&self, limit: u32) -> Result<Vec<Hit>> {
+        let mut st = self.db.prepare_cached(
+            "SELECT p.id,p.section,p.title,COALESCE(n.name,'') FROM pages p LEFT JOIN nodes n ON n.id=p.section
+             WHERE p.deleted=0 AND p.opened>0 ORDER BY p.opened DESC LIMIT ?1",
+        )?;
+        let r = st.query_map([limit], |r| {
+            Ok(Hit { id: r.get(0)?, section: r.get(1)?, title: r.get(2)?, snippet: r.get(3)? })
+        })?;
+        Ok(r.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Show a section or notebook that was just made, before the next listing.
+    pub fn add_node(&mut self, n: &Node) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO nodes(id,kind,parent,name,ord,modified)
+             VALUES(?1,?2,?3,?4,(SELECT COALESCE(MAX(ord),0)+1 FROM nodes),?5)",
+            params![n.id, n.kind as i64, n.parent, n.name, n.modified],
+        )?;
+        Ok(())
     }
 
     pub fn forget_page(&mut self, id: &str) -> Result<()> {
@@ -576,7 +727,9 @@ impl Store {
 
     pub fn wipe(&mut self) -> Result<()> {
         let _ = std::fs::remove_dir_all(self.files_dir());
-        self.db.execute_batch("BEGIN; DELETE FROM nodes; DELETE FROM pages; DELETE FROM search; COMMIT;")?;
+        self.db.execute_batch(
+            "BEGIN; DELETE FROM past; DELETE FROM nodes; DELETE FROM pages; DELETE FROM search; COMMIT;",
+        )?;
         Ok(())
     }
 
@@ -618,12 +771,23 @@ impl Store {
         Ok(hits)
     }
 
+    /// `recent:` lists pages opened lately, `deleted:` deleted ones, and
+    /// `versions:ID` earlier states of a page.
     /// `tag:` lists tagged lines, `tag:question` those with one tag.
     /// Words in "quotes" have to be together. `within` is a notebook, group or
     /// section, or empty for all notes.
     pub fn search(&self, query: &str, within: &str, limit: u32) -> Result<Vec<Hit>> {
         if let Some(t) = query.trim().strip_prefix("tag:") {
             return self.tagged(Some(t.trim()).filter(|t| !t.is_empty()), within, limit as usize);
+        }
+        match query.trim() {
+            "recent:" => return self.recent(limit),
+            "deleted:" => return self.past_list(None, limit),
+            q => {
+                if let Some(id) = q.strip_prefix("versions:") {
+                    return self.past_list(Some(id), limit);
+                }
+            }
         }
         // Quote each word so user input is never parsed as query syntax.
         let words = |s: &str| {
@@ -678,6 +842,76 @@ mod tests {
         demo::seed(&mut s).unwrap();
         Temp(s, dir)
     }
+    #[test]
+    fn versions_and_deleted_pages_come_back() {
+        let mut t = temp("past");
+        let s = &mut t.0;
+        let none = |_: &str| None;
+        let d = s.page("p2").unwrap().unwrap();
+        s.keep_version("p2", &d, none, false).unwrap();
+        s.keep_version("p2", &d, none, true).unwrap();
+        assert_eq!(s.search("versions:p2", "", 9).unwrap().len(), 1, "the same state is kept once");
+        let mut e = d.clone();
+        e.title = "Changed".into();
+        s.keep_version("p2", &e, none, false).unwrap();
+        assert_eq!(s.search("versions:p2", "", 9).unwrap().len(), 1, "not every few seconds");
+        s.keep_version("p2", &e, none, true).unwrap();
+        let v = s.search("versions:p2", "", 9).unwrap();
+        assert_eq!((v.len(), v[0].title.as_str()), (2, "Changed"));
+        assert_eq!(s.page(&v[1].id).unwrap().unwrap(), d);
+        (0..40).for_each(|i| {
+            e.title = format!("{i}");
+            s.keep_version("p2", &e, none, true).unwrap();
+        });
+        assert_eq!(s.search("versions:p2", "", 99).unwrap().len(), 30, "old ones make place");
+        // A page from OneNote stays as it is, one of our own goes back.
+        let back = s.restore(&v[0].id, "").unwrap();
+        assert!(back.is_none(), "that version made place too");
+        let v = s.search("versions:p2", "", 1).unwrap().remove(0);
+        let copy = s.restore(&v.id, "").unwrap().unwrap();
+        assert_eq!((copy.starts_with("local:"), s.page(&copy).unwrap().unwrap().title), (true, "39 (restored)".into()));
+        s.keep_version(&copy, &d, none, true).unwrap();
+        let v = s.search(&format!("versions:{copy}"), "", 1).unwrap().remove(0);
+        assert_eq!(s.restore(&v.id, "").unwrap(), Some(copy.clone()));
+        assert_eq!(s.page(&copy).unwrap().unwrap(), d);
+        assert_eq!(s.search(&format!("versions:{copy}"), "", 9).unwrap()[0].title, "39 (restored)");
+
+        s.delete_page("p2").unwrap();
+        let gone = s.search("deleted:", "", 9).unwrap();
+        assert_eq!((gone.len(), gone[0].title.clone()), (1, d.title.clone()));
+        assert!(s.past(&gone[0].id).unwrap().unwrap().deleted);
+        let id = s.revive(&gone[0].id, "").unwrap().unwrap();
+        assert!(s.page(&id).unwrap().unwrap().same(&d) && s.search("deleted:", "", 9).unwrap().is_empty());
+        assert_eq!(s.section_of(&id).unwrap(), s.section_of("p1").unwrap());
+        let blank = s.create_page("x", "").unwrap();
+        s.delete_page(&blank).unwrap();
+        assert!(s.search("deleted:", "", 9).unwrap().is_empty(), "an empty page is not worth keeping");
+    }
+
+    #[test]
+    fn recent_pages_and_page_links() {
+        let mut t = temp("links");
+        let s = &mut t.0;
+        ["p1", "p3", "p1"].iter().for_each(|p| {
+            s.mark_opened(p).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        });
+        assert_eq!(ids(s, "recent:"), ["p1", "p3"]);
+        let sec = s.section_of("p1").unwrap().unwrap();
+        let (a, b) = ("aaaaaaaa-1111-2222-3333-444444444444", "BBBBBBBB-1111-2222-3333-444444444444");
+        let mut v = s.pages(&sec).unwrap();
+        v[0].client = format!("onenote:https://x/S.one#T&section-id={{{a}}}&page-id={{{b}}}&end");
+        v[0].web = "https://x/redir?a=1".into();
+        let id = v[0].id.clone();
+        s.set_pages(&sec, "", &v).unwrap();
+        assert_eq!(s.links(&id).unwrap(), (v[0].web.clone(), v[0].client.clone()));
+        let to = |u: &str| s.page_by_link(u).unwrap();
+        assert_eq!(to("https://x/redir?a=1"), Some(id.clone()));
+        assert_eq!(to(&format!("https://y/?wd=target(S.one|{a}/T|{}/)", b.to_lowercase())), Some(id.clone()));
+        assert_eq!((to(&format!("https://y/{a}")), to("https://y"), to("")), (None, None, None));
+        assert_eq!(s.page_by_title(&v[0].title.to_uppercase()).unwrap(), Some(id));
+    }
+
     fn ids(s: &Store, q: &str) -> Vec<String> {
         s.search(q, "", 50).unwrap().into_iter().map(|h| h.id).collect()
     }
@@ -785,6 +1019,9 @@ mod tests {
         assert_eq!(std::fs::read(t.0.local_file(&a).unwrap()).unwrap(), b"slide");
         assert!(!t.0.local_file(&b).unwrap().exists());
         t.0.delete_page(&id).unwrap();
+        t.0.sweep_files(std::time::Duration::ZERO).unwrap();
+        assert!(t.0.local_file(&a).unwrap().exists(), "the bin needs it");
+        t.0.db.execute("DELETE FROM past", []).unwrap();
         t.0.sweep_files(std::time::Duration::ZERO).unwrap();
         assert!(!t.0.local_file(&a).unwrap().exists());
         assert_eq!(t.0.local_file("quire:../../etc/passwd"), None);

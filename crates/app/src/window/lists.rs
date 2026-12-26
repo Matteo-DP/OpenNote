@@ -14,15 +14,34 @@ pub(super) fn fill<T: 'static>(store: &gio::ListStore, rows: Vec<T>) {
 pub(super) fn list(
     sel: &gtk::SingleSelection,
     bind: impl Fn(&glib::Object, &gtk::Label, &gtk::Label) + 'static,
+    menu: impl Fn(glib::Object) -> gio::Menu + 'static,
 ) -> gtk::ListView {
     let f = gtk::SignalListItemFactory::new();
-    f.connect_setup(|_, li| {
+    let menu = Rc::new(menu);
+    f.connect_setup(move |_, li| {
         let b = gtk::Box::new(gtk::Orientation::Vertical, 1);
         for _ in 0..2 {
             let l = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
             b.append(&l);
         }
-        li.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&b));
+        let li = li.downcast_ref::<gtk::ListItem>().unwrap();
+        let ask = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+        ask.connect_pressed(glib::clone!(
+            #[weak]
+            li,
+            #[weak]
+            b,
+            #[strong]
+            menu,
+            move |g, _, x, y| {
+                if let Some(o) = li.item() {
+                    g.set_state(gtk::EventSequenceState::Claimed);
+                    ribbon::menu_at(&b, &menu(o), x, y);
+                }
+            }
+        ));
+        b.add_controller(ask);
+        li.set_child(Some(&b));
     });
     f.connect_bind(move |_, li| {
         let li = li.downcast_ref::<gtk::ListItem>().unwrap();
@@ -68,7 +87,7 @@ impl Ui {
         let mut stack: Vec<(&Node, i32)> = top.into_iter().flatten().rev().map(|n| (*n, 0)).collect();
         while let Some((n, depth)) = stack.pop() {
             let open = !collapsed.contains(&n.id);
-            rows.push(TreeRow { node: n.clone(), depth, open });
+            rows.push(TreeRow { node: n.clone(), depth, open, tint: self.tint_of(&n.id) });
             if open {
                 stack.extend(kids.get(n.id.as_str()).into_iter().flatten().rev().map(|k| (*k, depth + 1)));
             }
@@ -88,10 +107,26 @@ impl Ui {
             i.set_action_and_target_value(Some("win.notebook"), Some(&b.id.to_variant()));
             menu.append_item(&i);
         }
+        let menu = {
+            let all = gio::Menu::new();
+            all.append_section(Some("Notebooks"), &menu);
+            all.append_section(
+                None,
+                &ribbon::menu(&[("Recent pages", "win.recent"), ("Deleted pages", "win.deleted")]),
+            );
+            all.append_section(
+                None,
+                &ribbon::menu(&[
+                    ("New section…", "win.make::here:section"),
+                    ("New section group…", "win.make::here:group"),
+                    ("New notebook…", "win.make::here:notebook"),
+                ]),
+            );
+            all
+        };
         let name = books.iter().find(|b| b.id == open).map_or("No notebooks", |b| &b.name);
         self.book_name.set_text(name);
         self.books.set_menu_model(Some(&menu));
-        self.books.set_sensitive(books.len() > 1);
         if let Some(a) = self.win.lookup_action("notebook").and_downcast::<gio::SimpleAction>() {
             a.set_state(&open.to_variant());
         }
@@ -136,6 +171,7 @@ impl Ui {
 
     pub(super) fn load_pages(&self) {
         let v = self.store.borrow().pages(&self.section.borrow()).unwrap_or_default();
+        let v = notes::sorted(v, &self.prefs.get("sort").unwrap_or_default());
         self.set_pages(
             v.into_iter()
                 .map(|p| PageRow { id: p.id, title: p.title, snippet: String::new(), level: p.level })
@@ -150,7 +186,10 @@ impl Ui {
             Some("section") => self.section.borrow().clone(),
             _ => String::new(),
         };
-        (self.search.text().into(), within)
+        match self.search.text().as_str() {
+            "versions:" => (format!("versions:{}", self.versions_of.borrow()), String::new()),
+            q => (q.into(), within),
+        }
     }
 
     pub(super) fn search_now(&self) {
@@ -196,7 +235,8 @@ impl Ui {
     /// Mark the words of a search on the page that was just opened.
     pub(super) fn mark_search(self: &Rc<Self>) {
         let (q, _) = self.query();
-        if q.is_empty() || q.starts_with("tag:") {
+        let list = ["tag:", "recent:", "deleted:", "versions:"].iter().any(|l| q.starts_with(l));
+        if q.is_empty() || list {
             return;
         }
         // Phrases together, other words apart.
@@ -229,8 +269,17 @@ impl Ui {
     }
 
     pub(super) fn show_hits(&self, hits: Vec<Hit>) {
+        if hits.is_empty() && self.search.text() == "deleted:" {
+            self.say("No pages were deleted here in the last 60 days");
+        }
         self.set_pages(
-            hits.into_iter().map(|h| PageRow { id: h.id, title: h.title, snippet: h.snippet, level: 0 }).collect(),
+            hits.into_iter()
+                .map(|h| {
+                    let past = h.id.starts_with(quire_core::store::PAST);
+                    let snippet = if past { notes::day(h.snippet.parse().unwrap_or(0)) } else { h.snippet };
+                    PageRow { id: h.id, title: h.title, snippet, level: 0 }
+                })
+                .collect(),
         );
     }
 

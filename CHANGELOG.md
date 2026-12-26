@@ -14,6 +14,10 @@
 - Draw: lasso with move, resize, recolour, copy and paste; shapes; rough shapes made neat; straight lines; an eraser that rubs out parts; insert space; replay.
 - Insert: pictures and files (also by dropping), links, date and time, symbols and emoji, sound recordings, online video.
 - Pictures can be resized, turned, cropped, described and saved.
+- Right-click menus for pages and sections; move and copy pages; new sections, groups and notebooks; section colours; sorting.
+- Versions of a page and deleted pages, kept on this computer and restorable.
+- Recent pages, links to pages, and Quire opens where you left off.
+- F1 lists and searches every command, with its shortcut.
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Fonts, sizes, colours, highlighting, sub- and superscript, alignment, more styles, clear formatting, and a painter
   that copies a look. The toolbar shows the style at the cursor.

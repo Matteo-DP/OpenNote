@@ -198,7 +198,13 @@ impl Ui {
     fn file_menu(&self) -> gio::Menu {
         sections(&[
             &[("New page", "win.new"), ("Import PDF…", "win.import")],
+            &[
+                ("Copy link to page", "win.open-page::link"),
+                ("Open in the browser", "win.open-page::browse"),
+                ("Page versions", "win.open-page::versions"),
+            ],
             &[("Sync now", "win.sync"), ("Delete page…", "win.delete")],
+            &[("Commands and shortcuts (F1)", "win.commands")],
             &[("Connect account…", "win.connect"), ("Sign out…", "win.signout")],
         ])
     }

@@ -6,7 +6,7 @@ use crate::{
     doc::{Doc, LOCAL_FILE},
     graph::{Client, Priority},
     html, ink, merge,
-    store::{Pending, Store, now, parse_base},
+    store::{Node, NodeKind, Pending, Store, now, parse_base},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -24,6 +24,8 @@ pub enum Event {
     Tree,
     Pages(String),
     Page(String),
+    /// A section or notebook was made.
+    Made(Node),
     Renamed(String, String),
     Resource {
         url: String,
@@ -39,6 +41,8 @@ pub enum Cmd {
     Open(String),
     Section(String),
     Resource(String),
+    /// Make a notebook, section group or section with this name.
+    Make(Option<Node>, NodeKind, String),
     /// Local edits are waiting.
     Push,
     SignIn,
@@ -157,6 +161,7 @@ impl Worker {
                 Some(Cmd::Open(id)) => self.open(&id),
                 Some(Cmd::Section(id)) => self.list(Priority::Interactive, &id, ""),
                 Some(Cmd::Resource(url)) => self.resource(&url),
+                Some(Cmd::Make(parent, kind, name)) => self.make(parent.as_ref(), kind, &name),
                 Some(Cmd::Push | Cmd::Refresh) => continue,
                 None if last_push.elapsed() >= PUSH_EVERY => {
                     let r = self.push_all();
@@ -232,6 +237,9 @@ impl Worker {
         let modified = self.store.modified(id)?;
         let html = self.client.content(p, id)?;
         self.check_live()?;
+        if let Some(old) = self.store.page(id)?.filter(|o| !o.same(&html::parse(&html))) {
+            self.store.keep_version(id, &old, |a| Some(cache_path(&self.cache, a)).filter(|p| p.exists()), false)?;
+        }
         if self.store.set_base(id, &html, &modified)? {
             (self.notify)(Event::Page(id.into()));
         }
@@ -267,6 +275,19 @@ impl Worker {
         Ok(path)
     }
 
+    pub fn make(&mut self, parent: Option<&Node>, kind: NodeKind, name: &str) -> Result<()> {
+        match self.client.create_node(parent, kind, name) {
+            Ok(n) => {
+                self.store.add_node(&n)?;
+                (self.notify)(Event::Tree);
+                (self.notify)(Event::Made(n));
+            }
+            Err(Error::Http(_, m)) => self.status(format!("{name} was not made: {m}")),
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
     fn resource(&self, url: &str) -> Result<()> {
         let path = self.download(url)?;
         (self.notify)(Event::Resource { url: url.into(), path });
@@ -297,6 +318,15 @@ impl Worker {
         let id = &p.id;
         let new = id.starts_with("local:");
         if p.deleted && !new {
+            // Its pictures disappear with it, so keep them for the bin first.
+            for a in self.store.deleted_attachments(id)? {
+                match self.download(&a) {
+                    Ok(_) | Err(Error::Http(..)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            let cache = self.cache.clone();
+            self.store.keep_deleted_attachments(id, |a| Some(cache_path(&cache, a)).filter(|p| p.exists()))?;
             self.client.delete(id)?;
             // Also the older version, if it was still waiting to be replaced.
             if !p.supersedes.is_empty() {
@@ -316,6 +346,11 @@ impl Worker {
         if new {
             if p.deleted {
                 return self.store.forget_page(id);
+            }
+            // A moved page: if the original changed elsewhere since, keep it.
+            if !p.supersedes.is_empty() && self.client.stamp(&p.supersedes)? != self.store.owned(&p.supersedes)? {
+                self.store.set_supersedes(id, "")?;
+                self.status("The page also changed on another device, so the original was kept");
             }
             self.store.mark_pushed(id, None, &local)?;
             let made = self.create(&p.section, &local);
@@ -444,6 +479,7 @@ impl Worker {
             if !p.supersedes.is_empty() {
                 self.client.delete(&p.supersedes)?;
                 self.store.set_supersedes(&p.id, "")?;
+                self.store.forget_page(&p.supersedes)?;
             }
             self.store.set_owned(&p.id, &stamp)?;
         } else if landed && !p.owned.is_empty() {

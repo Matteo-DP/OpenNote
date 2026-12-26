@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 base64 = "0.22"
+flate2 = "1"
 getrandom = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp"] }
 rusqlite = "0.44"

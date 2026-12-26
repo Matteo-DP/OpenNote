@@ -3,6 +3,7 @@
 mod blocks;
 mod build;
 mod clipboard;
+mod commands;
 mod dialogs;
 mod find;
 mod format;
@@ -11,6 +12,7 @@ mod insert;
 mod links;
 mod lists;
 mod media;
+mod notes;
 mod page;
 mod paths;
 mod pen;
@@ -57,6 +59,8 @@ struct TreeRow {
     node: Node,
     depth: i32,
     open: bool,
+    /// Style of the colour beside a section.
+    tint: String,
 }
 
 #[derive(Clone)]
@@ -120,6 +124,13 @@ pub struct Ui {
     /// Holds the page, at the chosen zoom.
     desk: Zoom,
     notice: gtk::Label,
+    /// Shown above a deleted page or an old version.
+    past_bar: gtk::Box,
+    past_text: gtk::Label,
+    /// The page whose versions are listed.
+    versions_of: RefCell<String>,
+    /// When versions of pages were kept last.
+    kept: RefCell<HashMap<String, Instant>>,
     status: gtk::Label,
     page: RefCell<Option<Open>>,
     focus: RefCell<Option<Outline>>,
@@ -250,6 +261,10 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         scroll: gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).css_classes(["canvas"]).build(),
         desk: Zoom::new(),
         notice: gtk::Label::builder().visible(false).wrap(true).xalign(0.0).css_classes(["notice"]).build(),
+        past_bar: gtk::Box::builder().visible(false).spacing(12).css_classes(["notice"]).build(),
+        past_text: gtk::Label::builder().wrap(true).xalign(0.0).build(),
+        versions_of: RefCell::default(),
+        kept: RefCell::default(),
         status: gtk::Label::builder()
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -299,7 +314,9 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         ui.tabs.set_visible_child_name(t);
     }
     ui.load_tree();
-    ui.first_section();
+    if !ui.reopen() {
+        ui.first_section();
+    }
 
     glib::spawn_future_local(glib::clone!(
         #[weak]
@@ -341,6 +358,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         move |_| {
             ui.leave_sound();
             ui.save();
+            ui.remember_place();
             if ui.opts.demo || ui.opts.bulk > 0 {
                 let _ = std::fs::remove_dir_all(&ui.dir);
             }
@@ -413,7 +431,11 @@ impl Ui {
                 }
                 self.retitle(&id);
             }
+            Event::Made(n) => self.made(&n),
             Event::Renamed(old, new) => {
+                if self.prefs.get("note:last").as_ref() == Some(&old) {
+                    self.prefs.set("note:last", &new);
+                }
                 if let Some(p) = self.page.borrow_mut().as_mut().filter(|p| p.id == old) {
                     p.id = new;
                 }

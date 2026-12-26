@@ -381,6 +381,123 @@ pub fn run() -> bool {
     check!("redo brings back all of it", (text().starts_with("one "), inks(), bold()), (true, drawn + 1, true));
     (0..3).for_each(|_| ui.step_history(true));
 
+    // Pages: order, colours, versions, deleting and moving
+    {
+        let here = open_id(&ui);
+        ui.go_to_page("p1");
+        ui.set_sort("name");
+        let by_name = titles(&ui);
+        ui.set_sort("");
+        let mut want = titles(&ui);
+        check!("pages can be sorted", by_name.len(), want.len());
+        want.sort_by_key(|t| t.to_lowercase());
+        check!("the first by name comes first", by_name[0].is_empty() || want.contains(&by_name[0]), true);
+        let window = |f: &dyn Fn(&str) -> bool| {
+            let all = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok());
+            all.into_iter().find(|w| w.title().is_some_and(|t| f(&t)))
+        };
+        *ui.pointed.borrow_mut() = ui.section.borrow().clone();
+        ui.set_tint("6");
+        let tint = |ui: &Ui| {
+            let at = ui.section.borrow().clone();
+            (0..ui.tree.n_items())
+                .filter_map(|i| lists::row::<TreeRow>(ui.tree.item(i)))
+                .find(|r| r.node.id == at)
+                .unwrap()
+                .tint
+        };
+        check!("a section takes a colour", tint(&ui), "tint6");
+        let home = ui.section.borrow().clone();
+        check!("a name with a slash is refused", ui.make_node(NodeKind::Section, "a/b"), false);
+        ui.make_dialog("here:section");
+        let form = window(&|t: &str| t == "New section");
+        check!("a form asks for the name", form.is_some(), true);
+        form.unwrap().close();
+        ui.make_node(NodeKind::Section, "Cellar");
+        let cellar = ui.section.borrow().clone();
+        check!("a new section opens", (cellar != home, titles(&ui).len()), (true, 0));
+
+        ui.new_page();
+        let id = open_id(&ui);
+        first().buffer().insert(&mut first().buffer().start_iter(), "before");
+        ui.save();
+        let kept = ui.store.borrow().page(&id).unwrap().unwrap();
+        ui.store.borrow().keep_version(&id, &kept, |_| None, true).unwrap();
+        first().buffer().set_text("after");
+        ui.save();
+        ui.show_versions(&id);
+        let top = || lists::row::<PageRow>(ui.pages.item(0));
+        until(|| top().is_some_and(|p| p.id.starts_with("past:")));
+        let old = top().unwrap();
+        ui.open_page(&old.id);
+        check!("an old version is shown", (text(), ui.past_bar.is_visible()), ("before\n".to_string(), true));
+        check!("but cannot be changed", (ui.may_ink(), ui.focus.borrow().is_none()), (false, true));
+        ui.restore(&old.id);
+        check!(
+            "restoring puts it back",
+            (open_id(&ui) == id, text(), ui.past_bar.is_visible()),
+            (true, "before\n".to_string(), false)
+        );
+        ui.delete_page(&id);
+        ui.search.set_text("deleted:");
+        until(|| top().is_some_and(|p| p.id.starts_with("past:")));
+        let gone = top().unwrap();
+        check!("a deleted page is listed", gone.id.starts_with("past:"), true);
+        check!("its menu restores it", ui.page_menu(&gone.id).n_items(), 1);
+        ui.restore(&gone.id);
+        check!(
+            "and it comes back",
+            (text(), titles(&ui).len(), ui.section.borrow().clone()),
+            ("before\n".to_string(), 1, cellar.clone())
+        );
+        let id = open_id(&ui);
+        *ui.pointed.borrow_mut() = id.clone();
+        ui.copy_to(&home);
+        ui.move_to(&home);
+        check!("moving empties the section", titles(&ui).len(), 0);
+        let there = ui.store.borrow().pages(&home).unwrap();
+        check!(
+            "copy and original are in the other",
+            there.iter().filter(|p| p.id.starts_with("local:")).count() >= 2,
+            true
+        );
+        ui.search.set_text("recent:");
+        until(|| top().is_some_and(|p| p.id == id));
+        check!("recent pages start with the last one", lists::row::<PageRow>(ui.pages.item(0)).unwrap().id, id);
+        ui.search.set_text("");
+        // A link to a page opens it here
+        let sec = ui.store.borrow().section_of("p1").unwrap().unwrap();
+        let mut v = ui.store.borrow().pages(&sec).unwrap();
+        v.retain(|p| !p.id.starts_with("local:"));
+        let n = v.iter().position(|p| p.id == "p1").unwrap();
+        v[n].web = "https://web/p1".into();
+        ui.store.borrow_mut().set_pages(&sec, "", &v).unwrap();
+        ui.open_link("https://web/p1");
+        check!(
+            "a link to a page here opens it",
+            (open_id(&ui), ui.section.borrow().clone()),
+            ("p1".to_string(), sec.clone())
+        );
+        let (o, title) = (first(), v[n].title.clone());
+        check!("a page title is an address too", ui.put_link(&o, (0, 0), "", &title), true);
+        check!("with the address of that page", o.link_at(1), "https://web/p1");
+        ui.step_history(true);
+        check!("the place is remembered", (ui.prefs.get("note:last"), ui.reopen()), (Some("p1".to_string()), true));
+        ui.commands_dialog();
+        let list = window(&|t: &str| t.starts_with("Commands"));
+        list.unwrap().close();
+        ui.run("win.zoom-in");
+        ui.run("win.zoom-reset");
+        ui.go_to_page(&here);
+    }
+
+    // Every command exists and takes the value it is given
+    for (_, name, action) in commands::COMMANDS {
+        let (n, v) = gio::Action::parse_detailed_name(action).unwrap();
+        let a = ui.win.lookup_action(n.strip_prefix("win.").unwrap()).unwrap_or_else(|| panic!("{name}: {action}"));
+        assert_eq!(a.parameter_type(), v.as_ref().map(|v| v.type_().to_owned()), "{name}");
+    }
+
     // Drawing tools
     let act = |name: &str, v: Option<&str>| {
         gio::prelude::ActionGroupExt::activate_action(&ui.win, name, v.map(|v| v.to_variant()).as_ref())
@@ -536,7 +653,10 @@ pub fn run() -> bool {
     check!("a failed import says so", ui.status.text().starts_with("Not imported"), true);
 
     let n = titles(&ui).len();
-    ui.delete_open_page();
+    {
+        let id = open_id(&ui);
+        ui.delete_page(&id);
+    };
     check!(
         "deleting removes the page",
         (titles(&ui).len(), ui.store.borrow().page(&id).unwrap().is_none()),

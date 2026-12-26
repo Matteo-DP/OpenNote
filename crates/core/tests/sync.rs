@@ -5,7 +5,7 @@ use quire_core::{
     graph::Client,
     html,
     ink::{self, Stroke},
-    store::Store,
+    store::{NodeKind, Store},
     sync::*,
 };
 use std::{
@@ -32,6 +32,10 @@ struct Server {
     file_reads: usize,
     drop_ink: bool,
     made: usize,
+    /// Sections of pages outside "s".
+    homes: HashMap<String, String>,
+    nodes: Vec<(String, String)>,
+    no_links: bool,
 }
 
 impl Server {
@@ -108,19 +112,31 @@ impl Server {
                 r#"{"value":[{"id":"g2","displayName":"G2","sections":[{"id":"s2","displayName":"S2"}]}]}"#.into(),
             ),
             ("GET", ["sectionGroups", ..]) => (200, r#"{"value":[]}"#.into()),
-            ("GET", ["sections", "s2", "pages", ..]) => (200, r#"{"value":[]}"#.into()),
+            ("POST", ["notebooks" | "sectionGroups", ..]) => {
+                let name = serde_json::from_str::<serde_json::Value>(body).unwrap()["displayName"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                if name.contains('?') {
+                    return (400, r#"{"error":{"message":"bad name"}}"#.into());
+                }
+                self.nodes.push((path.to_string(), name.clone()));
+                (201, serde_json::json!({"id": format!("node{}", self.nodes.len()), "displayName": name}).to_string())
+            }
+            ("GET", ["sections", ..]) if self.no_links && path.contains("links") => (400, "{}".into()),
             ("GET", ["notebooks", ..]) => (
                 200,
                 r#"{"value":[{"id":"n","displayName":"N","sections":[],"sectionGroups":[{"id":"g","displayName":"G",
                 "sections":[{"id":"s","displayName":"S","lastModifiedDateTime":"1"}]}]}]}"#
                     .into(),
             ),
-            ("GET", ["sections", _, "pages", ..]) => {
+            ("GET", ["sections", sec, "pages", ..]) => {
                 let v: Vec<_> = self
                     .pages
                     .iter()
+                    .filter(|(id, _)| self.homes.get(*id).map_or("s", |h| h) == *sec)
                     .map(|(id, p)| {
-                        serde_json::json!({"id": id, "title": html::parse(&p.0).title, "level": 0, "order": 0,
+                        serde_json::json!({"links": {"oneNoteWebUrl": {"href": format!("https://web/{id}")}}, "id": id, "title": html::parse(&p.0).title, "level": 0, "order": 0,
                                            "lastModifiedDateTime": p.1.to_string()})
                     })
                     .collect();
@@ -172,9 +188,10 @@ impl Server {
                 self.patch(id, serde_json::from_str(&body).unwrap());
                 (204, String::new())
             }
-            ("POST", ["sections", _, "pages"]) => {
+            ("POST", ["sections", sec, "pages"]) => {
                 self.made += 1;
                 let id = format!("made{}", self.made);
+                self.homes.insert(id.clone(), sec.to_string());
                 let mut body = body.to_string();
                 // Store each data part as a resource, and point the page to it.
                 for n in 0.. {
@@ -294,6 +311,12 @@ impl Rig {
         let p = s.pages.get_mut("p").unwrap();
         assert!(p.0.contains(from));
         *p = (p.0.replace(from, to), p.1 + 1);
+    }
+    /// The mock never says that a section changed, so list it here.
+    fn fetch_again(&mut self) {
+        let list = self.w.client.pages(quire_core::graph::Priority::Interactive, "s").unwrap();
+        self.w.store.set_pages("s", "", &list).unwrap();
+        self.w.refresh().unwrap();
     }
     fn sync(&mut self) {
         for _ in 0..3 {
@@ -480,7 +503,7 @@ fn existing_handwriting_is_read() {
     r.sync();
     assert_eq!((r.server_ink("p"), r.server_ids()), (2, vec!["p".to_string()]));
     // Copying keeps the ink and leaves the original.
-    let c = r.w.store.copy_page("p").unwrap().unwrap();
+    let c = r.w.store.copy_page("p", None).unwrap().unwrap();
     assert!(r.w.store.can_ink(&c).unwrap());
 }
 
@@ -585,6 +608,96 @@ fn deleting_during_a_replacement_removes_both_versions() {
 }
 
 #[test]
+fn a_page_moves_to_another_section() {
+    let mut r = rig("move", BODY);
+    let id = r.w.store.create_page("s", "Lecture").unwrap();
+    r.draw(&id, |i| i.push(stroke(100)));
+    r.sync();
+    assert!(r.w.store.move_page("p", "s2").unwrap().is_none(), "made in OneNote: only a copy");
+    let new = r.w.store.move_page("made1", "s2").unwrap().unwrap();
+    let titles = |r: &Rig, s: &str| r.w.store.pages(s).unwrap().into_iter().map(|p| p.title).collect::<Vec<_>>();
+    assert_eq!((titles(&r, "s"), titles(&r, "s2")), (vec!["T".to_string()], vec!["Lecture".to_string()]));
+    assert_eq!(r.server_ids(), ["made1", "p"], "nothing is deleted before the new page is complete");
+    assert!(new.starts_with("local:"));
+    r.sync();
+    assert_eq!((r.server_ids(), r.server_ink("made2")), (vec!["made2".to_string(), "p".to_string()], 1));
+    assert_eq!((titles(&r, "s"), titles(&r, "s2")), (vec!["T".to_string()], vec!["Lecture".to_string()]));
+
+    // Changed elsewhere in the meantime: both stay.
+    r.w.store.move_page("made2", "s").unwrap().unwrap();
+    r.srv.lock().unwrap().pages.get_mut("made2").unwrap().1 += 1;
+    r.sync();
+    assert_eq!(r.server_ids(), ["made2", "made3", "p"]);
+
+    // Not sent yet: it just moves.
+    let id = r.w.store.create_page("s", "New").unwrap();
+    assert_eq!(r.w.store.move_page(&id, "s2").unwrap(), Some(id));
+    assert_eq!(titles(&r, "s2").len(), 2);
+}
+
+#[test]
+fn a_deleted_page_keeps_its_pictures() {
+    let mut r = rig("bin", BODY);
+    r.srv.lock().unwrap().files.insert("p-x".into(), "PICTURE".into());
+    let img = format!("<p id=\"b\">two</p><img id=\"i\" src=\"{}/v1.0/me/onenote/resources/p-x/$value\" />", r.url);
+    r.server_edit("<p id=\"b\">two</p>", &img);
+    r.fetch_again();
+    r.w.store.delete_page("p").unwrap();
+    r.sync();
+    assert!(r.server_ids().is_empty());
+    let gone = r.w.store.search("deleted:", "", 9).unwrap();
+    let d = r.doc(&gone[0].id);
+    let file = r.w.store.local_file(d.attachments()[0]).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"PICTURE");
+    r.w.store.sweep_files(std::time::Duration::ZERO).unwrap();
+    assert!(file.exists(), "the bin still needs it");
+    let id = r.w.store.revive(&gone[0].id, "s").unwrap().unwrap();
+    assert!(id.starts_with("local:"));
+    r.sync();
+    assert_eq!(r.server_ids(), ["made1"]);
+    assert_eq!(r.srv.lock().unwrap().files["made1-0"], "PICTURE");
+}
+
+#[test]
+fn a_version_is_kept_when_another_device_changes_a_page() {
+    let mut r = rig("versions", BODY);
+    r.server_edit("one", "changed");
+    r.fetch_again();
+    let v = r.w.store.search("versions:p", "", 9).unwrap();
+    assert_eq!(v.len(), 1);
+    assert!(r.doc(&v[0].id).plain().contains("one") && r.texts("p").contains(&"changed".to_string()));
+}
+
+#[test]
+fn sections_and_notebooks_can_be_made() {
+    let mut r = rig("make", BODY);
+    let nodes = r.w.store.nodes().unwrap();
+    let find = |id: &str| nodes.iter().find(|n| n.id == id);
+    r.w.make(None, NodeKind::Notebook, "Physics").unwrap();
+    r.w.make(find("n"), NodeKind::Section, "Optics").unwrap();
+    r.w.make(find("g"), NodeKind::Group, "Old").unwrap();
+    r.w.make(find("n"), NodeKind::Section, "What?").unwrap();
+    let made = |p: &str, n: &str| (p.to_string(), n.to_string());
+    let want = [
+        made("notebooks", "Physics"),
+        made("notebooks/n/sections", "Optics"),
+        made("sectionGroups/g/sectionGroups", "Old"),
+    ];
+    assert_eq!(r.srv.lock().unwrap().nodes, want);
+    let names: Vec<_> = r.w.store.nodes().unwrap().into_iter().map(|n| (n.name, n.parent)).collect();
+    assert!(names.contains(&made("Optics", "n")) && !names.contains(&made("What?", "n")));
+}
+
+#[test]
+fn page_addresses_are_read_and_not_required() {
+    let r = rig("links", BODY);
+    assert_eq!(r.w.store.links("p").unwrap().0, "https://web/p");
+    r.srv.lock().unwrap().no_links = true;
+    r.server_edit("one", "1");
+    r.w.client.pages(quire_core::graph::Priority::Interactive, "s").unwrap();
+}
+
+#[test]
 fn handwriting_waits_for_a_pause() {
     let mut r = rig("inkpause", BODY);
     let id = r.w.store.create_page("s", "Lecture").unwrap();
@@ -638,7 +751,7 @@ fn pictures_and_files_survive_copying_and_every_new_version() {
         res("b")
     );
     r.w.store.set_base("p", &html, "1").unwrap();
-    let id = r.w.store.copy_page("p").unwrap().unwrap();
+    let id = r.w.store.copy_page("p", None).unwrap().unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
     r.sync();
     assert_eq!(r.texts("made1"), ["text"]);
