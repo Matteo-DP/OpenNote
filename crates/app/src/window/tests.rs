@@ -491,6 +491,14 @@ pub fn run() -> bool {
         ui.go_to_page(&here);
     }
 
+    let empty = |ui: &Ui| {
+        let pages = ui.tabs.pages();
+        let kids = (0..pages.n_items()).filter_map(|i| pages.item(i).and_downcast::<gtk::StackPage>());
+        kids.filter(|p| p.child().downcast::<gtk::ScrolledWindow>().unwrap().child().is_none()).count()
+    };
+    until(|| empty(&ui) == 0);
+    check!("every toolbar gets its tools", empty(&ui), 0);
+
     // Paper, templates, settings and export
     {
         let here = open_id(&ui);

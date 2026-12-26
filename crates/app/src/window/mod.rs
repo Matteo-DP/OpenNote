@@ -486,6 +486,11 @@ impl Ui {
                     return glib::ControlFlow::Continue;
                 }
                 if let Some(path) = &ui.opts.screenshot {
+                    // A dialog, if one is open, or else this window.
+                    let all =
+                        gtk::Window::list_toplevels().into_iter().filter_map(|t| t.downcast::<gtk::Window>().ok());
+                    let top = all.filter(|t| t.is_mapped() && t != &ui.win).last();
+                    let w = top.as_ref().map_or(w.upcast_ref::<gtk::Widget>(), |t| t.upcast_ref());
                     let p = gtk::WidgetPaintable::new(Some(w));
                     let s = gtk::Snapshot::new();
                     p.snapshot(&s, w.width() as f64, w.height() as f64);

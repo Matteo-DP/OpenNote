@@ -50,6 +50,17 @@ impl Reader {
     }
 }
 
+/// Plain signs for lists and tasks, as they look on a page.
+fn marks(line: &str) -> String {
+    let body = line.trim_start();
+    let lead = &line[..line.len() - body.len()];
+    let signs = [("[x] ", "☑ "), ("[ ] ", "☐ "), ("- ", "• ")];
+    match signs.iter().find_map(|(a, b)| Some((b, body.strip_prefix(a)?))) {
+        Some((sign, rest)) => format!("{lead}{sign}{rest}"),
+        None => line.into(),
+    }
+}
+
 impl Ui {
     pub(super) fn open_reader(self: &Rc<Self>) -> Option<gtk::Window> {
         let d = self.current()?;
@@ -67,6 +78,8 @@ impl Ui {
             .left_margin(20)
             .right_margin(20)
             .build();
+        let text: Vec<String> = text.lines().map(marks).collect();
+        let text = text.join("\n");
         let b = view.buffer();
         b.create_tag(Some("all"), &[]);
         b.create_tag(Some("dim"), &[("foreground-rgba", &gdk::RGBA::new(0.5, 0.5, 0.5, 0.35))]);
@@ -139,5 +152,14 @@ impl Ui {
         w.add_controller(keys);
         w.present();
         Some(w)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn signs_become_marks() {
+        let m = super::marks;
+        assert_eq!((m("[x] a"), m("  - b"), m("a - b")), ("☑ a".into(), "  • b".into(), "a - b".into()));
     }
 }

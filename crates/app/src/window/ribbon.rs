@@ -111,15 +111,16 @@ impl Ui {
                 .build(),
         );
         self.tabs.set_hexpand(true);
-        for (name, strip) in [
-            ("Home", self.home_tab()),
-            ("Insert", self.insert_tab()),
-            ("Draw", self.draw_tab()),
-            ("View", self.view_tab()),
-        ] {
+        type Tools = fn(&Rc<Ui>) -> gtk::Box;
+        let tabs: [(&str, Tools); 4] = [
+            ("Home", |u| u.home_tab()),
+            ("Insert", |u| u.insert_tab()),
+            ("Draw", |u| u.draw_tab()),
+            ("View", |u| u.view_tab()),
+        ];
+        for (name, tools) in tabs {
             // Narrow windows scroll the tools instead of refusing to shrink.
             let s = gtk::ScrolledWindow::builder()
-                .child(&strip)
                 .vscrollbar_policy(gtk::PolicyType::Never)
                 .hscrollbar_policy(gtk::PolicyType::External)
                 .build();
@@ -137,6 +138,20 @@ impl Ui {
             ));
             s.add_controller(wheel);
             self.tabs.add_named(&s, Some(name));
+            // Only the open tab is needed for the first frame. The others are
+            // made when opened, or else shortly after.
+            let fill = glib::clone!(
+                #[weak(rename_to = ui)]
+                self,
+                #[weak]
+                s,
+                move || {
+                    if s.child().is_none() {
+                        s.set_child(Some(&tools(&ui)));
+                    }
+                }
+            );
+            glib::timeout_add_local_once(Duration::from_millis(400), fill.clone());
             let tab = gtk::Button::builder()
                 .label(name)
                 .css_classes(["flat", "tab"])
@@ -159,6 +174,7 @@ impl Ui {
                 move |t: &gtk::Stack| {
                     if t.visible_child_name().is_some_and(|n| n == name) {
                         tab.add_css_class("open");
+                        fill();
                     } else {
                         tab.remove_css_class("open");
                     }
