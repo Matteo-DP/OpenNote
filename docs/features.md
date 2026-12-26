@@ -1,0 +1,155 @@
+# Features of OneNote for the web, and where Quire stands
+
+The list the interface work goes through, area by area. Sources: Microsoft's help pages for the web version (shortcuts,
+tables, pictures, tags, search, differences from the desktop version), and general knowledge of the current web app for
+the parts those pages do not describe, mainly the Draw and View tabs. The second kind is marked °.
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Works, with tests |
+| 🔲 | To do |
+| 🏠 | Works on this computer only: the service has no way to store it |
+| ⛔ | Not possible for other apps, or deliberately left out; the reason is given |
+
+"New version" means the page is written again and checked before the old one goes (see `architecture.md`). It works for
+pages made in Quire; for pages made in OneNote, Quire offers a copy first.
+
+## 1. Window
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 1.1 | Dark mode for tools, lists and page° | 🔲 | Colours adapt on screen only; what is stored stays the same |
+| 1.2 | Tabs: File, Home, Insert, Draw, View | 🔲 | In the title bar, to save a row |
+| 1.3 | Single-line toolbar° | 🔲 | |
+| 1.4 | Hide the toolbar° | 🔲 | Click the open tab, or Ctrl+F1 |
+| 1.5 | Outline icons in one style° | 🔲 | Drawn for Quire |
+| 1.6 | Full page | ✅ | F11 |
+| 1.7 | Status without a bar | 🔲 | A note in the corner that goes away |
+| 1.8 | Keyboard shortcut overview | 🔲 | |
+| 1.9 | Autosave, undo, redo | ✅ | |
+| 1.10 | "Tell me" command search° | 🔲 | |
+
+## 2. Navigation
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 2.1 | Notebooks, section groups, sections, pages, subpages | ✅ | |
+| 2.2 | Show or hide the lists | ✅ | Also slides out at the left edge |
+| 2.3 | New page | ✅ | |
+| 2.4 | New section, section group, notebook | 🔲 | |
+| 2.5 | Rename a page | ✅ | By its title |
+| 2.6 | Rename, delete or move a section or notebook | ⛔ | The service has no such call |
+| 2.7 | Delete a page | ✅ | |
+| 2.8 | Menus on pages and sections (right click) | 🔲 | |
+| 2.9 | Copy or move a page to another section | 🔲 | New version in the other section |
+| 2.10 | Copy a link to a page | 🔲 | |
+| 2.11 | Open the page in OneNote or the browser | 🔲 | |
+| 2.12 | Sort pages by name or date° | 🏠 🔲 | |
+| 2.13 | Reorder pages, make a subpage | ⛔ | The service only reports order and level |
+| 2.14 | Section colours | 🏠 🔲 | Choose your own; OneNote's are not shared |
+| 2.15 | Recent pages° | 🏠 🔲 | |
+| 2.16 | Search in all notes, this notebook, this section, this page | 🔲 | All notes works |
+| 2.17 | Exact phrases in search | 🔲 | |
+| 2.18 | Mark what was found on the page | 🔲 | |
+| 2.19 | Next and previous page by keyboard | 🔲 | Ctrl+Page Up and Page Down |
+| 2.20 | Password-protected sections | ⛔ | The service does not hand them out |
+| 2.21 | Deleted notes° | 🏠 🔲 | Pages deleted here can be brought back |
+| 2.22 | Page versions | 🏠 🔲 | Versions seen on this computer |
+| 2.23 | Reopen where you left off | 🏠 🔲 | |
+
+## 3. Home: text
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 3.1 | Bold, italic, underline, strikethrough | ✅ | |
+| 3.2 | Subscript, superscript | 🔲 | Shown, but not yet settable |
+| 3.3 | Font and size | 🔲 | |
+| 3.4 | Text colour, highlight | 🔲 | |
+| 3.5 | Clear formatting | 🔲 | |
+| 3.6 | Styles: headings 1–6, title, quote, citation, code | 🔲 | Headings 1–3 work |
+| 3.7 | Bulleted and numbered lists | ✅ | |
+| 3.8 | Indent, outdent | 🔲 | In lists it works |
+| 3.9 | Align left, centre, right | 🔲 | |
+| 3.10 | Cut, copy, paste, paste as plain text | 🔲 | Text works; formatting is lost |
+| 3.11 | Format painter° | 🔲 | |
+| 3.12 | Tags, with Ctrl+1 to Ctrl+9, and removing them | 🔲 | To-do works |
+| 3.13 | Find tags | 🔲 | |
+| 3.14 | Spelling check | 🔲 | With hunspell, on this computer |
+| 3.15 | Find and replace on the page | 🔲 | |
+| 3.16 | Word count | 🔲 | |
+| 3.17 | Move a paragraph up or down | 🔲 | Alt+Shift+Up and Down |
+| 3.18 | Select paragraph, outline, page with Ctrl+A | 🔲 | |
+| 3.19 | Right-to-left text | ✅ | Follows the text |
+| 3.20 | Dictation, transcription | ⛔ | Microsoft's cloud speech service |
+| 3.21 | Copilot | ⛔ | Microsoft's service; not open to other apps |
+
+## 4. The page
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 4.1 | Click anywhere and type | 🔲 | New version |
+| 4.2 | Move and resize text boxes | 🔲 | New version |
+| 4.3 | Delete a text box | 🔲 | New version |
+| 4.4 | Page date under the title | 🔲 | |
+| 4.5 | Page grows as needed | ✅ | |
+| 4.6 | Several authors at once | ✅ | Changes are merged by paragraph |
+
+## 5. Insert
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 5.1 | Table | 🔲 | |
+| 5.2 | Edit tables: cells, rows, columns, shading, borders, alignment, Tab key | 🔲 | Shown only |
+| 5.3 | Picture from a file, by paste or by dropping | 🔲 | |
+| 5.4 | Resize, crop, rotate, describe or save a picture | 🔲 | |
+| 5.5 | Attach a file; save an attachment | 🔲 | Saving works |
+| 5.6 | PDF as pictures to write on | ✅ | |
+| 5.7 | Links: insert, edit, remove, open | 🔲 | Opening works |
+| 5.8 | Link to another page | 🔲 | |
+| 5.9 | Date and time | 🔲 | |
+| 5.10 | Symbols and emoji | 🔲 | |
+| 5.11 | Audio recording | 🔲 | As an attachment |
+| 5.12 | Online video | 🔲 | Shown as text now |
+| 5.13 | Equations | ⛔ | The service leaves them out of what it hands over and has no way to send them |
+| 5.14 | Forms, meeting details, Loop, stickers | ⛔ | Other Microsoft services |
+
+## 6. Draw
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 6.1 | Pens and highlighters with colour and thickness | ✅ | |
+| 6.2 | Add, change and remove pens | ✅ | |
+| 6.3 | Eraser: whole strokes | ✅ | |
+| 6.4 | Eraser: parts of strokes, with sizes° | 🔲 | |
+| 6.5 | Lasso: select, move, delete° | 🔲 | |
+| 6.6 | Copy, paste, recolour, resize selected ink° | 🔲 | |
+| 6.7 | Shapes: line, arrow, rectangle, ellipse, triangle, axes° | 🔲 | |
+| 6.8 | Ink to shape° | 🔲 | |
+| 6.9 | Ruler or straight lines° | 🔲 | |
+| 6.10 | Insert or remove space° | 🔲 | |
+| 6.11 | Draw with mouse or touch | ✅ | |
+| 6.12 | Pen pressure | ✅ | |
+| 6.13 | Ink to text, ink to maths° | ⛔ | Needs a recogniser; none good enough runs offline on Linux |
+| 6.14 | Ink replay° | 🔲 | |
+
+## 7. View
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 7.1 | Zoom, fit to width | ✅ | |
+| 7.2 | Page colour° | 🏠 🔲 | |
+| 7.3 | Rule lines and grid° | 🏠 🔲 | |
+| 7.4 | Immersive reader° | 🔲 | Large text, spacing, one line at a time |
+| 7.5 | Show authors | ⛔ | The service does not report who wrote what |
+| 7.6 | Page background light or dark° | 🔲 | |
+
+## 8. File
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 8.1 | Print, export as PDF | 🔲 | |
+| 8.2 | Export as HTML or text | 🔲 | |
+| 8.3 | Page templates | 🏠 🔲 | |
+| 8.4 | Share a notebook | ⛔ | Needs rights to all your files; open it in the browser instead (2.11) |
+| 8.5 | Sync now | ✅ | |
+| 8.6 | Settings: default font | 🏠 🔲 | |
