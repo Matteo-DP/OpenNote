@@ -223,6 +223,20 @@ pub fn run() -> bool {
         ui.step_history(true);
     }
 
+    // Spelling, with answers as hunspell gives them
+    let was = text();
+    first().buffer().insert(&mut first().buffer().start_iter(), "helo world ");
+    ui.spell_with(&[("helo", Some(vec!["hello", "help"])), ("world", None)]);
+    let wrong = || first().buffer().start_iter().tags().iter().any(|t| t.name().as_deref() == Some("x:wrong"));
+    check!("a wrong word is marked", wrong(), true);
+    check!("a right click offers corrections", ui.context_menu(&first(), 2).n_items(), 2);
+    ui.correct("hello");
+    check!("a correction replaces it", (text().starts_with("hello world "), wrong()), (true, false));
+    while text() != was {
+        ui.step_history(true);
+    }
+    ui.set_dictionary("");
+
     // One history for everything
     let o = || ui.page.borrow().as_ref().unwrap().outlines().next().unwrap().clone();
     let (text, inks) = (

@@ -280,6 +280,9 @@ impl Ui {
         act("find-close", &[], |u| u.close_find());
         act("replace-one", &[], |u| u.replace_one());
         act("replace-all", &[], |u| u.replace_all());
+        act("next-wrong", &["<Alt>F7"], |u| u.next_wrong());
+        act_on("correct", Ui::correct);
+        act_on("learn", |u, w| u.learn(w));
         act("words", &[], |u| u.count_words());
         act("paste-plain", &["<Ctrl><Shift>v"], |u| u.paste(true));
         act("paste", &[], |u| u.paste(false));
@@ -296,6 +299,14 @@ impl Ui {
             move |_, v| ui.set_scope(v.and_then(|v| v.str()).unwrap_or("all"))
         ));
         ui.win.add_action(&scope);
+        let dict = ui.prefs.get("dictionary").unwrap_or_default();
+        let dict = gio::SimpleAction::new_stateful("dictionary", Some(glib::VariantTy::STRING), &dict.to_variant());
+        dict.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |_, v| ui.set_dictionary(v.and_then(|v| v.str()).unwrap_or_default())
+        ));
+        ui.win.add_action(&dict);
         ui.set_scope(&ui.prefs.get("search-in").unwrap_or_else(|| "all".into()));
         act("find", &["<Ctrl>e"], |u| {
             if u.drawer.state() == Lists::Hidden {

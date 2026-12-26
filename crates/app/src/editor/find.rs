@@ -12,8 +12,7 @@ impl Outline {
         if n.is_empty() {
             return vec![];
         }
-        let b = self.buffer();
-        let text = lower(&b.slice(&b.start_iter(), &b.end_iter(), true));
+        let text = lower(&self.all_text());
         let (mut v, mut at) = (vec![], 0);
         while at + n.len() <= text.len() {
             if text[at..at + n.len()] == n[..] {
@@ -24,6 +23,12 @@ impl Outline {
             }
         }
         v
+    }
+
+    /// All text; a picture or table counts as one character.
+    pub fn all_text(&self) -> String {
+        let b = self.buffer();
+        b.slice(&b.start_iter(), &b.end_iter(), true).into()
     }
 
     /// Mark text on screen only. Replaces earlier marks of this kind.

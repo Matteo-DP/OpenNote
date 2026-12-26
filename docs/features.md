@@ -74,7 +74,7 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 3.11 | Format painter° | ✅ | |
 | 3.12 | Tags, with Ctrl+1 to Ctrl+9, and removing them | ✅ | |
 | 3.13 | Find tags | ✅ | Tags › Find tagged notes, or search for `tag:question` |
-| 3.14 | Spelling check | 🔲 | With hunspell, on this computer |
+| 3.14 | Spelling check | ✅ | View › Spelling. With hunspell, on this computer; needs a dictionary such as hunspell-en_us |
 | 3.15 | Find and replace on the page | ✅ | |
 | 3.16 | Word count | ✅ | |
 | 3.17 | Move a paragraph up or down | ✅ | Alt+Shift+Up and Down |

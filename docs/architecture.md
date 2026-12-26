@@ -17,6 +17,7 @@
       editor.rs   one text outline; table.rs is a table in it, with an outline per cell
       ink.rs      the handwriting layer
       drawer.rs   the sliding lists; zoom.rs scales the page
+      spell.rs    spelling, through the hunspell program
       window/     the main window, one file per subject
 
 ## Flow

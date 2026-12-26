@@ -231,6 +231,8 @@ impl Ui {
         );
         s.append(&worded("fit", "Fit width", "Fit the page to the window", "win.zoom-fit"));
         s.append(&divider());
+        s.append(&self.spelling_menu());
+        s.append(&divider());
         let dark =
             choice("moon", "Dark page. Off: white paper, with colours as they are stored", "win.dark-page", None);
         dark.set_child(Some(&labelled("moon", "Dark page")));

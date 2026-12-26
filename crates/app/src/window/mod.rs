@@ -14,6 +14,7 @@ mod paths;
 mod pen;
 mod pens;
 mod ribbon;
+mod spelling;
 pub mod tests;
 mod view;
 
@@ -132,6 +133,7 @@ pub struct Ui {
     /// The toolbar is about to follow the cursor.
     format_due: Cell<bool>,
     finder: find::FindBar,
+    spelling: spelling::Spelling,
     /// Look being copied by the format painter.
     brush: RefCell<Option<Brush>>,
     /// Pictures of the open page, ready to draw.
@@ -257,6 +259,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         format_due: Cell::default(),
         brush: RefCell::default(),
         finder: find::FindBar::new(),
+        spelling: Default::default(),
         textures: RefCell::default(),
         waiting: RefCell::default(),
         saves: RefCell::default(),
@@ -300,6 +303,10 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
     } else {
         ui.status.set_text("Not connected");
         ui.empty("Connect a Microsoft account from the menu to see your notebooks.");
+    }
+
+    if ui.prefs.get("dictionary").is_some() {
+        ui.start_spelling();
     }
 
     ui.win.connect_close_request(glib::clone!(

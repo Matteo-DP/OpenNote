@@ -146,6 +146,10 @@ impl Ui {
                     }
                 }
             }),
+            menu: Box::new({
+                let weak = weak.clone();
+                move |o, at| weak.upgrade().map(|ui| ui.context_menu(o, at)).unwrap_or_default()
+            }),
             focused: Box::new(move |o| {
                 if let Some(ui) = weak.upgrade() {
                     if let Some(p) = &*ui.page.borrow() {
@@ -163,7 +167,6 @@ impl Ui {
                     ui.show_format();
                 }
             }),
-            cell_menu: insert::table_menu(),
         });
         let table = gtk::TextTagTable::new();
         let mut parts = vec![];
@@ -246,6 +249,7 @@ impl Ui {
         *self.page.borrow_mut() = Some(Open { id: id.into(), prev: doc, title, parts, ink: Some(ink), dirty: false });
         self.apply_tool();
         self.show_format();
+        self.check_spelling();
         self.place_pictures();
     }
 
@@ -451,6 +455,7 @@ impl Ui {
                     move || {
                         ui.timer.take();
                         ui.pause();
+                        ui.check_spelling();
                         ui.save();
                     }
                 ),

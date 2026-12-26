@@ -8,6 +8,7 @@ mod ink;
 mod ink_tests;
 mod paper;
 mod prefs;
+mod spell;
 mod table;
 mod window;
 mod zoom;

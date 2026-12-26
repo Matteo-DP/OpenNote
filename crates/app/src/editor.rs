@@ -57,9 +57,9 @@ pub struct State {
 }
 
 /// What an outline needs from the page around it.
+#[allow(clippy::type_complexity)] // the names say what they are
 pub struct Hooks {
     /// The widget for a unit that is not text.
-    #[allow(clippy::type_complexity)]
     pub embed: Box<dyn Fn(&Unit, &View) -> gtk::Widget>,
     /// A text box or cell was made.
     pub created: Box<dyn Fn(&Outline)>,
@@ -69,8 +69,8 @@ pub struct Hooks {
     pub moved: Box<dyn Fn(&Outline)>,
     /// Called before and after a change that is a step of its own in undo.
     pub reshaped: Box<dyn Fn()>,
-    /// Added to the right-click menu of table cells.
-    pub cell_menu: gtk::gio::Menu,
+    /// Added to the right-click menu for a place in the text.
+    pub menu: Box<dyn Fn(&Outline, i32) -> gtk::gio::Menu>,
 }
 
 impl Hooks {
@@ -82,7 +82,7 @@ impl Hooks {
             focused: Box::new(|_| {}),
             moved: Box::new(|_| {}),
             reshaped: Box::new(|| {}),
-            cell_menu: gtk::gio::Menu::new(),
+            menu: Box::new(|_, _| gtk::gio::Menu::new()),
         }
     }
 }
@@ -445,7 +445,6 @@ impl Outline {
             view.add_css_class("outline");
         } else {
             view.set_width_request(60);
-            view.set_extra_menu(Some(&hooks.cell_menu));
         }
         let st = Rc::new(State { place: Cell::new((item.x, item.y, item.w)), parent, ..State::default() });
         let _ = st.hooks.set(hooks.clone());
@@ -757,6 +756,18 @@ impl Outline {
             }
         });
         self.view.add_controller(click);
+
+        let me = self.downgrade();
+        let ask = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+        ask.set_propagation_phase(gtk::PropagationPhase::Capture);
+        ask.connect_pressed(move |_, _, x, y| {
+            let Some(o) = me.upgrade() else { return };
+            let (bx, by) = o.view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+            let at = o.view.iter_at_location(bx, by).map_or(-1, |i| i.offset());
+            let menu = (o.st.hooks.get().unwrap().menu)(&o, at);
+            o.view.set_extra_menu(Some(&menu));
+        });
+        self.view.add_controller(ask);
 
         // Say what a tag in the margin means.
         let me = self.downgrade();

@@ -44,6 +44,7 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Ctrl+1 to 9 | Tags: to do, important, question, … |
 | Ctrl+Alt+1 to 6 | Headings |
 | Ctrl+Shift+V | Paste without formatting |
+| Alt+F7 | Next spelling mistake |
 | Ctrl+Space | Clear formatting |
 | Ctrl+Shift+C | Copy a look, then select the text to give it to |
 | Alt+Shift+Up / Down | Move the paragraph |
