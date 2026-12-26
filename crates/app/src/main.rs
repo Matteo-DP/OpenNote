@@ -1,4 +1,5 @@
 //! Quire: a native Linux client for OneNote notebooks.
+mod check;
 mod editor;
 mod editor_tests;
 mod ink;
@@ -33,6 +34,7 @@ Usage: quire [OPTIONS]
   --page N             open the Nth page of the first section (from 0)
   --timing             print startup and page-open times
   --screenshot FILE    save the window as a PNG and exit
+  --ink-check          test handwriting on your account, on a new page
   --self-test          run the interface checks and exit";
 
 fn main() -> glib::ExitCode {
@@ -47,6 +49,15 @@ fn main() -> glib::ExitCode {
             "--bulk" => o.bulk = args.next().and_then(|n| n.parse().ok()).unwrap_or(5000),
             "--screenshot" => o.screenshot = args.next().map(PathBuf::from),
             "--self-test" => test = true,
+            "--ink-check" => {
+                return match check::run() {
+                    Ok(()) => glib::ExitCode::SUCCESS,
+                    Err(e) => {
+                        eprintln!("quire: {e}");
+                        glib::ExitCode::FAILURE
+                    }
+                };
+            }
             _ => {
                 println!("{HELP}");
                 return if a == "--help" || a == "-h" { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };
