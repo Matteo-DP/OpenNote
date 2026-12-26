@@ -1,0 +1,20 @@
+# Testing
+
+    scripts/check.sh      formatting, lints and every test; run it before each commit
+
+| Subject | Where |
+|---|---|
+| HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
+| Sync end to end: edits, conflicts, handwriting, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service |
+| Editor, handwriting layer, window | `quire --self-test`, run headless by `crates/app/tests/ui.rs` |
+| Speed | `cargo run --release -p quire-core --example bench`, and `quire --bulk 5000 --timing` |
+
+The interface tests use GTK's Broadway backend, so `gtk4-broadwayd` must be installed (it is part of GTK 4).
+Tests never use the network, the system keyring or your notes.
+
+## Not covered automatically
+
+- A physical pen: tests call the layer that the pen events feed into.
+- The real service. The imitation follows `service.md`; when the service surprises us, first teach the imitation
+  the same behaviour, then fix the code.
+- File and message dialogs. The actions behind them are tested where they can lose data.

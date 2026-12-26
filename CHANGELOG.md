@@ -1,0 +1,8 @@
+# Changelog
+
+## Unreleased
+
+- Browse, search and edit notebooks offline; edits are merged and sent in the background.
+- Read handwriting, and write it with a pen or the mouse on pages made in Quire.
+- Create, copy and delete pages; view pictures and tables; save attachments.
+- Sample notebook (`--demo`) that never touches a real account.

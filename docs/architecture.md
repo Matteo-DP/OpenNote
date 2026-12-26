@@ -1,0 +1,50 @@
+# Architecture
+
+    crates/core   everything without a user interface; no GTK, no unsafe code
+      doc.rs      page model: outlines made of units (a paragraph, heading or list), and strokes
+      html.rs     OneNote page HTML to the model and back
+      ink.rs      strokes, InkML, and merging handwriting
+      merge.rs    three-way merge, and planning the smallest update
+      store.rs    SQLite store and full-text search
+      auth.rs     sign-in (authorization code with PKCE) and token storage
+      graph.rs    Microsoft Graph client and request budget
+      sync.rs     the two background threads
+      demo.rs     sample notebook and generated data
+    crates/app    the GTK 4 interface
+      editor.rs   one text outline
+      ink.rs      the handwriting layer
+      window/     the main window, one file per subject
+
+## Flow
+
+The interface reads and writes only the local store. An edit is saved there within 400 ms and then sent by a
+background thread. Downloads go into the store, and the interface is told what changed. Nothing in the interface
+waits for the network.
+
+Two threads share one client. `sync-user` serves what the user is waiting for; `sync-back` keeps the store up to
+date. Background work may use 240 of the 400 requests allowed per hour, so opening a page always finds room.
+
+## A page in the store
+
+| Column | Meaning |
+|---|---|
+| `base` | what the server last had |
+| `local` | edits not sent yet |
+| `pushed` | what we sent and have not seen come back |
+| `sent_over` | the server copy just before an update; when it differs, the update has landed |
+| `owned` | server timestamp of a page Quire wrote completely; empty if anyone else changed it |
+| `supersedes` | older version to delete once this one is verified |
+
+## Rules that protect notes
+
+1. **Never rewrite what is not understood.** A block with an unknown element, attribute or entity becomes opaque:
+   shown, never edited, never sent.
+2. **Never overwrite someone else's edit.** If a paragraph changed on both sides, both versions stay.
+3. **Never delete before verifying.** Handwriting needs a new page version. The old one is deleted only after every
+   stroke and word is read back, and only if nobody else changed it.
+4. **Unsent edits outlive everything**: lists, sections, restarts and failed requests. Only signing out drops them,
+   after a warning.
+5. **Credentials go to one origin.** The access token is never sent outside Microsoft Graph. Only the application
+   itself uses the system keyring; tests and sample notebooks use `Tokens::file_only`.
+
+Each rule has tests; keep it that way.

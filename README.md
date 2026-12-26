@@ -1,0 +1,84 @@
+# Quire
+
+A fast, native Linux client for OneNote notebooks. Rust, GTK 4, SQLite; no web view.
+
+Quire is an independent project. It is not made or endorsed by Microsoft; OneNote is a Microsoft trademark.
+
+## Try it
+
+    cargo run --release -p quire -- --demo     # sample notebook, fully offline
+
+## Connect your account
+
+Microsoft only allows OneNote access through a registered app, so you need a free registration:
+
+1. Open <https://entra.microsoft.com>, then **App registrations**, **New registration**.
+2. Choose *Accounts in any organizational directory and personal Microsoft accounts*.
+3. Add a redirect URI of type **Mobile and desktop applications**: `http://localhost`.
+4. Under **API permissions**, add the delegated Microsoft Graph permission `Notes.ReadWrite`.
+5. Copy the **Application (client) ID**, start Quire, and choose **Connect account…** in the menu.
+
+If the app is registered for one organisation only, also enter its domain (such as `example.org`) when connecting.
+
+If the app is registered for one organisation only, also fill in that organisation (its domain or tenant ID) when
+connecting. There is no client secret. A work or school tenant may require an administrator to approve the app.
+
+## Install
+
+    cargo build --release
+    install -Dm755 target/release/quire ~/.local/bin/quire
+    install -Dm644 quire.desktop ~/.local/share/applications/io.github.nekros.Quire.desktop
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+N | New page |
+| Ctrl+F or Ctrl+E | Search all notes |
+| Ctrl+B / I / U | Bold, italic, underline |
+| Ctrl+. and Ctrl+/ | Bulleted and numbered list |
+| Tab / Shift+Tab | Indent in a list |
+| Ctrl+1 | To-do: off, open, done |
+| Ctrl+Alt+1 / 2 / 3 | Headings |
+| Ctrl+Shift+N | Normal text |
+| Ctrl+click | Open a link |
+| F5 | Sync now |
+
+## Handwriting
+
+A pen draws straight away, with pressure; its eraser end erases. The **Pen** menu has colours, a highlighter, an
+eraser and drawing with the mouse (Ctrl+D). Ctrl+Z undoes.
+
+Microsoft documents two calls, both as beta: reading a page's strokes, and creating a *new* page with strokes. There
+is no documented way to change the strokes on an existing page. So:
+
+- **Pages made in Quire** can be written on freely. After 45 seconds without edits Quire creates a new version, checks
+  that every stroke and word arrived, and only then deletes the old version. Links to the page and its version history
+  do not survive this.
+- **Pages made in OneNote** show their handwriting, but to write on one you make a copy. The original is not touched.
+- If a page also changed on another device, both versions are kept.
+- Microsoft notes that some ink from the Windows desktop app is not returned. Such strokes are missing in Quire, and
+  the page may not say so.
+
+Run this once after connecting. It makes one test page and reports what your account really supports:
+
+    quire --ink-check
+
+## Limits set by the service
+
+- **Handwriting uses a beta interface**; see below.
+- **Paragraphs cannot be deleted**, only emptied, so a deleted paragraph can come back as a blank line.
+- **400 requests an hour per user.** Large notebooks take several hours to download in full the first time. Pages you open go first.
+- Sections cannot be reordered, and new outlines cannot be placed freely on an existing page.
+
+## Not built yet
+
+Editing tables, adding images or files, moving pages, creating notebooks and sections, zoom, shared notebooks
+from other people, and undo for formatting (undo covers text).
+
+## Documentation
+
+- [Architecture](docs/architecture.md): how the parts fit together, and the rules that protect notes
+- [What the service does](docs/service.md): Microsoft's limits and undocumented behaviour, with how we know
+- [Testing](docs/testing.md): what is covered, how to run it, and what is not covered
+- [Contributing](CONTRIBUTING.md) and [Changelog](CHANGELOG.md)
