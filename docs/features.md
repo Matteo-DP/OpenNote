@@ -28,6 +28,7 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 1.8 | Keyboard shortcut overview | ✅ | F1, together with the command search |
 | 1.9 | Autosave, undo, redo | ✅ | |
 | 1.10 | "Tell me" command search° | ✅ | F1 or Alt+Q |
+| 1.11 | Sizes, hidden tools, bars that hide by themselves | ✅ | File › Customise; not in OneNote |
 
 ## 2. Navigation
 
@@ -138,7 +139,7 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 |---|---|---|---|
 | 7.1 | Zoom, fit to width | ✅ | |
 | 7.2 | Page colour° | 🏠 ✅ | Kept on this computer; OneNote does not share it |
-| 7.3 | Rule lines and grid° | 🏠 ✅ | Three line and three grid sizes. Kept on this computer |
+| 7.3 | Rule lines and grid° | 🏠 ✅ | Three line and three grid sizes, per page or for all pages. Kept on this computer |
 | 7.4 | Immersive reader° | ✅ | Text size, spacing, one line at a time, three papers. Typed text only |
 | 7.5 | Show authors | ⛔ | The service does not report who wrote what |
 | 7.6 | Switch the page between dark and light° | ✅ | |
@@ -152,4 +153,4 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 8.3 | Page templates | 🏠 ✅ | Five given, and your own |
 | 8.4 | Share a notebook | ⛔ | Needs rights to all your files; open it in the browser instead (2.11) |
 | 8.5 | Sync now | ✅ | |
-| 8.6 | Settings: default font | 🏠 ✅ | Font, size and lines for new pages |
+| 8.6 | Settings: default font | 🏠 ✅ | Font and size for new pages; lines for all pages are 7.3 |

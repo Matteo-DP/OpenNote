@@ -134,10 +134,10 @@ impl Ui {
             .always_show_arrow(true)
             .css_classes(["flat", "tool"])
             .build();
-        s.append(&font);
+        self.put(&s, "font", &font);
         let sizes: Vec<_> = SIZES.iter().map(|n| (*n, format!("win.size::{n}"))).collect();
         let sizes = menu(&sizes.iter().map(|(n, a)| (*n, a.as_str())).collect::<Vec<_>>());
-        s.append(&drop_down(&self.shown.size, "Size", &sizes));
+        self.put(&s, "size", &drop_down(&self.shown.size, "Size", &sizes));
         line();
         for (name, tip, act) in [
             ("bold", "Bold (Ctrl+B)", "win.bold"),
@@ -147,23 +147,23 @@ impl Ui {
             ("sub", "Subscript (Ctrl+=)", "win.sub"),
             ("sup", "Superscript (Ctrl+Shift+=)", "win.sup"),
         ] {
-            s.append(&choice(name, tip, act, None));
+            self.put(&s, name, &choice(name, tip, act, None));
         }
         line();
-        s.append(&button("highlight", "Highlight in the last colour (Ctrl+Shift+H)", "win.mark"));
-        s.append(&arrow(&colours(&MARKS, "No highlight", "win.mark-colour"), "Highlight colour"));
-        s.append(&button("text-colour", "Text in the last colour", "win.recolour"));
-        s.append(&arrow(&colours(&COLOURS, "Automatic", "win.text-colour"), "Text colour"));
-        s.append(&button("clear", "Clear formatting (Ctrl+Space)", "win.clear"));
-        s.append(&choice("paint", "Copy the look: click here, then select text", "win.painter", None));
+        self.put(&s, "highlight", &button("highlight", "Highlight in the last colour (Ctrl+Shift+H)", "win.mark"));
+        self.put(&s, "highlight", &arrow(&colours(&MARKS, "No highlight", "win.mark-colour"), "Highlight colour"));
+        self.put(&s, "text-colour", &button("text-colour", "Text in the last colour", "win.recolour"));
+        self.put(&s, "text-colour", &arrow(&colours(&COLOURS, "Automatic", "win.text-colour"), "Text colour"));
+        self.put(&s, "clear", &button("clear", "Clear formatting (Ctrl+Space)", "win.clear"));
+        self.put(&s, "paint", &choice("paint", "Copy the look: click here, then select text", "win.painter", None));
         line();
-        s.append(&choice("bullets", "Bulleted list (Ctrl+.)", "win.bullet", None));
-        s.append(&choice("numbers", "Numbered list (Ctrl+/)", "win.number", None));
-        s.append(&button("outdent", "Less indent in a list (Alt+Shift+Left)", "win.outdent"));
-        s.append(&button("indent", "More indent in a list (Alt+Shift+Right)", "win.indent"));
+        self.put(&s, "bullets", &choice("bullets", "Bulleted list (Ctrl+.)", "win.bullet", None));
+        self.put(&s, "numbers", &choice("numbers", "Numbered list (Ctrl+/)", "win.number", None));
+        self.put(&s, "outdent", &button("outdent", "Less indent in a list (Alt+Shift+Left)", "win.outdent"));
+        self.put(&s, "indent", &button("indent", "More indent in a list (Alt+Shift+Right)", "win.indent"));
         for (name, tip) in [("left", "Align left (Ctrl+L)"), ("centre", "Centre"), ("right", "Align right (Ctrl+R)")] {
             let to = if name == "centre" { "center" } else { name };
-            s.append(&choice(name, tip, "win.align", Some(to)));
+            self.put(&s, "align", &choice(name, tip, "win.align", Some(to)));
         }
         line();
         let looks = ribbon::sections(&[
@@ -183,9 +183,9 @@ impl Ui {
                 ("Code", "win.look::code"),
             ],
         ]);
-        s.append(&drop_down(&self.shown.look, "Style of the paragraph", &looks));
+        self.put(&s, "look", &drop_down(&self.shown.look, "Style of the paragraph", &looks));
         line();
-        s.append(&ribbon::worded("todo", "To do", "To-do (Ctrl+1)", "win.tag::to-do"));
+        self.put(&s, "todo", &ribbon::worded("todo", "To do", "To-do (Ctrl+1)", "win.tag::to-do"));
         let edit = ribbon::sections(&[
             &[
                 ("Cut", "win.cut"),
@@ -197,9 +197,13 @@ impl Ui {
             &[("Move paragraph up", "win.line-up"), ("Move paragraph down", "win.line-down")],
             &[("Word count", "win.words")],
         ]);
-        s.append(&drop_down(&ribbon::labelled("tag", "Tags"), "Tag these lines, or find tagged ones", &tag_menu()));
+        self.put(
+            &s,
+            "tags",
+            &drop_down(&ribbon::labelled("tag", "Tags"), "Tag these lines, or find tagged ones", &tag_menu()),
+        );
         line();
-        s.append(&drop_down(&gtk::Label::new(Some("Edit")), "Clipboard, finding and counting", &edit));
+        self.put(&s, "edit", &drop_down(&gtk::Label::new(Some("Edit")), "Clipboard, finding and counting", &edit));
         s
     }
 

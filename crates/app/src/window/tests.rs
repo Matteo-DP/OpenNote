@@ -574,6 +574,107 @@ pub fn run() -> bool {
         ui.set_look("paper", "");
     }
 
+    // Lines for all pages, and pages that differ
+    {
+        let here = open_id(&ui);
+        let lines = |ui: &Ui| {
+            let sheet = ui.ink().and_then(|i| i.parent()).and_downcast::<crate::sheet::Sheet>();
+            sheet.map(|s| s.lines()).unwrap_or_default()
+        };
+        ui.set_look("lines", "default");
+        ui.set_default_lines("grid");
+        check!("a page follows the lines of all pages", lines(&ui), "grid");
+        ui.set_look("lines", "");
+        check!("a page can be without", lines(&ui), "");
+        ui.set_look("lines", "college");
+        ui.set_default_lines("");
+        check!("or have its own", lines(&ui), "college");
+        ui.set_default_lines("grid");
+        ui.open_page("p1");
+        check!("other pages open with the default", lines(&ui), "grid");
+        ui.open_page(&here);
+        check!("and this one with its own", lines(&ui), "college");
+        ui.set_default_lines("");
+        ui.set_look("lines", "default");
+    }
+
+    // Customising the window
+    {
+        let known: HashSet<_> = custom::PARTS.iter().flat_map(|p| p.1).map(|p| p.0).collect();
+        let styled = HashSet::from(["tints", "date", "scroll-bars", "window-buttons", "page-bar"]);
+        check!("everything that can be hidden is there", &ui.made_parts() | &styled, known);
+        let dividers = |ui: &Ui| {
+            let strip = ui.shown_strip("Insert");
+            let mut kids = vec![];
+            let mut next = strip.first_child();
+            while let Some(w) = next {
+                next = w.next_sibling();
+                kids.extend(w.get_visible().then(|| w.is::<gtk::Separator>()));
+            }
+            kids
+        };
+        let before = dividers(&ui);
+        for id in ["page", "link", "clock", "symbols", "record", "video"] {
+            ui.hide(id, true);
+        }
+        check!("hidden tools take their dividers along", dividers(&ui), [false, false, true, false, false, false]);
+        ui.hide("tab:Home", true);
+        ui.tabs.set_visible_child_name("View");
+        ui.hide("tab:View", true);
+        check!("a hidden tab closes", ui.tabs.visible_child_name().unwrap(), "Insert");
+        ui.hide("search", true);
+        ui.hide("pages", true);
+        let shown = |ui: &Ui| (ui.search.get_visible(), ui.custom.columns.end_child().unwrap().get_visible());
+        check!("the search and pages hide", shown(&ui), (false, false));
+        ui.search.set_text("hut");
+        until(|| shown(&ui).0);
+        check!("but show while searching", shown(&ui), (true, true));
+        ui.search.set_text("");
+        until(|| !shown(&ui).0);
+        check!("and hide again", shown(&ui), (false, false));
+
+        ui.switch("auto-tools", true);
+        check!("floating tools start hidden", (ui.custom.floating.get(), ui.ribbon.reveals_child()), (true, false));
+        ui.tools_pointer(1.0, false);
+        until(|| ui.ribbon.reveals_child());
+        check!("they come out at the top", ui.ribbon.reveals_child(), true);
+        ui.tools_pointer(900.0, true);
+        run_for(500);
+        check!("stay while something is dragged", ui.ribbon.reveals_child(), true);
+        ui.tools_pointer(900.0, false);
+        until(|| !ui.ribbon.reveals_child());
+        check!("and go away", (ui.ribbon.reveals_child(), ui.prefs.is("ribbon-hidden")), (false, false));
+        ui.switch("auto-tools", false);
+        check!("fixed tools show", (ui.custom.floating.get(), ui.ribbon.reveals_child()), (false, true));
+        ui.switch("bare-full", true);
+        ui.toggle_full_page();
+        let full = ui.custom.floating.get();
+        ui.toggle_full_page();
+        check!("a full page can do without tools", (full, ui.custom.floating.get()), (true, false));
+        ui.switch("edge", false);
+        ui.switch("auto-lists", true);
+        ui.drawer.pointer_at(1.0, false);
+        run_for(200);
+        check!("lists can ignore the edge", ui.drawer.state(), Lists::Hidden);
+
+        ui.use_preset("Large");
+        ui.set_size("lists", 5000);
+        check!("sizes stay within limits", (ui.size("icons"), ui.size("lists"), ui.drawer.width()), (26, 700, 700));
+        ui.customise();
+        ui.keep_widths();
+        ui.reset_custom();
+        check!(
+            "resetting brings everything back",
+            (dividers(&ui) == before, shown(&ui), ui.size("icons"), ui.drawer.width(), ui.drawer.state()),
+            (true, (true, true), 20, 360, Lists::Docked)
+        );
+        check!("and leaves nothing behind", ui.prefs.get("ui:icons").or(ui.prefs.get("hide:page")).is_none(), true);
+        ui.close_customise();
+        // Animations are off in these checks.
+        ui.win.settings().set_gtk_enable_animations(false);
+        ui.open_page(&id);
+    }
+
     // Every command exists and takes the value it is given
     for (_, name, action) in commands::COMMANDS {
         let (n, v) = gio::Action::parse_detailed_name(action).unwrap();
@@ -933,5 +1034,14 @@ fn slides(ui: &Rc<Ui>) -> bool {
     check!("and stay off", ui.in_slides(), false);
     ui.switch_slides(true);
     check!("until turned on again", ui.in_slides(), true);
+    ui.hide("page-bar", true);
+    ui.slide_action("next");
+    check!("the page bar can be hidden", ui.slides.bar.get_visible(), false);
+    ui.hide("page-bar", false);
+    check!("and brought back", ui.slides.bar.get_visible(), true);
+    let z = ui.desk.level();
+    ui.set_size("zoom", 200);
+    check!("the start zoom leaves slides fitted", (ui.desk.level(), ui.slides.fit.get()), (z, slides::Fit::Page));
+    ui.set_size("zoom", 100);
     true
 }

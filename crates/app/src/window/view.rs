@@ -40,6 +40,7 @@ impl Ui {
             self.docked.set(self.drawer.state() == Lists::Docked);
         }
         self.dock_lists(!full && self.docked.get());
+        self.place_ribbon();
         self.win.set_fullscreened(full);
     }
 
@@ -76,12 +77,13 @@ impl Ui {
         if !quiet && !stays.iter().any(|s| text.starts_with(s)) {
             let l = self.status.downgrade();
             let fade = self.fade.clone();
-            *self.fade.borrow_mut() = Some(glib::timeout_add_local_once(Duration::from_secs(4), move || {
-                fade.take();
-                if let Some(l) = l.upgrade() {
-                    l.set_visible(false);
-                }
-            }));
+            *self.fade.borrow_mut() =
+                Some(glib::timeout_add_local_once(Duration::from_secs(self.size("message") as u64), move || {
+                    fade.take();
+                    if let Some(l) = l.upgrade() {
+                        l.set_visible(false);
+                    }
+                }));
         }
     }
 

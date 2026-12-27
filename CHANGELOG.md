@@ -18,7 +18,8 @@
 - Versions of a page and deleted pages, kept on this computer and restorable.
 - Recent pages, links to pages, and Quire opens where you left off.
 - F1 lists and searches every command, with its shortcut.
-- Lines, grids and colours for pages; the date under the title.
+- Lines, grids and colours for pages; the date under the title. Lines can be set for all pages at once, and a page can differ.
+- File › Customise: sizes, hiding any tool, tab or list, and switches for animations and for bars that hide by themselves.
 - Print, and export as PDF, web page or text.
 - Page templates, a reader, and settings for new pages.
 - Copies of pages over about 4 MB are sent as several pages, cut between slides.

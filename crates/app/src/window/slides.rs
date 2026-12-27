@@ -93,7 +93,7 @@ impl Ui {
         let was = self.in_slides();
         let n = all.len();
         *s.all.borrow_mut() = all;
-        s.bar.set_visible(n > 0);
+        self.show_page_bar();
         if n == 0 {
             self.desk.set_frame(None);
             if was {
@@ -111,6 +111,10 @@ impl Ui {
         let parts = self.parts();
         let total = parts.last().map_or(n, |p| p.last);
         s.total.set_text(&format!("/ {total}"));
+    }
+
+    pub(super) fn show_page_bar(&self) {
+        self.slides.bar.set_visible(self.in_slides() && !self.is_hidden("page-bar"));
     }
 
     /// Point the desk at the current slide.

@@ -5,27 +5,32 @@
 @define-color paper #1a1a1a;
 @define-color accent #5fc09a;
 
-window { background: @side; color: #e6e6e6; font-size: 10pt; }
+/* Sizes that can be customised; the defaults are those in custom.rs. */
+:root { --text: 10pt; --list-text: 10pt; --icon: 20px; --tool-space: 3px; --row-space: 5px; --bar: 32px; }
 
-.topbar { background: @bar; color: #d6d6d6; min-height: 32px; padding: 0 4px; border: none; box-shadow: none; }
+window { background: @side; color: #e6e6e6; font-size: var(--text); }
+icon { min-width: var(--icon); min-height: var(--icon); }
+
+.topbar { background: @bar; color: #d6d6d6; min-height: var(--bar); padding: 0 4px; border: none; box-shadow: none; }
 .topbar button { background: none; border: none; box-shadow: none; min-height: 24px; }
 .topbar windowcontrols button { min-width: 24px; padding: 2px; margin: 0; }
-.tool, .tool > button { background: none; border: none; box-shadow: none; padding: 3px 5px; min-width: 0; min-height: 22px; border-radius: 5px; font-weight: 400; }
+.tool, .tool > button { background: none; border: none; box-shadow: none; padding: var(--tool-space) calc(var(--tool-space) + 2px); min-width: 0; min-height: calc(var(--icon) + 2px); border-radius: 5px; font-weight: 400; }
 menubutton.tool { padding: 0; }
 .tool:hover, .tool > button:hover, .tab:hover, .tab > button:hover, .topbar button:hover { background: alpha(#fff, 0.09); }
 .tool:checked { background: alpha(@accent, 0.24); color: #d9f3e8; }
 .tool:disabled { opacity: 0.4; }
 .tool arrow { min-width: 10px; min-height: 10px; -gtk-icon-size: 10px; margin-left: 2px; }
-.arrow > button { padding: 3px 0; }
+.arrow > button { padding: var(--tool-space) 0; }
 .fonts listview { background: none; }
 .tab, .tab > button { padding: 2px 9px; min-width: 0; border-radius: 5px; font-weight: 400; }
 menubutton.tab { padding: 0; }
 .tab.open { color: #fff; font-weight: 600; box-shadow: inset 0 -2px @accent; border-radius: 5px 5px 0 0; }
 .ribbon { background: @tools; border-bottom: 1px solid #333; padding-right: 4px; }
-.strip { min-height: 36px; padding: 0 6px; }
+.floating > .ribbon { box-shadow: 0 2px 10px alpha(#000, 0.5); }
+.strip { min-height: calc(var(--icon) + 16px); padding: 0 6px; }
 .ribbon separator { background: #3c3c3c; margin-left: 4px; margin-right: 4px; }
 
-.lists { background: @side; border-right: 1px solid #333; }
+.lists { font-size: var(--list-text); background: @side; border-right: 1px solid #333; }
 .lists.floating { box-shadow: 0 0 18px alpha(#000, 0.6); }
 .listbar { padding: 4px 6px; }
 .listbar entry { min-height: 26px; background: #2c2c2c; border: 1px solid transparent; box-shadow: none; }
@@ -37,7 +42,7 @@ menubutton.tab { padding: 0; }
 .books > button:disabled arrow { opacity: 0; }
 .sidebar { background: none; }
 .sidebar listview, .pages listview { background: none; }
-.sidebar row, .pages row { border-radius: 4px; margin: 0 4px; padding: 5px 7px; }
+.sidebar row, .pages row { border-radius: 4px; margin: 0 4px; padding: var(--row-space) 7px; }
 .sidebar row:hover, .pages row:hover { background: alpha(#fff, 0.05); }
 .sidebar row:selected, .pages row:selected { background: alpha(#fff, 0.12); color: inherit; }
 .section { border-left: 4px solid; border-radius: 2px; padding-left: 8px; }
@@ -47,6 +52,8 @@ menubutton.tab { padding: 0; }
 .grip:hover { background: alpha(@accent, 0.6); }
 
 .canvas, .canvas > viewport { background: @paper; color: #e8e8e8; }
+/* The page has its own zoom. */
+.canvas { font-size: 10pt; }
 .canvas textview, .canvas textview text { background: none; color: #e8e8e8; font-family: Carlito, Calibri, sans-serif; font-size: 11pt; caret-color: @accent; }
 .canvas textview.no-caret, .canvas textview.no-caret text { caret-color: transparent; }
 .canvas textview text selection, .canvas .title > selection { background: #2f5c4a; color: #fff; }

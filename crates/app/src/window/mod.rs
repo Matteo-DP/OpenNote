@@ -4,6 +4,7 @@ mod blocks;
 mod build;
 mod clipboard;
 mod commands;
+mod custom;
 mod dialogs;
 mod find;
 mod format;
@@ -156,6 +157,7 @@ pub struct Ui {
     tabs: gtk::Stack,
     ribbon: gtk::Revealer,
     prefs: Prefs,
+    custom: custom::Custom,
     /// Until the message in the corner goes away.
     fade: Rc<RefCell<Option<glib::SourceId>>>,
     drawer: Drawer,
@@ -310,6 +312,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         tabs: gtk::Stack::new(),
         ribbon: gtk::Revealer::builder().transition_duration(150).build(),
         prefs,
+        custom: custom::Custom::new(),
         fade: Rc::default(),
         drawer: Drawer::new(),
         docked: Cell::new(true),

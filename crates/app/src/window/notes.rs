@@ -364,6 +364,7 @@ impl Ui {
 
     pub(super) fn remember_place(&self) {
         self.remember_slide();
+        self.keep_widths();
         self.prefs.set("note:scroll", &format!("{:.0}", self.scroll.vadjustment().value()));
     }
 }

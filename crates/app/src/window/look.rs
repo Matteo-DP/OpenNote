@@ -15,6 +15,10 @@ pub(super) const PAPERS: [(&str, &str); 7] = [
 ];
 /// Choices that follow a page when it gets another id.
 const NOTES: [&str; 3] = ["lines", "paper", "slide"];
+/// Lines of a page that follows the default for all pages.
+const DEFAULT: &str = "default";
+/// Lines of a page that has none, whatever the default is.
+const NONE: &str = "none";
 
 fn choices(all: impl Iterator<Item = (&'static str, &'static str)>, action: &str) -> gio::Menu {
     let m = gio::Menu::new();
@@ -44,7 +48,32 @@ impl Ui {
     /// The paper for a page, with its lines and colour.
     pub(super) fn sheet_for(&self, id: &str) -> Sheet {
         self.show_look(id);
-        Sheet::new(&self.note("lines", id))
+        Sheet::new(&self.lines_of(id))
+    }
+
+    /// Lines for pages without a choice of their own.
+    pub(super) fn default_lines(&self) -> String {
+        self.prefs.get("ui:lines").unwrap_or_default()
+    }
+
+    fn lines_of(&self, id: &str) -> String {
+        Some(self.note("lines", id)).filter(|l| !l.is_empty()).unwrap_or_else(|| self.default_lines())
+    }
+
+    pub(super) fn set_default_lines(&self, name: &str) {
+        self.prefs.set("ui:lines", name);
+        self.show_lines();
+    }
+
+    /// Bring the lines of the open page up to date.
+    pub(super) fn show_lines(&self) {
+        if let Some(a) = self.win.lookup_action("all-lines").and_downcast::<gio::SimpleAction>() {
+            a.set_state(&self.default_lines().to_variant());
+        }
+        let Some(id) = self.open_id() else { return };
+        if let Some(s) = self.ink().and_then(|i| i.parent()).and_downcast::<Sheet>() {
+            s.set_lines(&self.lines_of(&id));
+        }
     }
 
     fn show_look(&self, id: &str) {
@@ -57,7 +86,12 @@ impl Ui {
                 self.scroll.remove_css_class(&class);
             }
         }
-        for (action, v) in [("lines", self.note("lines", id)), ("paper", paper)] {
+        let lines = match self.note("lines", id).as_str() {
+            "" => DEFAULT.to_string(),
+            NONE => String::new(),
+            l => l.to_string(),
+        };
+        for (action, v) in [("lines", lines), ("paper", paper)] {
             if let Some(a) = self.win.lookup_action(action).and_downcast::<gio::SimpleAction>() {
                 a.set_state(&v.to_variant());
             }
@@ -66,19 +100,31 @@ impl Ui {
 
     pub(super) fn set_look(&self, what: &str, name: &str) {
         let Some(id) = self.open_id() else { return };
+        let name = match (what, name) {
+            ("lines", "") => NONE,
+            ("lines", DEFAULT) => "",
+            _ => name,
+        };
         self.prefs.set(&format!("note:{what}:{id}"), name);
         self.show_look(&id);
-        if let Some(s) = self.ink().and_then(|i| i.parent()).and_downcast::<Sheet>() {
-            s.set_lines(&self.note("lines", &id));
-        }
+        self.show_lines();
     }
 
     pub(super) fn look_buttons(&self) -> [gtk::MenuButton; 2] {
+        let lines = || LINES.iter().map(|l| (l.0, l.1));
+        let menu = gio::Menu::new();
+        menu.append_section(
+            Some("This page"),
+            &choices([(DEFAULT, "As all pages")].into_iter().chain(lines()), "win.lines"),
+        );
+        let all = gio::Menu::new();
+        all.append_submenu(Some("All pages"), &choices(lines(), "win.all-lines"));
+        menu.append_section(None, &all);
         [
             ribbon::drop_down(
                 &ribbon::labelled("ruled", "Lines"),
-                "Lines or a grid on this page",
-                &choices(LINES.iter().map(|l| (l.0, l.1)), "win.lines"),
+                "Lines or a grid on this page, or on all pages",
+                &menu,
             ),
             ribbon::drop_down(
                 &ribbon::labelled("palette", "Paper"),
@@ -140,11 +186,7 @@ impl Ui {
         )));
         let now = self.prefs.get("font-size").unwrap_or("11".into());
         let size = pick(&sizes, sizes.iter().position(|s| *s == now));
-        let now = self.prefs.get("new-lines").unwrap_or_default();
-        let lines = pick(&LINES.map(|l| l.1), LINES.iter().position(|l| l.0 == now));
-        for (y, (label, w)) in
-            [("Font", &font), ("Size", &size), ("Lines on new pages", &lines)].into_iter().enumerate()
-        {
+        for (y, (label, w)) in [("Font", &font), ("Size", &size)].into_iter().enumerate() {
             grid.attach(&gtk::Label::builder().label(label).xalign(0.0).build(), 0, y as i32, 1, 1);
             grid.attach(w, 1, y as i32, 1, 1);
         }
@@ -153,7 +195,6 @@ impl Ui {
             ui.prefs.set("font", if at == 0 { "" } else { names.get(at).map_or("", |n| n) });
             let s = sizes[(size.selected() as usize).min(sizes.len() - 1)];
             ui.prefs.set("font-size", if s == "11" { "" } else { s });
-            ui.prefs.set("new-lines", LINES[(lines.selected() as usize).min(LINES.len() - 1)].0);
             true
         });
     }

@@ -83,6 +83,9 @@ impl Sheet {
         self.imp().print.set(false);
         snap.to_node()
     }
+    pub fn lines(&self) -> &'static str {
+        LINES[self.imp().lines.get()].0
+    }
     pub fn set_lines(&self, name: &str) {
         self.imp().lines.set(LINES.iter().position(|l| l.0 == name).unwrap_or(0));
         self.queue_draw();

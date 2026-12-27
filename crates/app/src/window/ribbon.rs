@@ -100,7 +100,9 @@ impl Ui {
     pub(super) fn build_ribbon(self: &Rc<Self>) -> gtk::Revealer {
         let header = gtk::HeaderBar::builder().css_classes(["topbar"]).build();
         header.set_title_widget(Some(&gtk::Label::new(None)));
-        header.pack_start(&button("panel", "Show or hide the lists (F9)", "win.nav"));
+        let panel = button("panel", "Show or hide the lists (F9)", "win.nav");
+        self.part("panel", &panel);
+        header.pack_start(&panel);
         header.pack_start(
             &gtk::MenuButton::builder()
                 .label("File")
@@ -112,13 +114,13 @@ impl Ui {
         );
         self.tabs.set_hexpand(true);
         type Tools = fn(&Rc<Ui>) -> gtk::Box;
-        let tabs: [(&str, Tools); 4] = [
-            ("Home", |u| u.home_tab()),
-            ("Insert", |u| u.insert_tab()),
-            ("Draw", |u| u.draw_tab()),
-            ("View", |u| u.view_tab()),
+        let tabs: [(&str, &str, Tools); 4] = [
+            ("Home", "tab:Home", |u| u.home_tab()),
+            ("Insert", "tab:Insert", |u| u.insert_tab()),
+            ("Draw", "tab:Draw", |u| u.draw_tab()),
+            ("View", "tab:View", |u| u.view_tab()),
         ];
-        for (name, tools) in tabs {
+        for (name, id, tools) in tabs {
             // Narrow windows scroll the tools instead of refusing to shrink.
             let s = gtk::ScrolledWindow::builder()
                 .vscrollbar_policy(gtk::PolicyType::Never)
@@ -147,7 +149,9 @@ impl Ui {
                 s,
                 move || {
                     if s.child().is_none() {
-                        s.set_child(Some(&tools(&ui)));
+                        let strip = tools(&ui);
+                        ui.finish_strip(&strip);
+                        s.set_child(Some(&strip));
                     }
                 }
             );
@@ -163,10 +167,13 @@ impl Ui {
                 self,
                 move |_| {
                     let open = ui.tabs.visible_child_name().is_some_and(|n| n == name);
-                    ui.show_ribbon(!(open && ui.ribbon.reveals_child()));
+                    // Tools that hide by themselves are already out by now.
+                    let away = open && ui.ribbon.reveals_child() && !ui.custom.floating.get();
+                    ui.show_ribbon(!away);
                     ui.tabs.set_visible_child_name(name);
                 }
             ));
+            self.part(id, &tab);
             header.pack_start(&tab);
             let mark = glib::clone!(
                 #[weak]
@@ -183,9 +190,15 @@ impl Ui {
             mark(&self.tabs);
             self.tabs.connect_visible_child_name_notify(mark);
         }
-        header.pack_end(&button("full", "Full page (F11)", "win.full-page"));
-        header.pack_end(&button("redo", "Redo (Ctrl+Y)", "win.redo"));
-        header.pack_end(&button("undo", "Undo (Ctrl+Z)", "win.undo"));
+        for (name, tip, action) in [
+            ("full", "Full page (F11)", "win.full-page"),
+            ("redo", "Redo (Ctrl+Y)", "win.redo"),
+            ("undo", "Undo (Ctrl+Z)", "win.undo"),
+        ] {
+            let b = button(name, tip, action);
+            self.part(name, &b);
+            header.pack_end(&b);
+        }
         self.win.set_titlebar(Some(&header));
 
         self.tabs.connect_visible_child_name_notify(glib::clone!(
@@ -200,7 +213,7 @@ impl Ui {
         ));
         let row = gtk::Box::builder().css_classes(["ribbon"]).build();
         row.append(&self.tabs);
-        row.append(&button("up", "Hide the toolbar (Ctrl+F1)", "win.ribbon"));
+        self.put(&row, "up", &button("up", "Hide the toolbar (Ctrl+F1)", "win.ribbon"));
         self.ribbon.set_child(Some(&row));
         self.ribbon.set_reveal_child(!self.prefs.is("ribbon-hidden"));
         self.ribbon.clone()
@@ -208,7 +221,9 @@ impl Ui {
 
     pub(super) fn show_ribbon(&self, on: bool) {
         self.ribbon.set_reveal_child(on);
-        self.prefs.set("ribbon-hidden", if on { "" } else { "1" });
+        if !self.custom.floating.get() {
+            self.prefs.set("ribbon-hidden", if on { "" } else { "1" });
+        }
     }
 
     fn file_menu(&self) -> gio::Menu {
@@ -231,7 +246,11 @@ impl Ui {
                 ("Page versions", "win.open-page::versions"),
             ],
             &[("Sync now", "win.sync"), ("Delete page…", "win.delete")],
-            &[("Settings…", "win.settings"), ("Commands and shortcuts (F1)", "win.commands")],
+            &[
+                ("Customise…", "win.customise"),
+                ("Settings for new pages…", "win.settings"),
+                ("Commands and shortcuts (F1)", "win.commands"),
+            ],
             &[("Connect account…", "win.connect"), ("Sign out…", "win.signout")],
         ]);
         m.append_section(None, &rest);
@@ -240,82 +259,112 @@ impl Ui {
 
     fn insert_tab(self: &Rc<Self>) -> gtk::Box {
         let s = strip();
-        s.append(&worded("page-add", "Page", "New page (Ctrl+N)", "win.new"));
+        self.put(&s, "page", &worded("page-add", "Page", "New page (Ctrl+N)", "win.new"));
         s.append(&divider());
-        s.append(&self.table_button());
-        s.append(&drop_down(
-            &gtk::Label::new(Some("Edit table")),
-            "Rows, columns and look of the table",
-            &insert::table_menu(),
-        ));
+        self.put(&s, "table", &self.table_button());
+        self.put(
+            &s,
+            "edit-table",
+            &drop_down(
+                &gtk::Label::new(Some("Edit table")),
+                "Rows, columns and look of the table",
+                &insert::table_menu(),
+            ),
+        );
         s.append(&divider());
-        s.append(&worded("picture", "Picture", "Insert pictures from files", "win.insert-picture"));
-        s.append(&worded("attach", "File", "Attach files", "win.attach"));
-        s.append(&worded("pdf", "PDF", "Import a PDF to write on (Ctrl+O)", "win.import"));
+        self.put(&s, "picture", &worded("picture", "Picture", "Insert pictures from files", "win.insert-picture"));
+        self.put(&s, "file", &worded("attach", "File", "Attach files", "win.attach"));
+        self.put(&s, "pdf", &worded("pdf", "PDF", "Import a PDF to write on (Ctrl+O)", "win.import"));
         s.append(&divider());
-        s.append(&worded("link", "Link", "Link to a web address (Ctrl+K)", "win.link"));
-        s.append(&drop_down(
-            &labelled("clock", "Date"),
-            "Date and time",
-            &menu(&[
-                ("Date (Alt+Shift+D)", "win.date::date"),
-                ("Time (Alt+Shift+T)", "win.date::time"),
-                ("Date and time (Alt+Shift+F)", "win.date::both"),
-            ]),
-        ));
-        s.append(&self.symbols_button());
+        self.put(&s, "link", &worded("link", "Link", "Link to a web address (Ctrl+K)", "win.link"));
+        self.put(
+            &s,
+            "clock",
+            &drop_down(
+                &labelled("clock", "Date"),
+                "Date and time",
+                &menu(&[
+                    ("Date (Alt+Shift+D)", "win.date::date"),
+                    ("Time (Alt+Shift+T)", "win.date::time"),
+                    ("Date and time (Alt+Shift+F)", "win.date::both"),
+                ]),
+            ),
+        );
+        self.put(&s, "symbols", &self.symbols_button());
         s.append(&divider());
         let record = choice("microphone", "Record sound; choose again to stop", "win.record", None);
         record.set_child(Some(&labelled("microphone", "Record")));
-        s.append(&record);
-        s.append(&worded("video", "Video", "Online video, by its address", "win.video"));
+        self.put(&s, "record", &record);
+        self.put(&s, "video", &worded("video", "Video", "Online video, by its address", "win.video"));
         s
     }
 
     fn draw_tab(self: &Rc<Self>) -> gtk::Box {
         let s = strip();
-        s.append(&choice("text", "Text: click to type (Ctrl+D switches)", "win.tool", Some("text")));
-        s.append(&choice("lasso", "Lasso: select handwriting to move, resize or copy", "win.tool", Some("lasso")));
+        self.put(&s, "text", &choice("text", "Text: click to type (Ctrl+D switches)", "win.tool", Some("text")));
+        self.put(
+            &s,
+            "lasso",
+            &choice("lasso", "Lasso: select handwriting to move, resize or copy", "win.tool", Some("lasso")),
+        );
         let held = |name: &'static str, b: gtk::MenuButton| {
             self.kinds.borrow_mut().push((name, b.clone()));
             b
         };
-        s.append(&choice("eraser", "Eraser: removes whole strokes", "win.tool", Some("eraser")));
-        s.append(&held(
-            "rub",
-            drop_down(
-                &gtk::Label::new(None),
-                "More erasers",
-                &sections(&[
-                    &[("Whole strokes", "win.tool::eraser")],
-                    &[
-                        ("Rub out, small", "win.tool::rub:4"),
-                        ("Rub out, medium", "win.tool::rub:9"),
-                        ("Rub out, large", "win.tool::rub:20"),
-                    ],
-                ]),
+        self.put(&s, "eraser", &choice("eraser", "Eraser: removes whole strokes", "win.tool", Some("eraser")));
+        self.put(
+            &s,
+            "erasers",
+            &held(
+                "rub",
+                drop_down(
+                    &gtk::Label::new(None),
+                    "More erasers",
+                    &sections(&[
+                        &[("Whole strokes", "win.tool::eraser")],
+                        &[
+                            ("Rub out, small", "win.tool::rub:4"),
+                            ("Rub out, medium", "win.tool::rub:9"),
+                            ("Rub out, large", "win.tool::rub:20"),
+                        ],
+                    ]),
+                ),
             ),
-        ));
+        );
         s.append(&divider());
-        s.append(&self.pens_box);
+        self.put(&s, "pens", &self.pens_box);
         self.show_pens();
         s.append(&divider());
-        s.append(&held("shape", self.shapes_button()));
-        s.append(&choice("wand", "Neat shapes: circles, boxes and lines you draw become exact", "win.neat", None));
-        s.append(&choice("ruler", "Straight lines", "win.ruler", None));
-        s.append(&choice("space", "Insert space: drag down to make room, up to close it", "win.tool", Some("space")));
+        self.put(&s, "shapes", &held("shape", self.shapes_button()));
+        self.put(
+            &s,
+            "neat",
+            &choice("wand", "Neat shapes: circles, boxes and lines you draw become exact", "win.neat", None),
+        );
+        self.put(&s, "ruler", &choice("ruler", "Straight lines", "win.ruler", None));
+        self.put(
+            &s,
+            "space",
+            &choice("space", "Insert space: drag down to make room, up to close it", "win.tool", Some("space")),
+        );
         s.append(&divider());
-        s.append(&drop_down(&labelled("cursor", "Selection"), "What to do with selected handwriting", &select::menu()));
-        s.append(&button("replay", "Replay the handwriting on this page", "win.ink::replay"));
-        s.append(&choice("touch", "Draw with touch. Off: a finger moves the page", "win.touch", None));
+        self.put(
+            &s,
+            "selection",
+            &drop_down(&labelled("cursor", "Selection"), "What to do with selected handwriting", &select::menu()),
+        );
+        self.put(&s, "replay", &button("replay", "Replay the handwriting on this page", "win.ink::replay"));
+        self.put(&s, "touch", &choice("touch", "Draw with touch. Off: a finger moves the page", "win.touch", None));
         s
     }
 
     fn view_tab(&self) -> gtk::Box {
         let s = strip();
-        s.append(&button("zoom-out", "Zoom out (Ctrl+minus)", "win.zoom-out"));
-        s.append(&button("zoom-in", "Zoom in (Ctrl+plus)", "win.zoom-in"));
-        s.append(
+        self.put(&s, "zoom", &button("zoom-out", "Zoom out (Ctrl+minus)", "win.zoom-out"));
+        self.put(&s, "zoom", &button("zoom-in", "Zoom in (Ctrl+plus)", "win.zoom-in"));
+        self.put(
+            &s,
+            "zoom",
             &gtk::Button::builder()
                 .label("100%")
                 .tooltip_text("Actual size (Ctrl+0)")
@@ -325,20 +374,26 @@ impl Ui {
                 .css_classes(["flat", "tool"])
                 .build(),
         );
-        s.append(&worded("fit", "Fit width", "Fit the page to the window", "win.zoom-fit"));
+        self.put(&s, "fit", &worded("fit", "Fit width", "Fit the page to the window", "win.zoom-fit"));
         s.append(&divider());
-        s.append(&self.spelling_menu());
+        self.put(&s, "spelling", &self.spelling_menu());
         s.append(&divider());
         let dark =
             choice("moon", "Dark page. Off: white paper, with colours as they are stored", "win.dark-page", None);
         dark.set_child(Some(&labelled("moon", "Dark page")));
-        s.append(&dark);
-        self.look_buttons().iter().for_each(|b| s.append(b));
+        self.put(&s, "dark", &dark);
+        let [lines, paper] = self.look_buttons();
+        self.put(&s, "lines", &lines);
+        self.put(&s, "paper", &paper);
         let slides = choice("slides", "Show PDFs and printouts one page at a time", "win.slides", None);
         slides.set_child(Some(&labelled("slides", "Slides")));
-        s.append(&slides);
+        self.put(&s, "slides", &slides);
         s.append(&divider());
-        s.append(&worded("book", "Reader", "Read the text of this page without distraction", "win.reader"));
+        self.put(
+            &s,
+            "reader",
+            &worded("book", "Reader", "Read the text of this page without distraction", "win.reader"),
+        );
         s
     }
 }

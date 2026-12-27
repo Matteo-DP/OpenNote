@@ -3,11 +3,10 @@
 use gtk::{gdk, glib, gsk, prelude::*, subclass::prelude::*};
 use std::cell::{Cell, OnceCell, RefCell};
 
-const MIN_WIDTH: i32 = 290;
-const MAX_WIDTH: i32 = 700;
+pub const MIN_WIDTH: i32 = 290;
+pub const MAX_WIDTH: i32 = 700;
 /// Pointer this close to the left edge brings hidden lists out.
 const EDGE: f64 = 8.0;
-const SLIDE_MS: f32 = 220.0;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Lists {
@@ -28,6 +27,10 @@ mod imp {
         pub grip: OnceCell<gtk::Widget>,
         pub state: Cell<Lists>,
         pub width: Cell<i32>,
+        /// How long a slide takes, in milliseconds.
+        pub time: Cell<i32>,
+        /// Whether the left edge brings hidden lists out.
+        pub edge: Cell<bool>,
         /// Share of the lists that is visible, and of the page's push aside.
         pub shown: Cell<f32>,
         pub pushed: Cell<f32>,
@@ -64,7 +67,7 @@ mod imp {
             let (Some(lists), Some(page), Some(grip)) = (self.lists.get(), self.page.get(), self.grip.get()) else {
                 return;
             };
-            let wide = self.width.get().clamp(MIN_WIDTH, MAX_WIDTH).min(w);
+            let wide = self.obj().wide().min(w);
             let least = |c: &gtk::Widget| c.measure(gtk::Orientation::Horizontal, -1).0;
             let at = |x: f32| Some(gsk::Transform::new().translate(&gtk::graphene::Point::new(x, 0.0)));
             let push = (wide as f32 * self.pushed.get()).round();
@@ -93,6 +96,8 @@ impl Drawer {
         let d: Drawer = glib::Object::builder().property("overflow", gtk::Overflow::Hidden).build();
         let i = d.imp();
         i.width.set(360);
+        i.time.set(220);
+        i.edge.set(true);
         i.shown.set(1.0);
         i.pushed.set(1.0);
         d
@@ -166,6 +171,26 @@ impl Drawer {
         self.add_controller(motion);
     }
 
+    /// The chosen width.
+    pub fn width(&self) -> i32 {
+        self.imp().width.get()
+    }
+    /// The width in use: large text can need more than was chosen.
+    fn wide(&self) -> i32 {
+        let least = self.imp().lists.get().map_or(0, |l| l.measure(gtk::Orientation::Horizontal, -1).0);
+        self.width().clamp(MIN_WIDTH, MAX_WIDTH).max(least)
+    }
+    pub fn set_width(&self, w: i32) {
+        self.imp().width.set(w.clamp(MIN_WIDTH, MAX_WIDTH));
+        self.queue_allocate();
+    }
+    pub fn set_slide(&self, ms: i32) {
+        self.imp().time.set(ms.max(1));
+    }
+    pub fn set_edge(&self, on: bool) {
+        self.imp().edge.set(on);
+    }
+
     pub fn state(&self) -> Lists {
         self.imp().state.get()
     }
@@ -174,10 +199,10 @@ impl Drawer {
     pub fn pointer_at(&self, x: f64, pressed: bool) {
         let i = self.imp();
         i.pointer.set(x);
-        let wide = i.width.get() as f64;
+        let wide = self.wide() as f64;
         let wanted = match i.state.get() {
             Lists::Docked => return,
-            Lists::Hidden => x <= EDGE && !pressed && !i.busy.get().is_some_and(|b| b()),
+            Lists::Hidden => i.edge.get() && x <= EDGE && !pressed && !i.busy.get().is_some_and(|b| b()),
             Lists::Floating => x > wide + 12.0 && !pressed,
         };
         if !wanted {
@@ -204,7 +229,7 @@ impl Drawer {
     /// Put floating lists away, unless the pointer or something else holds them.
     pub fn release(&self) {
         let i = self.imp();
-        let away = i.pointer.get() > i.width.get() as f64 + 12.0;
+        let away = i.pointer.get() > self.wide() as f64 + 12.0;
         if self.state() == Lists::Floating && away && !i.hold.get().is_some_and(|h| h()) {
             self.show(Lists::Hidden);
         }
@@ -247,9 +272,10 @@ impl Drawer {
             return set(self, 1.0);
         }
         let start = Cell::new(None);
+        let time = i.time.get() as f32;
         let tick = self.add_tick_callback(move |d, clock| {
             let now = clock.frame_time();
-            let t = (now - start.get().unwrap_or(now)) as f32 / 1000.0 / SLIDE_MS;
+            let t = (now - start.get().unwrap_or(now)) as f32 / 1000.0 / time;
             if start.get().is_none() {
                 start.set(Some(now));
             }

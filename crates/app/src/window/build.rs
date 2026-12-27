@@ -92,7 +92,10 @@ impl Ui {
         ui.search.connect_search_changed(glib::clone!(
             #[weak]
             ui,
-            move |_| ui.search_now()
+            move |_| {
+                ui.show_search();
+                ui.search_now();
+            }
         ));
         ui.search.set_search_delay(40);
 
@@ -111,10 +114,14 @@ impl Ui {
             b.add_css_class("add");
             b
         };
-        left.append(&add("Section", "New section in this notebook", "win.make::here:section"));
+        let new = add("Section", "New section in this notebook", "win.make::here:section");
+        ui.part("add-section", &new);
+        ui.part("sections", &left);
+        left.append(&new);
         let foot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let new = add("Page", "New page in this section (Ctrl+N)", "win.new");
         new.set_hexpand(true);
+        ui.part("add-page", &new);
         foot.append(&new);
         let order = gio::Menu::new();
         for (by, label) in notes::SORTS {
@@ -125,6 +132,7 @@ impl Ui {
         let sort = ribbon::drop_down(&crate::icons::icon("sort"), "Order of the pages", &order);
         sort.set_always_show_arrow(false);
         sort.add_css_class("add");
+        ui.part("sort", &sort);
         foot.append(&sort);
         mid.append(&foot);
         ui.search.set_hexpand(true);
@@ -132,7 +140,12 @@ impl Ui {
         ui.books.set_size_request(120, -1);
         top.append(&ui.books);
         top.append(&ui.search);
-        top.append(&ui.scope_menu());
+        let scope = ui.scope_menu();
+        top.append(&scope);
+        ui.part("notebooks", &ui.books);
+        ui.part("search", &ui.search);
+        ui.part("scope", &scope);
+        ui.part("pages", &mid);
         let desk = gtk::Overlay::builder().child(&ui.scroll).build();
         desk.add_overlay(ui.build_slides());
         desk.add_overlay(&ui.overview);
@@ -151,18 +164,17 @@ impl Ui {
         ui.past_bar.append(&back);
         right.append(&ui.past_bar);
         right.append(&desk);
-        let columns = gtk::Paned::builder()
-            .start_child(&left)
-            .end_child(&mid)
-            .vexpand(true)
-            .position(170)
-            .resize_start_child(false)
-            .shrink_start_child(false)
-            .shrink_end_child(false)
-            .build();
+        let columns = &ui.custom.columns;
+        columns.set_start_child(Some(&left));
+        columns.set_end_child(Some(&mid));
+        columns.set_vexpand(true);
+        columns.set_position(ui.size("sections"));
+        columns.set_resize_start_child(false);
+        columns.set_shrink_start_child(false);
+        columns.set_shrink_end_child(false);
         let lists = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["lists"]).build();
         lists.append(&top);
-        lists.append(&columns);
+        lists.append(columns);
         ui.drawer.set_vexpand(true);
         ui.drawer.fill(
             &lists,
@@ -182,7 +194,7 @@ impl Ui {
                 ui,
                 #[upgrade_or]
                 false,
-                move || ui.page.borrow().as_ref().and_then(|p| p.ink.as_ref()).is_some_and(|i| i.busy())
+                move || ui.is_writing()
             ),
         );
         for a in [ui.scroll.vadjustment(), ui.scroll.hadjustment()] {
@@ -212,7 +224,14 @@ impl Ui {
         );
         let focus = gtk::EventControllerFocus::new();
         let r = release.clone();
-        focus.connect_leave(move |_| r());
+        focus.connect_leave(glib::clone!(
+            #[weak]
+            ui,
+            move |_| {
+                r();
+                glib::idle_add_local_once(move || ui.show_search());
+            }
+        ));
         ui.search.add_controller(focus);
         ui.books.connect_active_notify(move |b| {
             if !b.is_active() {
@@ -229,7 +248,8 @@ impl Ui {
         ));
         let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
         all.append(&ribbon);
-        all.append(&ui.drawer);
+        ui.custom.deck.set_child(Some(&ui.drawer));
+        all.append(&ui.custom.deck);
         ui.win.set_child(Some(&all));
 
         // Actions
@@ -326,7 +346,9 @@ impl Ui {
         ui.win.add_action(&add);
         act("draw", &["<Ctrl>d"], |u| {
             if u.tool.get() == Tool::Text {
-                u.tabs.set_visible_child_name("Draw");
+                if !u.is_hidden("tab:Draw") {
+                    u.tabs.set_visible_child_name("Draw");
+                }
                 u.choose_tool(&u.pen.get().to_string());
             } else {
                 u.choose_tool("text");
@@ -383,7 +405,11 @@ impl Ui {
         ));
         ui.win.add_action(&dark);
         ui.set_light_paper(paper::is_light());
-        act("nav", &["F9"], |u| u.dock_lists(u.drawer.state() != Lists::Docked));
+        act("nav", &["F9"], |u| {
+            let docked = u.drawer.state() == Lists::Docked;
+            // On a full page this is only for now.
+            if u.full.get() { u.dock_lists(!docked) } else { u.switch("auto-lists", docked) }
+        });
         act("find-page", &["<Ctrl>f"], |u| u.open_find(false));
         act("replace", &["<Ctrl>h"], |u| u.open_find(true));
         act("find-next", &["F3", "<Ctrl>g"], |u| u.find_step(true));
@@ -428,6 +454,7 @@ impl Ui {
         for (name, f) in [
             ("lines", (|u: &Rc<Ui>, v: &str| u.set_look("lines", v)) as fn(&Rc<Ui>, &str)),
             ("paper", |u, v| u.set_look("paper", v)),
+            ("all-lines", |u, v| u.set_default_lines(v)),
         ] {
             let a = gio::SimpleAction::new_stateful(name, Some(glib::VariantTy::STRING), &"".to_variant());
             a.connect_activate(glib::clone!(
@@ -501,6 +528,7 @@ impl Ui {
             if u.drawer.state() == Lists::Hidden {
                 u.drawer.show(Lists::Floating);
             }
+            u.search.set_visible(true);
             u.search.grab_focus();
         });
         act("sync", &["F5"], |u| {
@@ -513,5 +541,6 @@ impl Ui {
         act("connect", &[], Ui::connect_dialog);
         act("signout", &[], Ui::confirm_sign_out);
         act("close", &["<Ctrl>w", "<Ctrl>q"], |u| u.win.close());
+        ui.start_custom();
     }
 }

@@ -128,14 +128,17 @@ impl Ui {
         while let Some(c) = self.pens_box.first_child() {
             self.pens_box.remove(&c);
         }
+        let k = self.size("pens") as f64 / 100.0;
+        let side = |n: f64| (n * k).round() as i32;
         for (i, p) in self.pens.borrow().iter().enumerate() {
-            let area = gtk::DrawingArea::builder().content_width(26).content_height(34).build();
+            let area = gtk::DrawingArea::builder().content_width(side(26.0)).content_height(side(34.0)).build();
             area.set_draw_func(glib::clone!(
                 #[weak(rename_to = ui)]
                 self,
                 move |_, cr, w, h| {
                     if let Some(p) = ui.pens.borrow().get(i) {
-                        draw_pen(cr, w as f64, h as f64, p, ui.tool.get() == Tool::Pen && ui.pen.get() == i);
+                        cr.scale(k, k);
+                        draw_pen(cr, w as f64 / k, h as f64 / k, p, ui.tool.get() == Tool::Pen && ui.pen.get() == i);
                     }
                 }
             ));

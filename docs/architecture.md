@@ -67,6 +67,13 @@ undo, search, saving and sending do not know about it. Nothing about this view i
 - `window/slides.rs` pages, fits, searches, and reads the neighbouring page ahead. `window/overview.rs` draws the grid.
 - The ink layer has a fence, so that a stroke cannot end up on a slide that is out of sight.
 
+## Customising
+
+`window/custom.rs` has a table for each kind of choice: sizes, switches and parts that can be hidden. A choice is stored as
+`ui:<key>` or `hide:<id>`, only when it differs from the default. A new tool is added with `ui.put(&strip, "id", &widget)`
+and needs a line in `PARTS`; a check fails without it. Sizes are variables in `style.css`, which a second style sheet
+overrides.
+
 Printing (`window/print.rs`) draws the page's own widgets on white paper into the printer's canvas. There is no second
 layout that could differ from the screen, and ink stays on the text it belongs to. `export.rs` writes web pages and
 plain text without the interface.

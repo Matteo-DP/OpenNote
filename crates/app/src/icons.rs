@@ -108,7 +108,8 @@ mod imp {
     impl ObjectImpl for Icon {}
     impl WidgetImpl for Icon {
         fn measure(&self, _: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
-            (20, 20, -1, -1)
+            // The style sheet says how large; this is only the least.
+            (12, 12, -1, -1)
         }
         fn snapshot(&self, s: &gtk::Snapshot) {
             let Some(p) = &*self.path.borrow() else { return };

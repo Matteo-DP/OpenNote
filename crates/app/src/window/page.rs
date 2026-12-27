@@ -471,7 +471,6 @@ impl Ui {
         match made {
             Ok(id) => {
                 self.search.set_text("");
-                self.prefs.set(&format!("note:lines:{id}"), &self.prefs.get("new-lines").unwrap_or_default());
                 self.open_page(&id);
                 self.load_pages();
                 let o = self.focus.borrow().clone();

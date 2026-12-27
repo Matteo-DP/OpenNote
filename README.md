@@ -75,7 +75,11 @@ dark page on screen only. Turn **View › Dark page** off for white paper with c
 the window stays dark. Switch notebooks with the name above the sections. Section colours are Quire's own, because Microsoft does
 not share the ones chosen in OneNote.
 
-F9 hides the lists. Rest the pointer at the left edge to slide them out over the page; they go away when you leave.
+**File › Customise** sets sizes (also all at once: Small, Large, or Touch), hides tools you do not use, and decides what
+hides by itself. Right-click a tool to hide it at once; shortcuts and F1 keep working for it.
+**View › Lines** puts lines or a grid on the page, or on all pages.
+
+F9 hides the lists, also for the next time. Rest the pointer at the left edge to slide them out over the page; they go away when you leave.
 
 ## Handwriting
 
