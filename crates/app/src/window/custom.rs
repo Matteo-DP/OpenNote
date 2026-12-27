@@ -183,6 +183,8 @@ fn popped(w: &gtk::Widget) -> bool {
 /// Parts of the window that can be adjusted.
 pub(super) struct Custom {
     skin: gtk::CssProvider,
+    /// What it holds.
+    css: RefCell<String>,
     parts: RefCell<Vec<(&'static str, gtk::Widget)>>,
     strips: RefCell<Vec<gtk::Box>>,
     /// The page and lists, with the tools over them when those hide.
@@ -200,6 +202,7 @@ impl Custom {
     pub fn new() -> Custom {
         Custom {
             skin: gtk::CssProvider::new(),
+            css: RefCell::default(),
             parts: RefCell::default(),
             strips: RefCell::default(),
             deck: gtk::Overlay::new(),
@@ -388,7 +391,14 @@ impl Ui {
         if self.is_hidden("date") {
             css += ".date { opacity: 0; }\n";
         }
-        self.custom.skin.load_from_string(&css);
+        // Styling the window again takes time, also when nothing differs.
+        if ["ui:", "hide:"].iter().all(|p| self.prefs.names(p).is_empty()) {
+            css.clear();
+        }
+        if *self.custom.css.borrow() != css {
+            self.custom.skin.load_from_string(&css);
+            self.custom.css.replace(css);
+        }
     }
 
     // ---- tools that hide by themselves ----
