@@ -26,6 +26,10 @@ connecting. There is no client secret. A work or school tenant may require an ad
     cargo build --release
     install -Dm755 target/release/quire ~/.local/bin/quire
     install -Dm644 quire.desktop ~/.local/share/applications/io.github.nekros.Quire.desktop
+    sed -i "s|^Exec=quire|Exec=$HOME/.local/bin/quire|" ~/.local/share/applications/io.github.nekros.Quire.desktop
+
+The last line writes the full path into the menu entry. Without it, menus such as wofi leave Quire out when the desktop
+session does not have `~/.local/bin` in its `PATH`, even if the terminal does.
 
 ## Shortcuts
 
