@@ -28,6 +28,7 @@
 - PDFs and printouts open one page at a time: fitted to the window, with page numbers, an overview, search in the whole
   document, and paging by arrow keys, wheel, touchpad or swipe. View › Slides turns it off.
 - An imported PDF is one page, however long. Only slides near the one in view are downloaded and loaded.
+- Pictures download side by side, the slide in view first, and no longer wait for a page that is being sent.
 - Large pages stay quick while you write: saving happens aside, and only what is near the view is loaded.
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Fonts, sizes, colours, highlighting, sub- and superscript, alignment, more styles, clear formatting, and a painter

@@ -938,6 +938,16 @@ fn engine_downloads_attachments_and_stops_when_dropped() {
         }
     };
     assert_eq!((std::fs::read(&path).unwrap(), &path), (b"PICTURE".to_vec(), &cache_path(&cache, &url)));
+    // Pictures as well, side by side
+    let many: Vec<_> = (10..18).map(|n| format!("{}/v1.0/me/onenote/resources/{n}/$value", r.url)).collect();
+    (10..18).for_each(|n| drop(r.srv.lock().unwrap().files.insert(n.to_string(), format!("P{n}"))));
+    engine.send(Cmd::Pictures(many.clone()));
+    let mut left: std::collections::HashSet<_> = many.iter().cloned().collect();
+    while !left.is_empty() {
+        if let Event::Resource { url, path } = rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+            assert!(left.remove(&url) && std::fs::read(path).unwrap().starts_with(b"P"));
+        }
+    }
     drop(engine);
     let end = std::time::Instant::now() + Duration::from_secs(5);
     while rx.recv_timeout(Duration::from_millis(200)) != Err(mpsc::RecvTimeoutError::Disconnected) {

@@ -251,6 +251,16 @@ impl Ui {
 
     pub(super) fn keep_template(self: &Rc<Self>) {
         self.save();
+        if self.not_here(true) > 0 {
+            let ui = self.clone();
+            glib::spawn_future_local(async move {
+                match ui.fetch_all(true).await {
+                    0 => ui.keep_template(),
+                    n => ui.say(&format!("Not saved: {n} pictures could not be downloaded")),
+                }
+            });
+            return;
+        }
         let Some(d) = self.open_id().and_then(|id| self.store.borrow().page(&id).ok().flatten()) else { return };
         let r = self.store.borrow().keep_template(&d, |a| self.file_here(a));
         self.fill_templates();

@@ -21,6 +21,9 @@ pub(super) enum Fit {
 /// A document, and the number and text of its slides.
 type Texts = (Vec<Part>, Vec<(usize, String)>);
 
+/// Slides to download before they are needed.
+const AHEAD: usize = 6;
+
 /// Pause between slides turned by one long movement on a touchpad.
 const TURN: Duration = Duration::from_millis(350);
 
@@ -186,6 +189,14 @@ impl Ui {
         let at = self.slides.at.get().min(all.len().checked_sub(1)?);
         let (a, b) = (all[at.saturating_sub(1)].area, all[(at + 2).min(all.len() - 1)].area);
         Some((a.1, b.1 + b.3))
+    }
+
+    /// Pictures to have on this computer, most urgent first. Downloads take
+    /// far longer than decoding, so this reaches further than `slides_near`.
+    pub(super) fn slides_to_fetch(&self) -> Vec<String> {
+        let (all, at) = (self.slides.all.borrow(), self.slides.at.get());
+        let order = [at, at + 1, at + 2, at.wrapping_sub(1)].into_iter().chain(at + 3..=at + AHEAD);
+        order.filter_map(|k| all.get(k)).map(|s| s.src.clone()).collect()
     }
 
     // ---- going ----

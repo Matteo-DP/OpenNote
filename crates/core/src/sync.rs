@@ -4,6 +4,7 @@ use crate::{
     Error, Result,
     auth::Tokens,
     doc::{Body, Doc, LOCAL_FILE, View},
+    fetch::{self, Queue},
     graph::{Client, Priority},
     html, ink, merge,
     onenote::good_name,
@@ -46,6 +47,9 @@ pub enum Cmd {
     Open(String),
     Section(String),
     Resource(String),
+    /// Pictures the page in view needs, most urgent first. Replaces those that
+    /// were asked for before.
+    Pictures(Vec<String>),
     /// Make a notebook, section group or section with this name.
     Make(Option<Node>, NodeKind, String),
     /// Local edits are waiting.
@@ -77,12 +81,14 @@ pub struct Engine {
     front: Sender<Cmd>,
     back: Sender<()>,
     live: Arc<AtomicBool>,
+    queue: Arc<Queue>,
 }
 
 impl Drop for Engine {
     /// Stops downloads from reaching the store, e.g. after signing out.
     fn drop(&mut self) {
         self.live.store(false, Ordering::Relaxed);
+        self.queue.close();
     }
 }
 
@@ -106,9 +112,29 @@ impl Engine {
         let wake = back.clone();
         std::thread::Builder::new().name("sync-user".into()).spawn(move || a.serve(rx, wake))?;
         std::thread::Builder::new().name("sync-back".into()).spawn(move || b.background(brx))?;
-        Ok(Engine { front, back, live: ready })
+        let queue = Arc::new(Queue::default());
+        for n in 0..fetch::THREADS {
+            let (q, w) = (queue.clone(), mk(store.sibling()?));
+            let work = move || {
+                q.serve(Duration::from_secs(5), |url| {
+                    let r = w.resource(url);
+                    let again = matches!(r, Err(Error::Offline(_) | Error::Budget | Error::SignedOut));
+                    let told = if again { Err(Error::Budget) } else { Ok(()) };
+                    w.report(r);
+                    told
+                })
+            };
+            std::thread::Builder::new().name(format!("fetch-{n}")).spawn(work)?;
+        }
+        Ok(Engine { front, back, live: ready, queue })
     }
     pub fn send(&self, c: Cmd) {
+        // Not behind a page that is being sent.
+        let c = match c {
+            Cmd::Resource(url) => return self.queue.file(url),
+            Cmd::Pictures(urls) => return self.queue.pictures(urls),
+            c => c,
+        };
         if matches!(c, Cmd::Refresh) {
             let _ = self.back.send(());
         }
@@ -204,9 +230,8 @@ impl Worker {
                 Some(Cmd::Open(id)) => self.open(&id),
                 Some(Cmd::Section(id)) if id.starts_with(LOCAL) => continue,
                 Some(Cmd::Section(id)) => self.list(Priority::Interactive, &id, ""),
-                Some(Cmd::Resource(url)) => self.resource(&url),
                 Some(Cmd::Make(parent, kind, name)) => self.make(parent.as_ref(), kind, &name),
-                Some(Cmd::Push | Cmd::Refresh) => continue,
+                Some(Cmd::Push | Cmd::Refresh | Cmd::Resource(_) | Cmd::Pictures(_)) => continue,
                 None if last_push.elapsed() >= PUSH_EVERY => {
                     let r = self.push_all();
                     last_push = Instant::now();
@@ -422,7 +447,8 @@ impl Worker {
         let path = cache_path(&self.cache, url);
         if !path.exists() {
             let data = self.client.resource(url)?;
-            let tmp = path.with_extension("tmp");
+            // Several threads may want the same one.
+            let tmp = path.with_extension(format!("{:?}", std::thread::current().id()));
             std::fs::write(&tmp, data)?;
             std::fs::rename(&tmp, &path)?;
         }
@@ -485,6 +511,7 @@ impl Worker {
     }
 
     fn resource(&self, url: &str) -> Result<()> {
+        self.check_live()?;
         let path = self.download(url)?;
         (self.notify)(Event::Resource { url: url.into(), path });
         Ok(())

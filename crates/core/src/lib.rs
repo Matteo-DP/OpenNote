@@ -6,6 +6,7 @@ pub mod demo;
 pub mod doc;
 pub mod draw;
 pub mod export;
+mod fetch;
 pub mod graph;
 pub mod html;
 pub mod ink;

@@ -15,6 +15,7 @@
       onenote.rs  importing notebooks from OneNote files
       pdf.rs      importing PDFs, with poppler in separate processes
       sync.rs     the two background threads
+      fetch.rs    the queue of downloads
       demo.rs     sample notebook and generated data
     crates/app    the GTK 4 interface
       editor.rs   one text outline; table.rs is a table in it, with an outline per cell
@@ -33,7 +34,10 @@ A page can hold hundreds of slides and thousands of strokes. Saving it therefore
 user writes (`window/saving.rs`); leaving a page waits for it. Pictures are decoded, and strokes prepared for drawing,
 only near the part in view (`window/near.rs`).
 
-Two threads share one client. `sync-user` serves what the user is waiting for; `sync-back` keeps the store up to
+Three threads only download (`core/fetch.rs`), because the service takes about a second for each picture. What is in view
+comes first; pictures that were asked for and are out of view again are dropped from the queue.
+
+Two more threads share the same client. `sync-user` serves what the user is waiting for; `sync-back` keeps the store up to
 date. Background work may use 240 of the 400 requests allowed per hour, so opening a page always finds room.
 
 ## A page in the store
@@ -72,7 +76,7 @@ undo, search, saving and sending do not know about it. Nothing about this view i
 
 - `core/deck.rs` recognises slides by their size and place, and the other pages of a PDF that had to be cut by their
   titles (`Lecture (2 of 3)`, and `Lecture, 13–24` from earlier versions). If someone renames one, it is simply shown as a document of its own.
-- `window/near.rs` downloads and decodes the slide before the one in view, and the two after it. Others have a widget
+- `window/near.rs` decodes the slide before the one in view, and the two after it, and has six ahead downloaded. Others have a widget
   without a picture, which costs little: 200 slides open in about 15 ms.
 - `window/slides.rs` pages, fits, searches, and reads the neighbouring page ahead. `window/overview.rs` draws the grid.
 - The ink layer has a fence, so that a stroke cannot end up on a slide that is out of sight.

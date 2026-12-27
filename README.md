@@ -125,7 +125,7 @@ On a slide that is zoomed in, up and down scroll first. Ctrl+Alt+G shows all pag
 Elsewhere, such as in OneNote itself, it is a normal page with a printout and your writing on it.
 
 **Import PDF…** (Ctrl+O) turns a PDF into one page you can write on, however long it is. Only the slides near the one you
-see are downloaded and kept in memory. The text of the slides can be searched. This needs the `poppler` tools. PDFs that
+see are kept in memory. Those of a PDF from another computer are downloaded as you go, a few ahead. The text of the slides can be searched. This needs the `poppler` tools. PDFs that
 an earlier version cut into pages of 12 slides are still shown as one document; import them again to make them one page.
 
 ### Notebooks from files

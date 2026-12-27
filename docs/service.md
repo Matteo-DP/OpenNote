@@ -19,6 +19,7 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 | A request may be at most 4 MB (error 413), and a page can hold 150 pictures | doc |
 | A request that makes a page may have 6 parts, page and ink included | doc |
 | What is placed directly on the page cannot be replaced; paragraphs in a box can, also by a picture | doc; not yet tried live |
+| Downloading one picture takes about a second, also a small one | live, 2026-12-27 |
 | Pictures in one update: at least 25 | assumed; the code goes down to 5 if fewer arrive |
 | Pictures and files on a page are only reachable through that version of the page | assumed; the code copies them every time |
 | Ink from some versions of the Windows app is not returned | doc |

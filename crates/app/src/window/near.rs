@@ -74,14 +74,65 @@ impl Ui {
             }
         }
         self.drop_far(&wanted);
+        let mut far = self.slides_to_fetch();
         for src in missing {
-            if let Some(path) = self.file_here(&src) {
-                self.decode(src, path);
-            } else if src.starts_with("http") && self.asked.borrow_mut().insert(src.clone()) {
-                // `resource_ready` comes back here.
-                self.send(Cmd::Resource(src));
+            match self.file_here(&src) {
+                Some(path) => self.decode(src, path),
+                None => far.push(src),
             }
         }
+        far.extend(self.also.borrow().iter().cloned());
+        self.download(far);
+    }
+
+    /// Download pictures that are not here, the first ones first, instead of
+    /// what was asked for before. `resource_ready` tells of each.
+    fn download(&self, mut want: Vec<String>) {
+        let mut seen = HashSet::new();
+        want.retain(|s| s.starts_with("http") && seen.insert(s.clone()) && self.file_here(s).is_none());
+        if *self.asked.borrow() != want {
+            *self.asked.borrow_mut() = want.clone();
+            self.send(Cmd::Pictures(want));
+        }
+    }
+
+    /// How many pictures of the open page still have to be downloaded, or
+    /// pictures and `files`.
+    pub(super) fn not_here(&self, files: bool) -> usize {
+        let Some(d) = self.current() else { return 0 };
+        let far = |a: &&str| a.starts_with("http") && (files || d.is_picture(a)) && self.file_here(a).is_none();
+        d.attachments().into_iter().filter(far).count()
+    }
+
+    /// Download the pictures of the open page, and its `files` if wanted.
+    /// Returns how many did not come.
+    pub(super) async fn fetch_all(self: &Rc<Self>, files: bool) -> usize {
+        let Some(id) = self.open_id() else { return 0 };
+        let Some(d) = self.current() else { return 0 };
+        let all = d.attachments().into_iter().filter(|a| files || d.is_picture(a)).map(String::from).collect();
+        let missing = |ui: &Ui, v: Vec<String>| -> Vec<String> {
+            v.into_iter().filter(|a| a.starts_with("http") && ui.file_here(a).is_none()).collect()
+        };
+        let mut left = missing(self, all);
+        let (all, mut since) = (left.len(), Instant::now());
+        while !left.is_empty() && self.engine.borrow().is_some() && self.open_id().as_ref() == Some(&id) {
+            // Nothing for this long means that it will not come.
+            if since.elapsed() > Duration::from_secs(30) {
+                break;
+            }
+            self.say(&format!("Downloading pictures: {} of {all}", all - left.len()));
+            *self.also.borrow_mut() = left.clone();
+            self.load_near();
+            glib::timeout_future(Duration::from_millis(200)).await;
+            let now = missing(self, left.clone());
+            if now.len() < left.len() {
+                since = Instant::now();
+            }
+            left = now;
+        }
+        self.also.borrow_mut().clear();
+        self.near_soon();
+        left.len()
     }
 
     /// Forget pictures that are far away, except the last few: people go back,

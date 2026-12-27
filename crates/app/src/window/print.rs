@@ -42,6 +42,7 @@ impl Ui {
     async fn draw_page(self: &Rc<Self>) -> Option<Drawing> {
         self.save();
         let id = self.open_id()?;
+        self.fetch_all(false).await;
         let place = (self.scroll.hadjustment().value(), self.scroll.vadjustment().value());
         let dark = !paper::is_light();
         if dark {
@@ -120,6 +121,7 @@ impl Ui {
             self.say("There is no page to print");
             return false;
         };
+        let missing = self.not_here(false);
         let d = Rc::new(d);
         let op = gtk::PrintOperation::builder().unit(gtk::Unit::Points).embed_page_setup(true).build();
         op.set_job_name(&self.page.borrow().as_ref().map_or("Page".into(), |p| p.title.text()));
@@ -157,7 +159,13 @@ impl Ui {
         let r = op.run(action, Some(&self.win));
         match (&r, &to) {
             (Err(e), _) => self.say(&format!("Not printed: {e}")),
+            (Ok(_), Some(_)) if missing > 0 => {
+                self.say(&format!("Saved without {missing} pictures that did not arrive"))
+            }
             (Ok(_), Some(p)) => self.say(&format!("Saved {}", p.display())),
+            (Ok(gtk::PrintOperationResult::Apply), None) if missing > 0 => {
+                self.say(&format!("Printed without {missing} pictures that did not arrive"))
+            }
             (Ok(gtk::PrintOperationResult::Apply), None) => self.say("Sent to the printer"),
             _ => self.say(""),
         }
@@ -185,7 +193,16 @@ impl Ui {
             if kind == "pdf" {
                 glib::spawn_future_local(ui.clone().print_page(Some(p.into())));
             } else {
-                ui.export_to(&kind, p);
+                let (ui, kind, to) = (ui.clone(), kind.clone(), p.to_path_buf());
+                glib::spawn_future_local(async move {
+                    let id = ui.open_id();
+                    if kind == "html" {
+                        ui.fetch_all(true).await;
+                    }
+                    if ui.open_id() == id {
+                        ui.export_to(&kind, &to);
+                    }
+                });
             }
         });
     }

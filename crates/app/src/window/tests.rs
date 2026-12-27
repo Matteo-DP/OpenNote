@@ -1053,10 +1053,13 @@ fn old_documents(ui: &Rc<Ui>, whole: &str) -> bool {
     let id = ui.store.borrow_mut().add_pages(&section, &[far]).unwrap().remove(0);
     ui.open_page(&id);
     run_for(20);
-    check!("only the first slides are downloaded", ui.asked.borrow().len(), 3);
-    ui.slide_action("next");
+    let asked = || -> Vec<usize> {
+        ui.asked.borrow().iter().map(|s| s.rsplit('/').next().unwrap().parse::<usize>().unwrap() + 1).collect()
+    };
+    check!("the first slides are downloaded, in order", asked(), [1, 2, 3, 4, 5, 6, 7]);
+    ui.go_to_slide(20);
     run_for(20);
-    check!("and one more with every turn", ui.asked.borrow().len(), 4);
+    check!("the one in view first, and not those skipped", asked(), [20, 21, 22, 19, 23, 24, 25, 26]);
     for id in ids.iter().chain([&id]) {
         ui.delete_page(id);
     }
