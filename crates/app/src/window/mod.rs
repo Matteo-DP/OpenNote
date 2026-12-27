@@ -188,6 +188,8 @@ pub struct Ui {
     /// Printing needs them all.
     all_pics: Cell<bool>,
     near_due: Cell<bool>,
+    /// Pictures of the open page that are being downloaded.
+    asked: RefCell<HashSet<String>>,
     saving: RefCell<Option<saving::Saving>>,
     /// The store as used by the thread that saves.
     saver: RefCell<Option<Arc<std::sync::Mutex<Store>>>>,
@@ -334,6 +336,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         waiting: RefCell::default(),
         all_pics: Cell::new(false),
         near_due: Cell::new(false),
+        asked: RefCell::default(),
         saving: RefCell::default(),
         saver: RefCell::default(),
         wanted: RefCell::default(),

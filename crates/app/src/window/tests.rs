@@ -934,10 +934,14 @@ fn large_page(ui: &Rc<Ui>) -> bool {
     ui.switch_slides(false);
     ui.import_pdf(pdf);
     until(|| ui.status.text().starts_with("Imported"));
-    check!("a long PDF becomes several pages", ui.status.text().as_str(), "Imported as 3 pages");
+    check!("a PDF is imported", ui.status.text().as_str(), "Imported the PDF");
     until(|| ui.pictures_ready());
     let loaded = ui.pics.borrow().iter().filter(|p| p.widget.upgrade().unwrap().paintable().is_some()).count();
-    check!("only pictures in view are loaded", (ui.pics.borrow().len(), (1..9).contains(&loaded)), (12, true));
+    check!(
+        "a long PDF is one page, and only pictures in view are loaded",
+        (ui.pics.borrow().len(), (1..9).contains(&loaded)),
+        (30, true)
+    );
     let id = open_id(ui);
     write(ui, 200.0);
     until(|| !ui.unsaved());
@@ -958,6 +962,54 @@ fn large_page(ui: &Rc<Ui>) -> bool {
     true
 }
 
+/// Long documents used to be cut into pages. Those are still one document.
+fn old_documents(ui: &Rc<Ui>, whole: &str) -> bool {
+    let d = stored(ui, whole);
+    let all: Vec<_> = d.items.iter().filter(|i| !i.outline).collect();
+    let part = |from: usize, to: usize| Doc {
+        title: format!("Old, {}–{to}", from + 1),
+        items: all[from..to].iter().map(|i| Item { y: i.y - all[from].y + 120.0, ..(*i).clone() }).collect(),
+        ..Default::default()
+    };
+    let section = ui.section.borrow().clone();
+    let ids = ui.store.borrow_mut().add_pages(&section, &[part(0, 12), part(12, 24), part(24, 30)]).unwrap();
+    ui.load_pages();
+    ui.open_page(&ids[0]);
+    let at = |ui: &Ui| (ui.slide_number(), open_id(ui) == ids[0]);
+    ui.go_to_slide(12);
+    until(|| ui.slides.ahead.borrow().iter().any(|a| a.0 != ids[0]));
+    check!("the next page is read ahead", ui.slides.ahead.borrow().len(), 1);
+    until(|| ui.slides.ahead_pics.borrow().iter().all(|s| ui.textures.borrow().contains_key(s)));
+    ui.slide_action("next");
+    check!("paging crosses into the next page", at(ui), (13, false));
+    let now = ui.pics.borrow()[0].widget.upgrade().unwrap().paintable().is_some();
+    check!("without waiting for its picture", now, true);
+    check!("which is chosen in the list", row::<PageRow>(ui.pages_sel.selected_item()).unwrap().id, open_id(ui));
+    ui.slide_action("previous");
+    check!("and back to its last slide", at(ui), (12, true));
+
+    // From another computer: pictures are downloaded as one gets there.
+    let mut far = d.clone();
+    far.ink.clear();
+    for (k, i) in far.items.iter_mut().filter(|i| !i.outline).enumerate() {
+        if let Some(Body::Opaque(View::Image { src, .. })) = i.units.first_mut().map(|u| &mut u.body) {
+            *src = format!("https://example.invalid/{k}");
+        }
+    }
+    let id = ui.store.borrow_mut().add_pages(&section, &[far]).unwrap().remove(0);
+    ui.open_page(&id);
+    run_for(20);
+    check!("only the first slides are downloaded", ui.asked.borrow().len(), 3);
+    ui.slide_action("next");
+    run_for(20);
+    check!("and one more with every turn", ui.asked.borrow().len(), 4);
+    for id in ids.iter().chain([&id]) {
+        ui.delete_page(id);
+    }
+    ui.open_page(whole);
+    true
+}
+
 fn slides(ui: &Rc<Ui>) -> bool {
     let first = open_id(ui);
     let at = |ui: &Ui| (ui.slide_number(), open_id(ui) == first);
@@ -970,9 +1022,9 @@ fn slides(ui: &Rc<Ui>) -> bool {
         Some((48.0, 120.0, 800.0, 450.0))
     );
     check!(
-        "the bar counts the whole document",
-        ui.slides.bar.last_child().is_some_and(|_| ui.parts().last().unwrap().last == 30),
-        true
+        "the whole document is one page",
+        ui.parts().iter().map(|p| (p.first, p.last)).collect::<Vec<_>>(),
+        [(1, 30)]
     );
     lay_out(ui);
     ui.fit_slide();
@@ -1019,24 +1071,21 @@ fn slides(ui: &Rc<Ui>) -> bool {
     check!("a table goes on the slide in view", y, Some(ui.desk.frame().unwrap().1 + 40.0));
     ui.step_history(true);
 
-    // Over the edge of a page into the next one
-    ui.go_to_slide(12);
-    until(|| ui.slides.ahead.borrow().iter().any(|a| a.0 != first));
-    check!("the next page is read ahead", ui.slides.ahead.borrow().len(), 1);
-    until(|| ui.slides.ahead_pics.borrow().iter().all(|s| ui.textures.borrow().contains_key(s)));
+    // Only slides nearby take memory, wherever one goes
+    ui.go_to_slide(20);
+    until(|| ui.pictures_ready());
+    let loaded: Vec<_> = (0..30)
+        .filter(|k| ui.pics.borrow()[*k].widget.upgrade().unwrap().paintable().is_some())
+        .map(|k| k + 1)
+        .collect();
+    check!("the slides around this one are ready", loaded, [19, 20, 21, 22]);
+    check!("others are not kept", ui.textures.borrow().len() <= 10, true);
     ui.slide_action("next");
-    check!("paging crosses into the next page", at(ui), (13, false));
-    check!(
-        "without waiting for its picture",
-        ui.pics.borrow()[0].widget.upgrade().unwrap().paintable().is_some(),
-        true
-    );
-    check!("which is chosen in the list", row::<PageRow>(ui.pages_sel.selected_item()).unwrap().id, open_id(ui));
-    ui.slide_action("previous");
-    check!("and back to its last slide", at(ui), (12, true));
+    let now = ui.pics.borrow()[20].widget.upgrade().unwrap().paintable().is_some();
+    check!("so the next one is there at once", (at(ui), now), ((21, true), true));
     ui.slide_action("last");
-    check!("the last slide", (at(ui), ui.turn(true, false)), ((30, false), false));
-    ui.go_to_slide(26);
+    check!("the last slide", (at(ui), ui.turn(true, false)), ((30, true), false));
+    ui.go_to_slide(12);
     ui.open_page("p1");
     check!(
         "other pages are normal",
@@ -1045,6 +1094,9 @@ fn slides(ui: &Rc<Ui>) -> bool {
     );
     ui.open_page(&first);
     check!("a document opens where it was left", at(ui), (12, true));
+    if !old_documents(ui, &first) {
+        return false;
+    }
 
     // Wheel and touchpad
     ui.go_to_slide(2);
@@ -1068,7 +1120,7 @@ fn slides(ui: &Rc<Ui>) -> bool {
     until(|| ui.finder.count.text() == "1 of 11");
     check!("words are found in the whole document", (ui.finder.count.text().as_str(), at(ui).0), ("1 of 11", 2));
     ui.find_step(true);
-    check!("the next hit is on another page", at(ui), (20, false));
+    check!("and so is the next one", at(ui), (20, true));
     ui.finder.entry.set_text("typed remark");
     until(|| at(ui).0 == 2);
     check!("typed text is found too", (at(ui).0, ui.finder.count.text().as_str()), (2, "1 of 1"));
@@ -1084,7 +1136,7 @@ fn slides(ui: &Rc<Ui>) -> bool {
     ui.switch_slides(false);
     check!("slides can be turned off", (ui.in_slides(), ui.desk.frame().is_none()), (false, true));
     let html = quire_core::html::render_page(&stored(ui, &first));
-    check!("other clients get every slide", html.matches("<img").count(), 12);
+    check!("other clients get every slide", html.matches("<img").count(), 30);
     ui.open_page("p1");
     ui.open_page(&first);
     check!("and stay off", ui.in_slides(), false);

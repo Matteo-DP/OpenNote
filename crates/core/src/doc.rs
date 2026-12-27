@@ -305,6 +305,9 @@ impl Doc {
             })
             .collect()
     }
+    pub fn is_picture(&self, address: &str) -> bool {
+        self.units().any(|u| matches!(&u.body, Body::Opaque(View::Image { src, .. }) if src == address))
+    }
     /// Give attachments another address where `f` has one.
     pub fn map_attachments(&mut self, f: impl Fn(&str) -> Option<String>) {
         for u in self.items.iter_mut().flat_map(|i| &mut i.units) {
@@ -316,7 +319,7 @@ impl Doc {
         }
     }
     /// Pairs of (address here, address there) for resources that are certainly
-    /// the same in another version: same kind, size, place and order.
+    /// the same in another version: same kind, size and place.
     pub fn matching_attachments<'a>(&'a self, o: &'a Doc) -> Vec<(&'a str, &'a str)> {
         let list = |d: &'a Doc| {
             d.items
@@ -335,7 +338,15 @@ impl Doc {
             return vec![];
         }
         let near = |a: &Item, b: &Item| (a.x - b.x).abs() <= 2.0 && (a.y - b.y).abs() <= 2.0;
-        a.iter().zip(&b).filter(|(a, b)| near(a.0, b.0) && a.1.same(b.1)).map(|(a, b)| (a.2, b.2)).collect()
+        a.iter()
+            .enumerate()
+            .filter_map(|(k, x)| {
+                // By place, and by order where several are in one text box.
+                let nth = a[..k].iter().filter(|o| near(o.0, x.0)).count();
+                let y = b.iter().filter(|o| near(x.0, o.0)).nth(nth)?;
+                x.1.same(y.1).then_some((x.2, y.2))
+            })
+            .collect()
     }
     /// Whether a new page can hold everything on this one.
     pub fn portable(&self) -> bool {
@@ -401,7 +412,13 @@ mod tests {
             a.matching_attachments(&doc(vec![pic("x", 1.0, 50.0), pic("y", 90.0, 51.0)])),
             [("1", "x"), ("2", "y")]
         );
-        assert_eq!(a.matching_attachments(&doc(vec![pic("y", 90.0, 50.0), pic("x", 0.0, 50.0)])), [], "swapped");
+        assert_eq!(
+            a.matching_attachments(&doc(vec![pic("y", 90.0, 50.0), pic("x", 0.0, 50.0)])),
+            [("1", "x"), ("2", "y")],
+            "in another order"
+        );
+        let moved = doc(vec![pic("x", 0.0, 50.0), pic("y", 80.0, 50.0)]);
+        assert_eq!(a.matching_attachments(&moved), [("1", "x")], "one was moved");
         assert_eq!(a.matching_attachments(&doc(vec![pic("x", 0.0, 50.0)])), [], "one is missing");
         assert!(a.same(&doc(vec![pic("x", 0.0, 50.0), pic("y", 90.0, 50.0)])), "new addresses are not a change");
     }

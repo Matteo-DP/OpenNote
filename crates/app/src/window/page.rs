@@ -126,6 +126,7 @@ impl Ui {
 
     pub(super) fn show(self: &Rc<Self>, id: &str, doc: Doc) {
         self.waiting.borrow_mut().clear();
+        self.asked.borrow_mut().clear();
         self.pics.borrow_mut().clear();
         self.clear_marks();
         self.notice.set_visible(doc.has_hidden);
@@ -326,9 +327,6 @@ impl Ui {
                     .css_classes(["picture"])
                     .build();
                 self.pics.borrow_mut().push(near::Pic { src: src.clone(), widget: p.downgrade(), at: None });
-                if src.starts_with("http") && self.file_here(src).is_none() {
-                    self.send(Cmd::Resource(src.clone()));
-                }
                 self.near_soon();
                 self.picture_frame(id, &p)
             }
@@ -425,13 +423,12 @@ impl Ui {
                 let mut store = store;
                 let r = gio::spawn_blocking(move || quire_core::pdf::import(&mut store, &to, &pdf)).await;
                 match r {
-                    Ok(Ok(ids)) => {
-                        let n = ids.len();
-                        ui.status.set_text(&format!("Imported as {n} page{}", if n == 1 { "" } else { "s" }));
+                    Ok(Ok(id)) => {
+                        ui.status.set_text("Imported the PDF");
                         // Do not pull the user away from another section.
                         if *ui.section.borrow() == section {
                             ui.search.set_text("");
-                            ui.open_page(&ids[0]);
+                            ui.open_page(&id);
                             ui.load_pages();
                         }
                         ui.send(Cmd::Push);

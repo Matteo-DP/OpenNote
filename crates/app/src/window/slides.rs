@@ -2,8 +2,9 @@
 //!
 //! The page underneath stays as it is, with all slides below each other. The
 //! desk shows a part of it, so every tool works as on any page, and other
-//! clients see an ordinary printout with writing on it. A long document is
-//! several pages; `quire_core::deck` finds the others by their titles.
+//! clients see an ordinary printout with writing on it. Earlier versions made
+//! several pages of a long document; `quire_core::deck` finds the others by
+//! their titles.
 use super::*;
 use quire_core::deck::{self, Part, Slide};
 
@@ -123,7 +124,8 @@ impl Ui {
         let frame = {
             let page = self.page.borrow();
             let Some(p) = page.as_ref().filter(|_| at < all.len()) else { return };
-            let f = deck::frame(&p.doc(false), &all, at);
+            let ink = p.ink.as_ref().map(|i| i.all_bounds()).unwrap_or_default();
+            let f = deck::frame_with(&p.blocks(false), ink, &all, at);
             if let Some(ink) = &p.ink {
                 ink.set_fence(Some(f));
             }
@@ -328,11 +330,6 @@ impl Ui {
                 } else {
                     all.iter().rev().take(2).map(|s| s.src.clone()).collect()
                 };
-                for src in &near {
-                    if src.starts_with("http") && ui.file_here(src).is_none() {
-                        ui.send(Cmd::Resource(src.clone()));
-                    }
-                }
                 ui.slides.ahead_pics.borrow_mut().extend(near);
                 let mut ahead = ui.slides.ahead.borrow_mut();
                 ahead.retain(|a| a.0 != key);

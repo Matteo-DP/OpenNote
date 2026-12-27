@@ -102,25 +102,31 @@ is no documented way to change the strokes on an existing page. So:
   do not survive this.
 - **Pages made in OneNote** show their handwriting, but to write on one or to rearrange it you make a
   copy. The copy has the pictures, files and handwriting. The original is not touched.
-- **Microsoft accepts about 4 MB per page.** A new page or copy that is larger is sent as several pages, cut
-  between slides. A page that grows past the limit later stays on this computer, and the status line says so.
+- **Microsoft accepts about 4 MB at a time.** Pictures that do not fit are added to the page in further steps; until all
+  have arrived, the old version stays. Handwriting cannot be added later, so a page with more than about 5000 strokes, or
+  more than 150 pictures, becomes two pages, cut between slides. Quire still shows those as one document.
+- **Every new version sends all pictures again.** For a large PDF Quire therefore waits longer for a pause in writing, up to
+  10 minutes. On this computer your writing is saved at once.
 - If a page also changed on another device, both versions are kept.
 - Microsoft notes that some ink from the Windows desktop app is not returned. Such strokes are missing in Quire, and
   the page may not say so.
 
-Run this once after connecting. It makes one test page and reports what your account really supports:
+Run these once after connecting. Each makes one test page and reports what your account really supports:
 
     quire --ink-check
+    quire --pdf-check
 
 ### Slides and PDFs
 
 A PDF, or a printout made in OneNote, opens one page at a time, fitted to the window. All drawing and typing tools
 work on it. Move with Page Up and Page Down, the arrow keys, Space, the wheel or a touchpad, or type a page number in the
-corner. Ctrl+Alt+G shows all pages, and Ctrl+F searches the whole document. **View › Slides** turns this off.
+corner.
+Ctrl+Alt+G shows all pages, and Ctrl+F searches the whole document. **View › Slides** turns this off.
 Elsewhere, such as in OneNote itself, it is a normal page with a printout and your writing on it.
 
-**Import PDF…** (Ctrl+O) turns a PDF into pages you can write on. Long documents are spread over several pages of up
-to 12 slides, because of the upload limit. The text of the slides can be searched. This needs the `poppler` tools.
+**Import PDF…** (Ctrl+O) turns a PDF into one page you can write on, however long it is. Only the slides near the one you
+see are downloaded and kept in memory. The text of the slides can be searched. This needs the `poppler` tools. PDFs that
+an earlier version cut into pages of 12 slides are still shown as one document; import them again to make them one page.
 
 ### Notebooks from files
 

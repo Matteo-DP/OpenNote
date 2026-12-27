@@ -31,6 +31,9 @@ struct Server {
     files: HashMap<String, String>,
     file_reads: usize,
     drop_ink: bool,
+    /// Data parts it takes in one update, if limited; ignores the others.
+    most_parts: Option<usize>,
+    largest: usize,
     made: usize,
     /// Sections of pages outside "s".
     homes: HashMap<String, String>,
@@ -90,6 +93,10 @@ impl Server {
     }
     fn handle(&mut self, method: &str, path: &str, body: &str) -> (u16, String) {
         self.requests += 1;
+        self.largest = self.largest.max(body.len());
+        if body.len() > 4_000_000 {
+            return (413, r#"{"error":{"message":"too large"}}"#.into());
+        }
         if path.ends_with("/token") {
             self.tokens += 1;
             return match self.revoked {
@@ -192,13 +199,20 @@ impl Server {
                 if body.starts_with("--") {
                     let mut parts = body.split("\r\n--").map(|p| p.split_once("\r\n\r\n").unwrap_or((p, "")));
                     let mut json = parts.next().unwrap().1.to_string();
-                    for (head, data) in parts.filter(|p| p.0.contains("name=")) {
+                    let most = self.most_parts.unwrap_or(usize::MAX);
+                    for (head, data) in parts.filter(|p| p.0.contains("name=")).take(most) {
                         let name = head.split_once("name=\"").unwrap().1.split('"').next().unwrap();
                         self.made += 1;
                         let key = format!("{id}-x{}", self.made);
                         self.files.insert(key.clone(), data.into());
                         let url = format!("http://{host}/v1.0/me/onenote/resources/{key}/$value");
                         json = json.replace(&format!("name:{name}"), &url);
+                    }
+                    if self.most_parts.is_some() {
+                        // What it did not take changes nothing.
+                        let mut ops: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+                        ops.retain(|o| !o["content"].as_str().unwrap().contains("name:"));
+                        json = serde_json::to_string(&ops).unwrap();
                     }
                     body = json;
                 }
@@ -306,8 +320,10 @@ fn rig(name: &str, body: &str) -> Rig {
         notify: Arc::new(|_| {}),
         signed_in: Arc::new(AtomicBool::new(true)),
         ink_quiet: 0,
+        sending: Default::default(),
     };
     let mut r = Rig { srv, w, dir, url };
+    r.w.sending.shows_up = 0;
     r.w.refresh().unwrap();
     r
 }
@@ -760,27 +776,112 @@ fn a_notebook_the_server_refuses_stays_here_and_says_why() {
     assert_eq!(r.srv.lock().unwrap().requests, before, "not again at once");
 }
 
-#[test]
-fn a_page_that_is_too_large_is_sent_in_parts() {
-    let mut r = rig("parts", BODY);
+/// A page of slides with writing on each. The data is text, because the
+/// imitation server reads requests as text.
+fn slides(r: &mut Rig, count: usize, bytes: usize) -> (String, Vec<String>) {
     let mut d = Doc::blank("Slides");
-    for k in 0..3 {
-        // Text, because the mock reads requests as text.
-        let src = r.w.store.keep_file(format!("{k}").repeat(1_500_000).as_bytes()).unwrap();
-        let body = Body::Opaque(View::Image { src, w: 800.0, h: 500.0, alt: String::new() });
+    let mut data = vec![];
+    for k in 0..count {
+        data.push(format!("{k:04}").repeat(bytes / 4));
+        let src = r.w.store.keep_file(data[k].as_bytes()).unwrap();
+        let body = Body::Opaque(View::Image { src, w: 800.0, h: 500.0, alt: format!("text {k}") });
         let units = vec![Unit { id: format!("new:{k}"), body }];
-        let y = 300.0 + k as f32 * 600.0;
+        let y = 120.0 + k as f32 * 524.0;
         d.items.push(Item { id: format!("new:i{k}"), x: 48.0, y, w: 800.0, outline: false, units });
-        d.ink.push(stroke(5000));
+        d.ink.push(stroke(5000 + k as i32 * 100));
     }
-    let id = r.w.store.add_pages("s", &[d]).unwrap().remove(0);
-    r.sync();
+    (r.w.store.add_pages("s", &[d]).unwrap().remove(0), data)
+}
+
+impl Rig {
+    /// Data of the pictures on a page of the server, from top to bottom.
+    fn server_pictures(&self, id: &str) -> Vec<String> {
+        let s = self.srv.lock().unwrap();
+        let slides = quire_core::deck::slides(&html::parse(&s.pages[id].0));
+        let key = |src: &str| src.split("/resources/").nth(1).unwrap().split('/').next().unwrap().to_string();
+        slides.iter().map(|p| s.files[&key(&p.src)].clone()).collect()
+    }
+}
+
+#[test]
+fn a_long_pdf_is_one_page_that_is_sent_in_steps() {
+    let mut r = rig("steps", BODY);
+    let (id, data) = slides(&mut r, 14, 1_000_000);
+    r.w.push_all().unwrap();
+    assert!(r.w.store.page(&id).unwrap().is_none(), "it has its real id at once");
+    assert!(r.server_pictures("made1").len() < 14);
+    for _ in 0..8 {
+        r.w.push_all().unwrap();
+    }
+    assert_eq!(r.server_pictures("made1"), data, "every picture is in its place");
+    assert!(!r.srv.lock().unwrap().pages["made1"].0.contains("on its way"));
+    assert_eq!((r.w.store.pending_count().unwrap(), r.server_ids().len()), (0, 2), "one page");
+    let d = r.doc("made1");
+    let all = quire_core::deck::slides(&d);
+    assert_eq!(
+        (all.len(), all[13].area.1, all[13].text.as_str(), d.ink.len()),
+        (14, 120.0 + 13.0 * 524.0, "text 13", 14)
+    );
+
+    // Writing on it makes a new version. The old one stays until all is there.
+    r.draw("made1", |i| i.push(stroke(9000)));
+    r.w.push_all().unwrap();
+    for _ in 0..8 {
+        let ids = r.server_ids();
+        let new = ids.iter().find(|i| *i != "p" && *i != "made1").unwrap().clone();
+        assert!(ids.contains(&"made1".to_string()) || r.server_pictures(&new) == data);
+        r.w.push_all().unwrap();
+    }
+    let ids = r.server_ids();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    let new = ids.iter().find(|i| *i != "p").unwrap();
+    assert_eq!((r.server_pictures(new), r.server_ink(new)), (data, 15));
+    let s = r.srv.lock().unwrap();
+    assert!(s.largest < 4_000_000 && s.file_reads == 0, "nothing is downloaded again");
+}
+
+#[test]
+fn a_service_that_takes_fewer_pictures_gets_them_in_more_steps() {
+    let mut r = rig("fewer", BODY);
+    r.srv.lock().unwrap().most_parts = Some(6);
+    let (_, data) = slides(&mut r, 40, 400);
+    for _ in 0..12 {
+        r.w.push_all().unwrap();
+    }
+    assert_eq!(r.server_pictures("made1"), data);
+    assert_eq!((r.w.sending.at_once, r.w.store.pending_count().unwrap()), (5, 0));
+}
+
+#[test]
+fn pictures_that_never_arrive_delete_nothing() {
+    let mut r = rig("never", BODY);
+    let (_, data) = slides(&mut r, 8, 400);
+    for _ in 0..4 {
+        r.w.push_all().unwrap();
+    }
+    assert_eq!(r.server_pictures("made1"), data);
+    r.srv.lock().unwrap().most_parts = Some(0);
+    r.draw("made1", |i| i.push(stroke(9000)));
+    for _ in 0..10 {
+        r.w.push_all().unwrap();
+    }
+    assert_eq!(r.server_pictures("made1"), data, "the old version is still there");
+    assert!(r.w.store.errors().unwrap().unwrap().contains("nothing was deleted"));
+    assert_eq!(r.server_ids().len(), 3);
+    let open = r.w.store.pages("s").unwrap().into_iter().find(|p| p.title == "Slides").unwrap();
+    assert_eq!(r.doc(&open.id).ink.len(), 9, "and so is the new one, here");
+}
+
+#[test]
+fn only_what_the_service_cannot_hold_becomes_two_pages() {
+    let mut r = rig("hold", BODY);
+    slides(&mut r, 160, 40);
+    for _ in 0..14 {
+        r.w.push_all().unwrap();
+    }
     let mut titles: Vec<_> = r.w.store.pages("s").unwrap().into_iter().map(|p| p.title).collect();
     titles.sort();
     assert_eq!(titles, ["Slides (1 of 2)", "Slides (2 of 2)", "T"]);
-    assert!(r.w.store.page(&id).unwrap().is_none(), "it has its real id now");
-    let sent = |id: &str| html::parse(&r.srv.lock().unwrap().pages[id].0).attachments().len();
-    assert_eq!((sent("made1"), sent("made2")), (2, 1));
     assert_eq!(r.w.store.pending_count().unwrap(), 0);
 }
 
@@ -804,6 +905,16 @@ fn handwriting_waits_for_a_pause() {
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "p"], "still writing: no new version yet");
     assert_eq!(r.w.store.pending_count().unwrap(), 1);
+
+    // A large document waits longer, because it takes many requests.
+    let mut r = rig("inkpause2", BODY);
+    slides(&mut r, 40, 400);
+    (0..5).for_each(|_| r.w.push_all().unwrap());
+    (r.w.ink_quiet, r.w.sending.at_once) = (1, 5);
+    r.draw("made1", |i| i.push(stroke(2000)));
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    r.w.push_all().unwrap();
+    assert_eq!(r.server_ids(), ["made1", "p"]);
 }
 
 /// The real engine with its threads, as the application runs it.

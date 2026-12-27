@@ -1,4 +1,4 @@
-//! Import a PDF as pages to write on.
+//! Import a PDF as a page to write on.
 //!
 //! Poppler's command line tools do the rendering, in separate processes: a
 //! damaged or hostile file cannot take the application down.
@@ -8,11 +8,6 @@ use std::{
     process::{Command, Stdio},
 };
 
-/// Picture data per page. The service takes about 4 MB per request; the rest
-/// is room for handwriting.
-pub const PICTURE_BUDGET: usize = 2_600_000;
-/// Keeps pages short enough to scroll and quick to send.
-const MAX_PER_PAGE: usize = 12;
 /// Slide width in page pixels, and in picture pixels (sharp at 2x).
 const WIDTH: f32 = 800.0;
 const RENDER_WIDTH: u32 = 1600;
@@ -21,7 +16,6 @@ const GAP: f32 = 24.0;
 
 struct Slide {
     src: String,
-    size: usize,
     height: f32,
     text: String,
 }
@@ -97,50 +91,23 @@ fn render(pdf: &Path, dir: &Path, count: usize) -> Result<Vec<PathBuf>> {
     Ok(out.into_iter().map(|p| p.1).collect())
 }
 
-/// Spread slides over pages, in order.
-fn lay_out(name: &str, slides: Vec<Slide>) -> Vec<Doc> {
-    let mut groups: Vec<Vec<Slide>> = vec![];
-    let mut size = 0;
-    for s in slides {
-        match groups.last_mut() {
-            Some(g) if g.len() < MAX_PER_PAGE && size + s.size <= PICTURE_BUDGET => {
-                size += s.size;
-                g.push(s);
-            }
-            _ => {
-                size = s.size;
-                groups.push(vec![s]);
-            }
-        }
+/// The page with all slides below each other. `sync.rs` sends it in steps.
+fn lay_out(name: &str, slides: Vec<Slide>) -> Doc {
+    let mut d = Doc::blank(name);
+    // Room for typed notes, to the right of the slides.
+    (d.items[0].x, d.items[0].w) = (48.0 + WIDTH + GAP, 320.0);
+    let mut y = TOP;
+    for (i, s) in slides.into_iter().enumerate() {
+        let body = Body::Opaque(View::Image { src: s.src, w: WIDTH, h: s.height, alt: s.text });
+        let units = vec![Unit { id: format!("new:slide{i}"), body }];
+        d.items.push(Item { id: format!("new:slide{i}"), x: 48.0, y, w: WIDTH, outline: false, units });
+        y += s.height + GAP;
     }
-    let (many, mut first) = (groups.len() > 1, 1);
-    groups
-        .into_iter()
-        .map(|g| {
-            let last = first + g.len() - 1;
-            let title = match (many, first == last) {
-                (false, _) => name.to_string(),
-                (true, true) => format!("{name}, {first}"),
-                (true, false) => format!("{name}, {first}–{last}"),
-            };
-            first = last + 1;
-            let mut d = Doc::blank(&title);
-            // Room for typed notes, to the right of the slides.
-            (d.items[0].x, d.items[0].w) = (48.0 + WIDTH + GAP, 320.0);
-            let mut y = TOP;
-            for (i, s) in g.into_iter().enumerate() {
-                let body = Body::Opaque(View::Image { src: s.src, w: WIDTH, h: s.height, alt: s.text });
-                let units = vec![Unit { id: format!("new:slide{i}"), body }];
-                d.items.push(Item { id: format!("new:slide{i}"), x: 48.0, y, w: WIDTH, outline: false, units });
-                y += s.height + GAP;
-            }
-            d
-        })
-        .collect()
+    d
 }
 
-/// Import a PDF into a section. Returns the new pages in order.
-pub fn import(store: &mut Store, section: &str, pdf: &Path) -> Result<Vec<String>> {
+/// Import a PDF into a section. Returns the new page.
+pub fn import(store: &mut Store, section: &str, pdf: &Path) -> Result<String> {
     // An absolute path cannot be mistaken for an option.
     let pdf = std::path::absolute(pdf)?;
     let name = pdf.file_stem().map_or("PDF".into(), |n| n.to_string_lossy().into_owned());
@@ -154,7 +121,6 @@ pub fn import(store: &mut Store, section: &str, pdf: &Path) -> Result<Vec<String
             let (w, h) = image::image_dimensions(&p).map_err(|e| Error::Other(e.to_string()))?;
             slides.push(Slide {
                 src: store.keep_file(&data)?,
-                size: data.len(),
                 height: (WIDTH * h as f32 / w.max(1) as f32).round(),
                 text: texts.get(i).cloned().unwrap_or_default(),
             });
@@ -163,7 +129,8 @@ pub fn import(store: &mut Store, section: &str, pdf: &Path) -> Result<Vec<String
     };
     let slides = work();
     let _ = std::fs::remove_dir_all(&dir);
-    store.add_pages(section, &lay_out(&name, slides?))
+    let ids = store.add_pages(section, &[lay_out(&name, slides?)])?;
+    ids.into_iter().next().ok_or_else(|| Error::Other("nothing was imported".into()))
 }
 
 #[cfg(test)]
@@ -172,41 +139,25 @@ mod tests {
     use crate::demo;
 
     #[test]
-    fn slides_become_searchable_pages_in_order() {
+    fn slides_become_one_searchable_page() {
         let dir = std::env::temp_dir().join(format!("quire-pdf-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = Store::open(&dir.join("db")).unwrap();
         demo::seed(&mut s).unwrap();
         let file = dir.join("-Lecture.pdf"); // a name that looks like an option
         std::fs::write(&file, demo::pdf(14)).unwrap();
-        let ids = import(&mut s, "s4", &file).unwrap();
-        let docs: Vec<_> = ids.iter().map(|i| s.page(i).unwrap().unwrap()).collect();
-        assert_eq!([&*docs[0].title, &*docs[1].title], ["-Lecture, 1–12", "-Lecture, 13–14"]);
-        assert_eq!((docs[0].attachments().len(), docs[1].attachments().len()), (12, 2));
-        assert_eq!((docs[0].items[2].y, docs[0].items[1].w), (TOP + 450.0 + GAP, WIDTH));
-        assert!(docs[0].attachments().iter().all(|a| s.local_file(a).unwrap().exists()));
+        let id = import(&mut s, "s4", &file).unwrap();
+        let d = s.page(&id).unwrap().unwrap();
+        assert_eq!((d.title.as_str(), d.attachments().len()), ("-Lecture", 14));
+        assert_eq!((d.items[2].y, d.items[1].w), (TOP + 450.0 + GAP, WIDTH));
+        assert!(d.attachments().iter().all(|a| s.local_file(a).unwrap().exists()));
         let hits: Vec<_> = s.search("glacier 13", "", 9).unwrap().into_iter().map(|h| h.id).collect();
-        assert_eq!(hits, [ids[1].clone()]);
-        assert!(s.pages("s4").unwrap().iter().skip(1).map(|p| &p.id).eq(&ids));
+        assert_eq!(hits, [id]);
 
         std::fs::write(&file, "not a pdf").unwrap();
         let before = s.pending_count().unwrap();
         assert!(import(&mut s, "s4", &file).unwrap_err().to_string().contains("cannot be read"));
         assert_eq!(s.pending_count().unwrap(), before, "a failed import leaves nothing behind");
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn heavy_slides_get_more_pages() {
-        let slide = |size| Slide { src: String::new(), size, height: 100.0, text: String::new() };
-        let n = |sizes: &[usize]| {
-            lay_out("x", sizes.iter().map(|s| slide(*s)).collect())
-                .iter()
-                .map(|d| d.items.len() - 1)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(n(&[1_000_000; 5]), [2, 2, 1]);
-        assert_eq!(n(&[9_000_000, 10]), [1, 1]);
-        assert_eq!(lay_out("x", vec![slide(1)])[0].title, "x");
     }
 }

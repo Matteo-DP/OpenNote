@@ -50,6 +50,12 @@ pub fn slides(d: &Doc) -> Vec<Slide> {
 /// What to show for one slide: the slide, and notes beside it. Other slides
 /// are never in it.
 pub fn frame(d: &Doc, all: &[Slide], n: usize) -> Area {
+    let ink = d.ink.iter().filter(|s| !s.pts.is_empty()).map(|s| s.bounds());
+    frame_with(d, ink, all, n)
+}
+
+/// The same with the bounds of the handwriting, for who knows them already.
+pub fn frame_with(d: &Doc, ink: impl IntoIterator<Item = (i32, i32, i32, i32)>, all: &[Slide], n: usize) -> Area {
     let (x, y, w, h) = all[n].area;
     // Notes belong to the nearest slide, so split the gaps in half.
     let from = n.checked_sub(1).map_or(y, |k| (all[k].area.1 + all[k].area.3 + y) / 2.0);
@@ -63,11 +69,8 @@ pub fn frame(d: &Doc, all: &[Slide], n: usize) -> Area {
             low = low.max(b + 8.0);
         }
     };
-    for s in &d.ink {
-        let b = s.bounds();
-        if !s.pts.is_empty() {
-            take(b.0 as f32 * PX, b.1 as f32 * PX, b.2 as f32 * PX, b.3 as f32 * PX);
-        }
+    for b in ink {
+        take(b.0 as f32 * PX, b.1 as f32 * PX, b.2 as f32 * PX, b.3 as f32 * PX);
     }
     for i in d.items.iter().filter(|i| i.outline && !i.units.iter().all(Unit::is_blank)) {
         // Its first line decides where it belongs.

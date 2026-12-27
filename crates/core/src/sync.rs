@@ -3,7 +3,7 @@
 use crate::{
     Error, Result,
     auth::Tokens,
-    doc::{Doc, LOCAL_FILE},
+    doc::{Body, Doc, LOCAL_FILE, View},
     graph::{Client, Priority},
     html, ink, merge,
     onenote::good_name,
@@ -12,6 +12,7 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -57,11 +58,19 @@ pub type Notify = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// Largest request to make, in bytes. The service refuses about 4 MB.
 const UPLOAD: usize = 3_600_000;
+/// Parts of a request that makes a page, besides the page itself (documented).
+const PARTS: usize = 5;
+/// Pictures to add in one request. Fewer when the service does not take them.
+const PICTURES: usize = 25;
 const REFRESH: Duration = Duration::from_secs(60);
 /// Each send costs about four requests out of 380 an hour.
 const PUSH_EVERY: Duration = Duration::from_secs(20);
 /// Wait for a pause in writing before replacing a page.
 pub const INK_QUIET: i64 = 45;
+/// The longest such pause, for pages that take many requests.
+const LONG_QUIET: i64 = 600;
+/// How long an update may take to show up before it is sent again.
+const SHOWS_UP: i64 = 60;
 const RELIST: i64 = 30 * 60;
 
 pub struct Engine {
@@ -91,6 +100,7 @@ impl Engine {
             notify: notify.clone(),
             signed_in: ready.clone(),
             ink_quiet: INK_QUIET,
+            sending: Sending::default(),
         };
         let (mut a, mut b) = (mk(store.sibling()?), mk(store.sibling()?));
         let wake = back.clone();
@@ -114,6 +124,33 @@ pub struct Worker {
     pub signed_in: Arc<AtomicBool>,
     /// Seconds without edits before handwriting is sent.
     pub ink_quiet: i64,
+    pub sending: Sending,
+}
+
+/// How pages that take several requests are getting along.
+pub struct Sending {
+    /// Seconds before pictures that did not show up are sent again.
+    pub shows_up: i64,
+    /// Pictures the service seems to take in one request.
+    pub at_once: usize,
+    filling: HashMap<String, Filling>,
+}
+
+impl Default for Sending {
+    fn default() -> Sending {
+        Sending { shows_up: SHOWS_UP, at_once: PICTURES, filling: HashMap::new() }
+    }
+}
+
+/// Adding pictures to a page that was made without them.
+#[derive(Default)]
+struct Filling {
+    /// Sent last, and when.
+    asked: Vec<usize>,
+    at: i64,
+    /// How many were missing, and how often that did not get better.
+    left: usize,
+    stuck: u32,
 }
 
 pub fn cache_path(dir: &Path, url: &str) -> PathBuf {
@@ -260,12 +297,14 @@ impl Worker {
         self.fetch(Priority::Interactive, id)
     }
 
-    /// Cut a new page that is too large for one upload. The first part keeps
-    /// the page, the others follow as pages of their own.
+    /// Cut a page that holds more than the service can store. The first part
+    /// keeps the page, the others follow as pages of their own.
     fn shorten(&mut self, p: &Pending, local: Doc) -> Result<Doc> {
-        let mut sizes = std::collections::HashMap::new();
-        for a in local.attachments() {
-            sizes.insert(a.to_string(), std::fs::metadata(self.download(a)?)?.len() as usize);
+        let mut sizes = HashMap::new();
+        for u in local.units() {
+            if let Body::Opaque(View::File { url, .. }) = &u.body {
+                sizes.insert(url.clone(), std::fs::metadata(self.download(url)?)?.len() as usize);
+            }
         }
         let mut parts = split::split(&local, UPLOAD, |a| sizes.get(a).copied().unwrap_or(0));
         if parts.len() < 2 {
@@ -277,15 +316,102 @@ impl Worker {
         self.store.save_local(&p.id, &local, &first)?;
         (self.notify)(Event::Pages(p.section.clone()));
         (self.notify)(Event::Page(p.id.clone()));
-        self.status(format!("This page was too large to send and became {} pages", ids.len() + 1));
+        self.status(format!("This page holds more than OneNote can store and became {} pages", ids.len() + 1));
         Ok(self.store.page(&p.id)?.unwrap_or(first))
     }
 
-    /// Create a page with everything on it, pictures and files included.
+    /// Create a page with its handwriting, and as many pictures and files as
+    /// one request takes. `fill` adds the other pictures.
     fn create(&self, section: &str, d: &Doc, created: &str) -> Result<(String, String)> {
-        let files =
-            d.attachments().into_iter().map(|u| Ok(std::fs::read(self.download(u)?)?)).collect::<Result<Vec<_>>>()?;
-        self.client.create(section, &html::render_page_from(d, created), &d.ink, &files)
+        let ink: Vec<_> = d.ink.iter().map(ink::light).collect();
+        let html = html::render_page_from(d, created, &|_| true).len();
+        let mut room = UPLOAD.saturating_sub(html + if ink.is_empty() { 0 } else { ink::render(&ink).len() });
+        let mut parts = PARTS - !ink.is_empty() as usize;
+        // Files cannot follow later, so they go first.
+        let files: Vec<_> = d.attachments().into_iter().map(|a| (a, !d.is_picture(a))).collect();
+        let (mut now, mut full) = (vec![false; files.len()], false);
+        for must in [true, false] {
+            for (k, (a, _)) in files.iter().enumerate().filter(|f| f.1.1 == must) {
+                let size = std::fs::metadata(self.download(a)?)?.len() as usize;
+                full |= !must && (size > room || parts == 0);
+                if !full {
+                    now[k] = true;
+                    (room, parts) = (room.saturating_sub(size), parts.saturating_sub(1));
+                }
+            }
+        }
+        let html = html::render_page_from(d, created, &|k| !now[k]);
+        let send = files.iter().zip(&now).filter(|f| *f.1);
+        let send = send.map(|f| Ok(std::fs::read(self.download(f.0.0)?)?)).collect::<Result<Vec<_>>>()?;
+        self.client.create(section, &html, &ink, &send)
+    }
+
+    /// Add pictures that the page `got` on the server still waits for.
+    /// `sent` is the whole page. One request; `confirm` comes back for more.
+    fn fill(&mut self, p: &Pending, sent: &Doc, got: &Doc, missing: Vec<(String, usize)>) -> Result<()> {
+        let all: Vec<&View> = sent
+            .units()
+            .filter_map(|u| match &u.body {
+                Body::Opaque(v @ (View::Image { .. } | View::File { .. })) => Some(v),
+                _ => None,
+            })
+            .collect();
+        let mut f = self.sending.filling.remove(&p.id).unwrap_or_default();
+        let late = now() - f.at >= self.sending.shows_up;
+        let landed = f.asked.iter().filter(|n| !missing.iter().any(|m| m.1 == **n)).count();
+        if !f.asked.is_empty() && landed < f.asked.len() && !late {
+            // What was sent last does not show yet.
+            self.sending.filling.insert(p.id.clone(), f);
+            return self.store.defer(&p.id, 5, "");
+        }
+        if f.left > 0 && missing.len() >= f.left {
+            f.stuck += 1;
+        } else {
+            f.stuck = 0;
+        }
+        if landed < f.asked.len() {
+            // It took only a part of them.
+            self.sending.at_once = self.sending.at_once.min(PARTS);
+        }
+        f.left = missing.len();
+        if f.stuck > 3 {
+            // Start again from what is there, but not soon.
+            return self.store.defer(&p.id, 3600, "OneNote did not take all pictures yet; nothing was deleted");
+        }
+        let (mut ops, mut files, mut size) = (vec![], vec![], 0);
+        f.asked.clear();
+        for (target, n) in missing {
+            let Some(View::Image { src, .. }) = all.get(n) else { continue };
+            let data = std::fs::read(self.download(src)?)?;
+            if !files.is_empty() && (files.len() >= self.sending.at_once || size + data.len() > UPLOAD) {
+                break;
+            }
+            size += data.len();
+            let name = format!("picture{n}");
+            let content = html::render_picture(all[n], &name);
+            ops.push(merge::Op { target, action: "replace", position: None, content });
+            files.push((name, data));
+            f.asked.push(n);
+        }
+        if ops.is_empty() {
+            return self.store.defer(&p.id, 3600, "the server copy is incomplete; nothing was deleted");
+        }
+        let there = got.attachments().len();
+        self.status(format!("Sending “{}”: {there} of {} pictures", sent.title, all.len()));
+        f.at = now();
+        let r = self.client.patch(&p.id, &ops, &files);
+        let refused = matches!(r, Err(Error::Http(..)));
+        if refused {
+            f.asked.clear();
+            self.sending.at_once = self.sending.at_once.min(PARTS);
+        }
+        self.sending.filling.insert(p.id.clone(), f);
+        match r {
+            // The page itself has arrived, so it must not be made again.
+            Err(Error::Http(_, m)) => self.store.defer(&p.id, 30, &m),
+            Err(e) => Err(e),
+            Ok(()) => self.store.mark_acked(&p.id),
+        }
     }
 
     /// The local copy of a resource, downloaded if needed.
@@ -471,6 +597,16 @@ impl Worker {
         }
     }
 
+    /// How many requests it takes to send this page.
+    fn rounds(&self, d: &Doc) -> Result<i64> {
+        let mut size = 0;
+        for a in d.attachments() {
+            size += std::fs::metadata(self.download(a)?)?.len() as usize;
+        }
+        let pictures = d.attachments().len().saturating_sub(PARTS);
+        Ok(1 + (size / UPLOAD).max(pictures.div_ceil(self.sending.at_once)) as i64)
+    }
+
     /// Handwriting and the arrangement of blocks can be sent only with a new
     /// page. So write a new version,
     /// verify it (see `confirm`), and only then delete the old one.
@@ -483,9 +619,12 @@ impl Worker {
             )?;
             return Ok(());
         }
+        // Every version takes all pictures along, and requests are limited:
+        // the more it takes, the longer the pause that is waited for.
+        let wait = (self.ink_quiet * self.rounds(&local)?).min(LONG_QUIET.max(self.ink_quiet));
         let quiet = now() - p.edited_at;
-        if quiet < self.ink_quiet {
-            return self.store.defer(&p.id, self.ink_quiet - quiet, "");
+        if quiet < wait {
+            return self.store.defer(&p.id, wait - quiet, "");
         }
         let current = self.client.stamp(&p.id)? == p.owned;
         if !current && !local.title.ends_with("(Quire)") {
@@ -494,6 +633,7 @@ impl Worker {
             local.title = format!("{} (Quire)", local.title).trim().into();
             self.store.save_local(&p.id, &was, &local)?;
         }
+        let local = self.shorten(p, local)?;
         let (real, modified) = self.create(&p.section, &local, &self.store.created(&p.id)?)?;
         self.store.mark_pushed(&p.id, None, &local)?;
         self.store.rename_page(&p.id, &real, &modified)?;
@@ -526,6 +666,11 @@ impl Worker {
         if let Some(sent) = p.pushed.as_ref().filter(|_| created) {
             // Until every stroke is on the server, our copy is the only one.
             let got = html::parse(&html);
+            let missing = html::waiting_pictures(&got);
+            if !missing.is_empty() {
+                return self.fill(p, sent, &got, missing);
+            }
+            self.sending.filling.remove(&p.id);
             if !ink::covers(&got.ink, &sent.ink)
                 || got.words() != sent.words()
                 || got.attachments().len() != sent.attachments().len()

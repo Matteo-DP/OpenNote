@@ -29,7 +29,7 @@ The interface reads and writes only the local store. An edit is saved there with
 background thread. Downloads go into the store, and the interface is told what changed. Nothing in the interface
 waits for the network.
 
-A page can hold a dozen slides and thousands of strokes. Saving it therefore runs on a thread of its own while the
+A page can hold hundreds of slides and thousands of strokes. Saving it therefore runs on a thread of its own while the
 user writes (`window/saving.rs`); leaving a page waits for it. Pictures are decoded, and strokes prepared for drawing,
 only near the part in view (`window/near.rs`).
 
@@ -54,17 +54,26 @@ like `past:12` and cannot be edited, only restored.
 A page moves to another section by being written again there. The original stays, hidden, until the new page is
 complete, and is kept when another device changed it in the meantime.
 
-A request may hold about 4 MB. A new page that is larger is cut between its blocks into several pages
-(`split.rs`); handwriting stays with the slide it is on.
+A request may hold about 4 MB, and one that makes a page only a few pictures. A page is therefore made with its text, all
+its handwriting (thinned by `ink::light`), its files, and the first pictures. In place of every other picture it has a box
+with the text `Picture 7 is on its way from Quire`. `Worker::confirm` reads the page back, and as long as it finds such texts,
+`Worker::fill` replaces the next ones by their pictures. The page on the server is the only record of how far it is, so it
+continues after a crash. The version before is deleted when nothing is missing. If the service takes fewer pictures at a
+time than were sent, the next steps are smaller.
+
+What cannot follow in steps is handwriting. Only if that is too much, or with over 150 pictures, a page is cut between its
+blocks into several (`split.rs`); handwriting stays with the slide it is on.
 
 ## Documents, one slide at a time
 
-An imported PDF is stored as ordinary pages: slides below each other, writing on top. Other clients see a printout.
+An imported PDF is stored as an ordinary page: slides below each other, writing on top. Other clients see a printout.
 Quire shows such a page through a frame of one slide (`Zoom::set_frame`). The page underneath is complete, so tools,
 undo, search, saving and sending do not know about it. Nothing about this view is stored in the notebook:
 
-- `core/deck.rs` recognises slides by their size and place, and the other pages of a long PDF by their titles
-  (`Lecture, 13–24`). If someone renames one, it is simply shown as a document of its own.
+- `core/deck.rs` recognises slides by their size and place, and the other pages of a PDF that had to be cut by their
+  titles (`Lecture (2 of 3)`, and `Lecture, 13–24` from earlier versions). If someone renames one, it is simply shown as a document of its own.
+- `window/near.rs` downloads and decodes the slide before the one in view, and the two after it. Others have a widget
+  without a picture, which costs little: 200 slides open in about 15 ms.
 - `window/slides.rs` pages, fits, searches, and reads the neighbouring page ahead. `window/overview.rs` draws the grid.
 - The ink layer has a fence, so that a stroke cannot end up on a slide that is out of sight.
 

@@ -558,6 +558,13 @@ pub fn parse(src: &str) -> Doc {
         };
         if item.outline {
             units(n, &mut item.units);
+            // A slide that was sent after its page is alone in a box.
+            if let [Unit { id, body: Body::Opaque(View::Image { w, h, .. }) }] = item.units.as_slice()
+                && *w >= 400.0
+                && *h >= 100.0
+            {
+                (item.outline, item.id) = (false, id.clone());
+            }
         } else {
             item.units.push(Unit { id: item.id.clone(), body: Body::Opaque(view(n)) });
         }
@@ -790,11 +797,35 @@ fn embed(v: &View, style: &str, part: &mut dyn FnMut() -> String, out: &mut Stri
 /// A complete document, used when creating a page. Data goes in the parts
 /// `part0`, `part1`…, in the order of `Doc::attachments`.
 pub fn render_page(d: &Doc) -> String {
-    render_page_from(d, "")
+    render_page_from(d, "", &|_| false)
+}
+
+/// Text that holds the place of a picture that is sent later. `n` is its
+/// place in `Doc::attachments`.
+const LATER: (&str, &str) = ("Picture ", " is on its way from Quire");
+
+/// Pictures that a page still waits for: paragraph, and number.
+pub fn waiting_pictures(d: &Doc) -> Vec<(String, usize)> {
+    let number = |t: &str| t.trim().strip_prefix(LATER.0)?.strip_suffix(LATER.1)?.parse::<usize>().ok()?.checked_sub(1);
+    d.units()
+        .filter_map(|u| match &u.body {
+            Body::Text(l) => Some((u.id.clone(), number(&l.text())?)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A picture on its own, with its data in the part `name`.
+pub fn render_picture(v: &View, name: &str) -> String {
+    let mut s = String::new();
+    embed(v, "", &mut || name.to_string(), &mut s);
+    s
 }
 
 /// The same, with the time at which the page was first made, if known.
-pub fn render_page_from(d: &Doc, created: &str) -> String {
+/// Pictures for which `later` is true, by their place in `Doc::attachments`,
+/// are left out: the service takes only so much at once. They have no part.
+pub fn render_page_from(d: &Doc, created: &str, later: &dyn Fn(usize) -> bool) -> String {
     let mut s = String::from("<!DOCTYPE html><html><head><title>");
     escape(&d.title, &mut s);
     s.push_str("</title>");
@@ -809,6 +840,11 @@ pub fn render_page_from(d: &Doc, created: &str) -> String {
         count += 1;
         format!("part{}", count - 1)
     };
+    let mut nth = 0;
+    let mut wait = |v: &View| {
+        nth += matches!(v, View::Image { .. } | View::File { .. }) as usize;
+        (matches!(v, View::Image { .. }) && later(nth - 1)).then(|| format!("<p>{}{nth}{}</p>", LATER.0, LATER.1))
+    };
     for i in &d.items {
         let place = format!("position:absolute;left:{}px;top:{}px", i.x, i.y);
         if i.outline {
@@ -816,6 +852,13 @@ pub fn render_page_from(d: &Doc, created: &str) -> String {
         }
         for u in &i.units {
             match &u.body {
+                Body::Opaque(v) if let Some(text) = wait(v) => {
+                    // Only what is in a box can be changed afterwards.
+                    match i.outline {
+                        true => s.push_str(&text),
+                        false => _ = write!(s, r#"<div style="{place};width:{}px">{text}</div>"#, i.w),
+                    }
+                }
                 Body::Opaque(v) => embed(v, if i.outline { "" } else { &place }, &mut part, &mut s),
                 _ => render(u, &mut s),
             }

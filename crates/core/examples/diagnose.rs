@@ -18,6 +18,7 @@ fn full_sync(c: Client) {
         notify: std::sync::Arc::new(|_| {}),
         signed_in: std::sync::Arc::new(true.into()),
         ink_quiet: 0,
+        sending: Default::default(),
     };
     println!("full sync into a temporary store: {:?}", w.refresh().map_err(|e| e.to_string()));
     let nodes = w.store.nodes().unwrap();

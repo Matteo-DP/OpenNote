@@ -1,14 +1,20 @@
-//! `--ink-check`: find out what the live service does with handwriting.
-//! Works only on a page it creates itself.
+//! `--ink-check` and `--pdf-check`: find out what the live service does with
+//! handwriting, and with pages that are sent in steps. They work only on pages
+//! they create themselves.
 use crate::window;
 use quire_core::{
-    Error, Result,
+    Error, Result, deck, demo,
     graph::{Client, Priority},
     html,
     ink::{self, Stroke},
-    store::NodeKind,
+    pdf as import,
+    store::{NodeKind, Store},
+    sync::Worker,
 };
-use std::time::Duration;
+use std::{
+    sync::{Arc, atomic::AtomicBool},
+    time::{Duration, Instant},
+};
 
 /// A small green and yellow chequerboard.
 const PICTURE: &[u8] = include_bytes!("../assets/check.png");
@@ -79,6 +85,85 @@ pub fn run() -> Result<()> {
     );
     println!(
         "\nOpen the page in OneNote: there should be wavy lines about 5, 7 and 40 cm from the top,\nand a green and yellow chequerboard. Then delete it there."
+    );
+    Ok(())
+}
+
+/// Send a PDF with writing as one page, twice: new, and written on again.
+/// Uses a store of its own, so the notes on this computer are not involved.
+pub fn pdf() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("quire-pdf-check-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let r = send_pdf(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    r
+}
+
+fn send_pdf(dir: &std::path::Path) -> Result<()> {
+    const SLIDES: usize = 40;
+    let id = window::client_id().ok_or(Error::Other("start Quire and connect your account first".into()))?;
+    let client = Arc::new(Client::new(&id, &window::tenant(), window::data_dir()));
+    let nodes = client.nodes(Priority::Interactive)?;
+    let sec = nodes.iter().find(|n| n.kind == NodeKind::Section).ok_or(Error::Other("no section found".into()))?;
+    let mut store = Store::open(&dir.join("check.db"))?;
+    store.set_nodes(&nodes)?;
+    let file = dir.join("Quire PDF check.pdf");
+    std::fs::write(&file, demo::pdf(SLIDES))?;
+    println!("Creating the page \"Quire PDF check\" in section \"{}\". This takes a few minutes.", sec.name);
+    import::import(&mut store, &sec.id, &file)?;
+    let mut w = Worker {
+        client: client.clone(),
+        store,
+        cache: dir.to_path_buf(),
+        notify: Arc::new(|_| {}),
+        signed_in: Arc::new(AtomicBool::new(true)),
+        ink_quiet: 0,
+        sending: Default::default(),
+    };
+    let ours = |w: &Worker| -> Result<Option<String>> {
+        Ok(w.store.pages(&sec.id)?.into_iter().find(|p| p.title == "Quire PDF check").map(|p| p.id))
+    };
+    for (n, what) in ["a PDF as one page", "writing on it"].into_iter().enumerate() {
+        let id = ours(&w)?.ok_or(Error::Other("the page is gone".into()))?;
+        if n == 1 {
+            let was = w.store.page(&id)?.unwrap_or_default();
+            let mut d = was.clone();
+            d.ink.extend([stroke(2000, 5000), stroke(2000, 40000)]);
+            w.store.save_local(&id, &was, &d)?;
+        }
+        let start = Instant::now();
+        while w.store.pending_count()? > 0 && start.elapsed() < Duration::from_secs(420) {
+            w.push_all()?;
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        let id = ours(&w)?.unwrap_or_default();
+        let got = match client.content(Priority::Interactive, &id) {
+            Ok(h) => html::parse(&h),
+            Err(e) => {
+                println!("{}. {what}: NO  ({e})", n + 1);
+                return Ok(());
+            }
+        };
+        println!(
+            "{}. {what}: {} of {SLIDES} slides, {} still missing, {} of {} strokes, {} s, {} pictures at once",
+            n + 1,
+            deck::slides(&got).len(),
+            html::waiting_pictures(&got).len(),
+            got.ink.len(),
+            n * 2,
+            start.elapsed().as_secs(),
+            w.sending.at_once,
+        );
+        if let Some(e) = w.store.errors()? {
+            println!("   {e}");
+        }
+        if w.store.pending_count()? > 0 {
+            println!("   Not finished. Please report this. Delete the page \"Quire PDF check\" in OneNote.");
+            return Ok(());
+        }
+    }
+    println!(
+        "\nOpen the page in OneNote: there should be {SLIDES} slides below each other, with a wavy line on the first\nand on the third. Then delete it there."
     );
     Ok(())
 }

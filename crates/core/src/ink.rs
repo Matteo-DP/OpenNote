@@ -61,6 +61,44 @@ impl Stroke {
     }
 }
 
+/// The same stroke without the points that do not matter: those within `off`
+/// of the line between their neighbours, and `force` of its pressure.
+pub fn thin(s: &Stroke, off: f32, force: f32) -> Stroke {
+    let p = &s.pts;
+    if p.len() < 3 {
+        return s.clone();
+    }
+    let mut keep = vec![false; p.len()];
+    (keep[0], keep[p.len() - 1]) = (true, true);
+    let mut todo = vec![(0, p.len() - 1)];
+    while let Some((a, b)) = todo.pop() {
+        let (dx, dy) = ((p[b].0 - p[a].0) as f32, (p[b].1 - p[a].1) as f32);
+        let (len, rise) = (dx * dx + dy * dy, p[b].2 as f32 - p[a].2 as f32);
+        let (mut worst, mut at) = (1.0, a);
+        for i in a + 1..b {
+            let (x, y) = ((p[i].0 - p[a].0) as f32, (p[i].1 - p[a].1) as f32);
+            let t = if len > 0.0 { ((x * dx + y * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+            let far = (x - t * dx).hypot(y - t * dy) / off;
+            let wrong = far.max((p[i].2 as f32 - p[a].2 as f32 - t * rise).abs() / force);
+            if wrong > worst {
+                (worst, at) = (wrong, i);
+            }
+        }
+        if at > a {
+            keep[at] = true;
+            todo.extend([(a, at), (at, b)]);
+        }
+    }
+    let pts = p.iter().zip(keep).filter(|k| k.1).map(|k| *k.0).collect();
+    Stroke { pts, ..s.clone() }
+}
+
+/// For sending: 0.02 mm and 2% of the pressure, which nobody can see. It
+/// takes less than half the room.
+pub fn light(s: &Stroke) -> Stroke {
+    thin(s, 2.0, 650.0)
+}
+
 /// Indices in `a` that have no counterpart in `b`, matching one to one.
 fn unmatched(a: &[Stroke], b: &[Stroke]) -> Vec<usize> {
     let mut used = vec![false; b.len()];
@@ -318,6 +356,29 @@ pub(crate) mod tests {
             highlighter: false,
             rect: false,
         }
+    }
+
+    #[test]
+    fn thin_strokes_look_the_same() {
+        let mut s = stroke(1000, 1000);
+        s.pts = (0..400)
+            .map(|i| {
+                let t = i as f32 / 40.0;
+                ((t * 300.0) as i32, (t.sin() * 500.0) as i32, (16000.0 + 9000.0 * (t * 0.7).cos()) as u16)
+            })
+            .collect();
+        let v = light(&s);
+        assert!(v.pts.len() * 3 < s.pts.len() && v.pts.len() > 20, "{}", v.pts.len());
+        assert!(v.alike(&s) && v.pts.first() == s.pts.first() && v.pts.last() == s.pts.last());
+        // Every point that was left out lies on the new line, but for a hair.
+        let line = Stroke { width: 0, ..v.clone() };
+        assert!(s.pts.iter().all(|p| line.hit(p.0 as f32, p.1 as f32, 2.1)));
+        // A change of pressure on a straight line is kept.
+        s.pts = vec![(0, 0, 100), (50, 0, 20000), (100, 0, 100)];
+        assert_eq!(light(&s), s);
+        s.pts = vec![(5, 5, 9); 3];
+        assert_eq!(light(&s).pts.len(), 2);
+        assert_eq!(light(&stroke(1, 1)).pts.last(), stroke(1, 1).pts.last());
     }
 
     #[test]

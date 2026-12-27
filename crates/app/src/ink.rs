@@ -71,7 +71,36 @@ pub enum Live {
 
 /// Unchanged strokes are shared between the page and its undo steps, so a
 /// step costs little even on a page full of writing.
-type Strokes = Vec<Rc<Stroke>>;
+type Strokes = Vec<Rc<Held>>;
+
+/// A stroke with its bounds, which are asked for with every move of the pen.
+#[derive(Clone)]
+pub struct Held {
+    stroke: Stroke,
+    bounds: (i32, i32, i32, i32),
+}
+
+impl Held {
+    fn new(stroke: Stroke) -> Rc<Held> {
+        Rc::new(Held { bounds: stroke.bounds(), stroke })
+    }
+    /// As `Stroke::bounds`, but known already.
+    fn bounds(&self) -> (i32, i32, i32, i32) {
+        self.bounds
+    }
+    fn transform(self: &mut Rc<Self>, from: P, scale: P, by: P) {
+        let h = Rc::make_mut(self);
+        draw::transform(&mut h.stroke, from, scale, by);
+        h.bounds = h.stroke.bounds();
+    }
+}
+
+impl std::ops::Deref for Held {
+    type Target = Stroke;
+    fn deref(&self) -> &Stroke {
+        &self.stroke
+    }
+}
 
 /// Room around a selection, and size of its corner.
 const EDGE: f32 = 6.0;
@@ -227,7 +256,7 @@ impl imp::InkLayer {
         let strokes = self.strokes.borrow();
         let mut left = (t * strokes.iter().map(|s| s.pts.len()).sum::<usize>() as f32) as usize;
         for s in strokes.iter() {
-            let part = Stroke { pts: s.pts[..left.min(s.pts.len())].to_vec(), ..(**s).clone() };
+            let part = Stroke { pts: s.pts[..left.min(s.pts.len())].to_vec(), ..(***s).clone() };
             if let Some(n) = node(&part, self.on_picture(s)) {
                 snap.append_node(&n);
             }
@@ -314,7 +343,7 @@ impl InkLayer {
     pub fn new(strokes: Vec<Stroke>, changed: Rc<dyn Fn()>) -> InkLayer {
         let w: InkLayer = glib::Object::builder().property("can-target", false).build();
         let _ = w.imp().changed.set(changed);
-        w.set(strokes.into_iter().map(Rc::new).collect());
+        w.set(strokes.into_iter().map(Held::new).collect());
         w
     }
     fn set(&self, s: Strokes) {
@@ -357,7 +386,11 @@ impl InkLayer {
         self.imp().nodes.borrow().iter().flatten().count()
     }
     pub fn strokes(&self) -> Vec<Stroke> {
-        self.imp().strokes.borrow().iter().map(|s| (**s).clone()).collect()
+        self.imp().strokes.borrow().iter().map(|s| (***s).clone()).collect()
+    }
+    /// Bounds of all strokes with something in them, in himetric.
+    pub fn all_bounds(&self) -> Vec<(i32, i32, i32, i32)> {
+        self.imp().strokes.borrow().iter().filter(|s| !s.pts.is_empty()).map(|s| s.bounds()).collect()
     }
     pub fn busy(&self) -> bool {
         self.imp().before.borrow().is_some()
@@ -445,7 +478,7 @@ impl InkLayer {
                 continue;
             };
             let n = left.len();
-            st.splice(k..=k, left.into_iter().map(Rc::new));
+            st.splice(k..=k, left.into_iter().map(Held::new));
             nodes.splice(k..=k, vec![None; n]);
             k += n;
         }
@@ -479,7 +512,7 @@ impl InkLayer {
             Some(Live::Space(from, to)) if from != to => {
                 for (s, n) in i.strokes.borrow_mut().iter_mut().zip(i.nodes.borrow_mut().iter_mut()) {
                     if s.bounds().1 as f32 * PX >= from {
-                        draw::transform(Rc::make_mut(s), (0.0, 0.0), (1.0, 1.0), (0.0, (to - from) / PX));
+                        s.transform((0.0, 0.0), (1.0, 1.0), (0.0, (to - from) / PX));
                         *n = None;
                     }
                 }
@@ -514,14 +547,14 @@ impl InkLayer {
 
     fn add(&self, v: Vec<Stroke>) {
         self.imp().nodes.borrow_mut().extend(v.iter().map(|_| None));
-        self.imp().strokes.borrow_mut().extend(v.into_iter().map(Rc::new));
+        self.imp().strokes.borrow_mut().extend(v.into_iter().map(Held::new));
     }
 
     fn transform(&self, origin: (f32, f32), scale: (f32, f32), by: (f32, f32)) {
         let i = self.imp();
         let (mut st, mut nodes) = (i.strokes.borrow_mut(), i.nodes.borrow_mut());
         for k in i.picked.borrow().iter() {
-            draw::transform(Rc::make_mut(&mut st[*k]), (origin.0 / PX, origin.1 / PX), scale, (by.0 / PX, by.1 / PX));
+            st[*k].transform((origin.0 / PX, origin.1 / PX), scale, (by.0 / PX, by.1 / PX));
             nodes[*k] = None;
         }
     }
@@ -540,7 +573,7 @@ impl InkLayer {
     pub fn selection(&self) -> Option<graphene::Rect> {
         let i = self.imp();
         let (st, picked) = (i.strokes.borrow(), i.picked.borrow());
-        let b = draw::bounds(picked.iter().filter_map(|k| st.get(*k)).map(|s| &**s))?;
+        let b = draw::bounds(picked.iter().filter_map(|k| st.get(*k)).map(|s| &***s))?;
         let e = EDGE;
         Some(graphene::Rect::new(b.0 * PX - e, b.1 * PX - e, (b.2 - b.0) * PX + 2.0 * e, (b.3 - b.1) * PX + 2.0 * e))
     }
@@ -576,7 +609,7 @@ impl InkLayer {
     }
     pub fn picked(&self) -> Vec<Stroke> {
         let st = self.imp().strokes.borrow();
-        self.imp().picked.borrow().iter().filter_map(|k| st.get(*k)).map(|s| (**s).clone()).collect()
+        self.imp().picked.borrow().iter().filter_map(|k| st.get(*k)).map(|s| (***s).clone()).collect()
     }
 
     /// Change the selected strokes; `None` removes one.
@@ -590,9 +623,9 @@ impl InkLayer {
             if picked.binary_search(&k).is_err() {
                 st.push(s.clone());
                 nodes.push(n);
-            } else if let Some(s) = f((**s).clone()) {
+            } else if let Some(s) = f((***s).clone()) {
                 now.push(st.len());
-                st.push(Rc::new(s));
+                st.push(Held::new(s));
                 nodes.push(None);
             }
         }

@@ -1,4 +1,4 @@
-//! Only what is in view, or about to be, is decoded and drawn. A page can hold
+//! Only what is in view, or about to be, is downloaded, decoded and drawn. A page can hold
 //! many large pictures and thousands of strokes.
 use super::*;
 
@@ -77,6 +77,9 @@ impl Ui {
         for src in missing {
             if let Some(path) = self.file_here(&src) {
                 self.decode(src, path);
+            } else if src.starts_with("http") && self.asked.borrow_mut().insert(src.clone()) {
+                // `resource_ready` comes back here.
+                self.send(Cmd::Resource(src));
             }
         }
     }

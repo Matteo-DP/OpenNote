@@ -58,6 +58,7 @@ Usage: quire [OPTIONS]
   --screenshot FILE    save the window as a PNG and exit
   --do ACTION          with --demo and --screenshot: do this first, such as table::row-below
   --ink-check          test handwriting on your account, on a new page
+  --pdf-check          test long PDFs on your account, on a new page
   --self-test          run the interface checks and exit";
 
 fn main() -> glib::ExitCode {
@@ -74,8 +75,8 @@ fn main() -> glib::ExitCode {
             "--screenshot" => o.screenshot = args.next().map(PathBuf::from),
             "--do" => o.actions.extend(args.next()),
             "--self-test" => test = true,
-            "--ink-check" => {
-                return match check::run() {
+            "--ink-check" | "--pdf-check" => {
+                return match if a == "--ink-check" { check::run() } else { check::pdf() } {
                     Ok(()) => glib::ExitCode::SUCCESS,
                     Err(e) => {
                         eprintln!("quire: {e}");

@@ -17,12 +17,15 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 | Strokes come back with the same coordinates, also beyond 32767 units (33 cm) | live |
 | Adding InkML to an update of an existing page is accepted and **ignored** | live |
 | A request may be at most 4 MB (error 413), and a page can hold 150 pictures | doc |
+| A request that makes a page may have 6 parts, page and ink included | doc |
+| What is placed directly on the page cannot be replaced; paragraphs in a box can, also by a picture | doc; not yet tried live |
+| Pictures in one update: at least 25 | assumed; the code goes down to 5 if fewer arrive |
 | Pictures and files on a page are only reachable through that version of the page | assumed; the code copies them every time |
 | Ink from some versions of the Windows app is not returned | doc |
 
 InkML coordinates are in himetric (0.01 mm) from the top left of the page: 96 / 2540 pixels each.
 
-To check again, run `quire --ink-check` (creates one test page) or
+To check again, run `quire --ink-check` or `quire --pdf-check` (each creates one test page) or
 `cargo run -p quire-core --example diagnose` (read only; prints counts, never content).
 
 Sources: [update a page](https://learn.microsoft.com/graph/onenote-update-page),
