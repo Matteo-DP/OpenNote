@@ -962,6 +962,60 @@ fn large_page(ui: &Rc<Ui>) -> bool {
     true
 }
 
+/// The list of pages, somewhere in the window.
+fn page_list(w: &gtk::Widget, ui: &Ui) -> Option<gtk::ListView> {
+    let mine = |l: &gtk::ListView| l.model().as_ref() == Some(ui.pages_sel.upcast_ref());
+    if let Some(l) = w.downcast_ref::<gtk::ListView>().filter(|l| mine(l)) {
+        return Some(l.clone());
+    }
+    std::iter::successors(w.first_child(), |c| c.next_sibling()).find_map(|c| page_list(&c, ui))
+}
+
+/// Arrow keys, with the focus in different places.
+fn slide_keys(ui: &Rc<Ui>) -> bool {
+    use gdk::Key;
+    let press = |k: Key| (ui.slide_key(k, gdk::ModifierType::empty()), ui.slide_number());
+    ui.go_to_slide(5);
+    ui.scroll.grab_focus();
+    lay_out(ui);
+    check!("the right arrow is the next slide", press(Key::Right), (true, 6));
+    check!("the left arrow the one before", press(Key::Left), (true, 5));
+    check!("so are down and up", [press(Key::Down), press(Key::Up)], [(true, 6), (true, 5)]);
+    let held = ui.slide_key(Key::Right, gdk::ModifierType::CONTROL_MASK);
+    check!("with Ctrl they are something else", (held, ui.slide_number()), (false, 5));
+    ui.go_to_slide(30);
+    check!("the last slide is the end", press(Key::Right), (true, 30));
+    ui.go_to_slide(1);
+    check!("the first one as well", press(Key::Left), (true, 1));
+
+    // As after choosing the document in the list, or a tool
+    page_list(ui.win.upcast_ref(), ui).expect("the list of pages").grab_focus();
+    let listed =
+        gtk::prelude::GtkWindowExt::focus(&ui.win).is_some_and(|w| w.ancestor(gtk::ListView::static_type()).is_some());
+    check!("in the list of pages, sideways turns", (listed, press(Key::Right)), (true, (true, 2)));
+    check!("but down goes to the next page there", press(Key::Down), (false, 2));
+    ui.slides.bar.first_child().unwrap().grab_focus();
+    check!("a button does not hold them up", press(Key::Right), (true, 3));
+
+    ui.zoom_to(3.0);
+    lay_out(ui);
+    ui.scroll.vadjustment().set_value(0.0);
+    check!("down first moves over a slide zoomed in", press(Key::Down), (true, 3));
+    check!("which it did", ui.scroll.vadjustment().value() > 1.0, true);
+    let a = ui.scroll.vadjustment();
+    a.set_value(a.upper());
+    check!("and turns at its end", press(Key::Down), (true, 4));
+    ui.set_fit(slides::Fit::Page);
+
+    ui.choose_tool("text");
+    ui.new_box(200.0, ui.desk.frame().unwrap().1 as f64 + 60.0);
+    ui.focus.borrow().clone().unwrap().view.grab_focus();
+    check!("while typing they move the cursor", [press(Key::Right), press(Key::Down)], [(false, 4), (false, 4)]);
+    ui.scroll.grab_focus();
+    ui.step_history(true);
+    true
+}
+
 /// Long documents used to be cut into pages. Those are still one document.
 fn old_documents(ui: &Rc<Ui>, whole: &str) -> bool {
     let d = stored(ui, whole);
@@ -1094,7 +1148,7 @@ fn slides(ui: &Rc<Ui>) -> bool {
     );
     ui.open_page(&first);
     check!("a document opens where it was left", at(ui), (12, true));
-    if !old_documents(ui, &first) {
+    if !slide_keys(ui) || !old_documents(ui, &first) {
         return false;
     }
 

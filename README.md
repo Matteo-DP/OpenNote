@@ -35,7 +35,7 @@ connecting. There is no client secret. A work or school tenant may require an ad
 | Ctrl+N | New page |
 | Ctrl+P | Print |
 | Ctrl+O | Import a PDF |
-| Page Up / Down, arrows, Space | Pages of a PDF |
+| Arrows, Page Up / Down, Space | Pages of a PDF |
 | Home / End | First or last page of a PDF |
 | Ctrl+Alt+G | All pages of a PDF |
 | Ctrl+E | Search notes; `"exact words"` in quotes, `tag:` for tagged lines |
@@ -119,9 +119,9 @@ Run these once after connecting. Each makes one test page and reports what your 
 ### Slides and PDFs
 
 A PDF, or a printout made in OneNote, opens one page at a time, fitted to the window. All drawing and typing tools
-work on it. Move with Page Up and Page Down, the arrow keys, Space, the wheel or a touchpad, or type a page number in the
-corner.
-Ctrl+Alt+G shows all pages, and Ctrl+F searches the whole document. **View › Slides** turns this off.
+work on it. Move with the arrow keys, Page Up and Page Down, Space, the wheel or a touchpad, or type a page number in the
+corner. The arrow keys work wherever the focus is, except while you type and in lists, where up and down move in the list.
+On a slide that is zoomed in, up and down scroll first. Ctrl+Alt+G shows all pages, and Ctrl+F searches the whole document. **View › Slides** turns this off.
 Elsewhere, such as in OneNote itself, it is a normal page with a printout and your writing on it.
 
 **Import PDF…** (Ctrl+O) turns a PDF into one page you can write on, however long it is. Only the slides near the one you

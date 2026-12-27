@@ -520,6 +520,19 @@ impl Ui {
         true
     }
 
+    /// Move over a slide that is taller than the window. Returns false when
+    /// there is nothing left to see on that side.
+    fn scroll_slide(&self, down: bool) -> bool {
+        let a = self.scroll.vadjustment();
+        let end = (a.upper() - a.page_size()).max(0.0);
+        let to = (a.value() + if down { 0.2 } else { -0.2 } * a.page_size()).clamp(0.0, end);
+        let moves = (to - a.value()).abs() > 1.0;
+        if moves {
+            a.set_value(to);
+        }
+        moves
+    }
+
     /// Keys for paging. Returns whether the key was used.
     pub(super) fn slide_key(self: &Rc<Self>, key: gdk::Key, mods: gdk::ModifierType) -> bool {
         use gdk::Key;
@@ -534,8 +547,36 @@ impl Ui {
             }
             return false;
         }
-        // Lists, menus and other fields have their own use for these.
         let at = gtk::prelude::GtkWindowExt::focus(&self.win);
+        // Arrows turn pages wherever the focus is, unless something there has
+        // its own use for them.
+        let along = matches!(key, Key::Left | Key::Right | Key::KP_Left | Key::KP_Right);
+        let across = matches!(key, Key::Up | Key::Down | Key::KP_Up | Key::KP_Down);
+        if (along || across) && mods.contains(gdk::ModifierType::SHIFT_MASK) {
+            return false;
+        }
+        if along || across {
+            let inside = |t: glib::Type| at.as_ref().is_some_and(|w| w.type_().is_a(t) || w.ancestor(t).is_some());
+            let list = inside(gtk::ListView::static_type());
+            let own = [
+                gtk::TextView::static_type(),
+                gtk::Text::static_type(),
+                gtk::Popover::static_type(),
+                gtk::Range::static_type(),
+                gtk::GridView::static_type(),
+            ];
+            if own.into_iter().any(inside) || (list && across) {
+                return false;
+            }
+            let forward = matches!(key, Key::Right | Key::KP_Right | Key::Down | Key::KP_Down);
+            if along {
+                self.turn(forward, false);
+            } else if !self.scroll_slide(forward) {
+                self.turn(forward, true);
+            }
+            return true;
+        }
+        // Lists, menus and other fields have their own use for these.
         let on_page = at.as_ref().is_none_or(|w| w == &self.scroll || w.is_ancestor(&self.scroll));
         let button = at.as_ref().is_some_and(|w| w.is_ancestor(&self.slides.bar) && !w.is::<gtk::Text>());
         if !on_page && !button {
@@ -546,8 +587,8 @@ impl Ui {
             Key::Page_Down | Key::KP_Page_Down => "next",
             Key::Page_Up | Key::KP_Page_Up => "previous",
             _ if typing => return false,
-            Key::Right | Key::space if !button => "next",
-            Key::Left | Key::BackSpace if !button => "previous",
+            Key::space if !button => "next",
+            Key::BackSpace if !button => "previous",
             Key::Home => "first",
             Key::End => "last",
             _ => return false,
@@ -561,13 +602,13 @@ impl Ui {
         for (icon, tip, act) in [
             ("grid", "All pages (Ctrl+Alt+G)", "win.slide::overview"),
             ("fit-page", "Whole page, or full width", "win.slide::fit"),
-            ("back", "Previous page (Page Up)", "win.slide::previous"),
+            ("back", "Previous page (← or Page Up)", "win.slide::previous"),
         ] {
             s.bar.append(&ribbon::button(icon, tip, act));
         }
         s.bar.append(&s.entry);
         s.bar.append(&s.total);
-        s.bar.append(&ribbon::button("forward", "Next page (Page Down)", "win.slide::next"));
+        s.bar.append(&ribbon::button("forward", "Next page (→ or Page Down)", "win.slide::next"));
         s.entry.connect_activate(glib::clone!(
             #[weak(rename_to = ui)]
             self,
