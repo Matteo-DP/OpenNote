@@ -109,6 +109,20 @@ impl Ui {
     /// Put a block in the text at the cursor, or on the page by itself.
     pub(super) fn insert_block(self: &Rc<Self>, body: Body) {
         let unit = Unit { id: new_id(), body };
+        if let Some((x, y)) = self.slide_spot() {
+            if !self.may_ink() {
+                return;
+            }
+            // Nothing here has the cursor, so it gets a box of its own.
+            let (id, new) = (new_id(), unit.id.clone());
+            let units = vec![unit, text_unit(Line::default())];
+            let item = Item { id: id.clone(), x, y, w: 620.0, outline: true, units };
+            self.restructure(|d| d.items.push(item));
+            self.focus_box(&id);
+            let focus = self.focus.borrow().clone();
+            focus.inspect(|o| o.go_to(&new));
+            return;
+        }
         let focus = self.focus.borrow().clone();
         // In a table, the block goes after the table.
         let o = focus.map(|o| self.outer(&o).unwrap_or(o));
@@ -394,7 +408,21 @@ impl Ui {
             move || {
                 let ink = ui.page.borrow().as_ref().and_then(|p| p.ink.clone());
                 if let Some((ink, c)) = ink.and_then(|i| i.parent().map(|c| (i, c))) {
-                    ink.set_pictures(page::picture_areas(&c));
+                    let mut pics = page::picture_areas(&c);
+                    // Known without waiting for layout.
+                    let slides = ui.slides.all.borrow();
+                    pics.extend(slides.iter().map(|s| s.area).map(|a| gtk::graphene::Rect::new(a.0, a.1, a.2, a.3)));
+                    // Text on a slide needs the colours of light paper.
+                    for o in ui.page.borrow().iter().flat_map(|p| p.outlines()) {
+                        let (x, y, _) = o.place();
+                        let at = gtk::graphene::Point::new(x + 4.0, y + 8.0);
+                        if pics.iter().any(|r| r.contains_point(&at)) {
+                            o.view.add_css_class("on-picture");
+                        } else {
+                            o.view.remove_css_class("on-picture");
+                        }
+                    }
+                    ink.set_pictures(pics);
                 }
             }
         ));

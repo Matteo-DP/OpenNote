@@ -19,6 +19,9 @@ impl Ui {
         if self.all_pics.get() {
             return (f32::MIN, f32::MAX);
         }
+        if let Some(near) = self.slides_near() {
+            return near;
+        }
         let (a, z) = (self.scroll.vadjustment(), self.desk.level());
         // Before the first layout there is no size yet.
         let size = a.page_size().max(900.0) as f32 / z;
@@ -60,10 +63,16 @@ impl Ui {
                 w.set_paintable(Some(t));
             }
         }
-        let missing: Vec<String> = {
+        let mut missing: Vec<String> = {
             let ready = self.textures.borrow();
             wanted.iter().filter(|s| !ready.contains_key(*s)).cloned().collect()
         };
+        // The neighbouring page of a long document is about to need these.
+        for src in self.slides.ahead_pics.borrow().iter().filter(|s| wanted.insert(s.to_string())) {
+            if !self.textures.borrow().contains_key(src) {
+                missing.push(src.clone());
+            }
+        }
         self.drop_far(&wanted);
         for src in missing {
             if let Some(path) = self.file_here(&src) {

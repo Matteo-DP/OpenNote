@@ -22,6 +22,8 @@
 - Print, and export as PDF, web page or text.
 - Page templates, a reader, and settings for new pages.
 - Copies of pages over about 4 MB are sent as several pages, cut between slides.
+- PDFs and printouts open one page at a time: fitted to the window, with page numbers, an overview, search in the whole
+  document, and paging by keys, wheel, touchpad or swipe. View › Slides turns it off.
 - Large pages stay quick while you write: saving happens aside, and only what is near the view is loaded.
 - New look: dark, compact, with tabs in the title bar and Quire's own icons.
 - Fonts, sizes, colours, highlighting, sub- and superscript, alignment, more styles, clear formatting, and a painter

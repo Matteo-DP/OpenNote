@@ -140,7 +140,10 @@ impl Ui {
             Step::Join => return,
             Step::Ink => {
                 let ink = self.page.borrow().as_ref().and_then(|p| p.ink.clone());
-                let done = ink.is_some_and(|i| if back { i.undo() } else { i.redo() });
+                let done = ink.as_ref().is_some_and(|i| if back { i.undo() } else { i.redo() });
+                if let Some(y) = ink.and_then(|i| i.changed_at()) {
+                    self.show_height(y);
+                }
                 // Nothing happens in the middle of a stroke.
                 let h = &mut *self.history.borrow_mut();
                 h.stepping = false;
@@ -162,7 +165,7 @@ impl Ui {
         if back { h.redo.push(other) } else { h.undo.push(other) }
     }
 
-    fn go_to(&self, at: &Place) {
+    fn go_to(self: &Rc<Self>, at: &Place) {
         let Some((id, cell, offset)) = at else { return };
         let o = self.page.borrow().as_ref().and_then(|p| p.outlines().find(|o| o.id() == *id).cloned());
         let Some(mut o) = o else { return };
@@ -171,6 +174,7 @@ impl Ui {
         {
             o = c;
         }
+        self.show_height(self.outer(&o).unwrap_or_else(|| o.clone()).place().1);
         o.buffer().place_cursor(&o.buffer().iter_at_offset(*offset));
         *self.focus.borrow_mut() = Some(o.clone());
         o.view.grab_focus();

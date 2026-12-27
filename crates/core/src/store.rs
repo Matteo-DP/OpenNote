@@ -310,14 +310,17 @@ impl Store {
         let Some((local, pushed, base)) = row else { return Ok(false) };
         let idle = local.is_none() && pushed.is_none();
         let cur = match (local.or(pushed), base) {
-            (Some(l), _) => serde_json::from_str(&l)?,
-            (None, Some(b)) => parse_base(&b)?,
-            (None, None) => prev.clone(),
+            // Writing `prev` out is much quicker than reading a page full of
+            // handwriting, and it is nearly always what is stored.
+            (Some(l), _) if l == json(prev)? => None,
+            (Some(l), _) => Some(serde_json::from_str(&l)?),
+            (None, Some(b)) => Some(parse_base(&b)?),
+            (None, None) => None,
         };
         // The stored copy moved on (new ids, or server edits) while the editor
         // was open: carry the edit over instead of reverting those changes.
         let mut moved = None;
-        if cur != *prev {
+        if let Some(cur) = cur.filter(|c| c != prev) {
             let (b, l) = merge::rebase(prev, doc, &cur);
             if idle {
                 tx.execute("UPDATE pages SET base=?2 WHERE id=?1", params![id, json(&b)?])?;

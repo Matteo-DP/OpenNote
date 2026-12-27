@@ -245,6 +245,17 @@ impl Ui {
             _ => p.split_whitespace().collect(),
         });
         let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+        // On a slide, its text is all there is to go by.
+        let on = |s: &quire_core::deck::Slide| {
+            let t = s.text.to_lowercase();
+            words.iter().any(|w| t.contains(&w.to_lowercase()))
+        };
+        let at = self.slides.all.borrow().iter().position(on);
+        if let Some(at) = at {
+            self.mark_words(&words);
+            let first = self.slide_number() - self.slides.at.get();
+            return self.go_to_slide(first + at);
+        }
         if self.mark_words(&words) > 0
             && let Some((o, at)) = self.first_hit()
         {

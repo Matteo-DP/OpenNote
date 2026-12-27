@@ -1,6 +1,7 @@
 //! Toolkit-independent core: page model, local store, Graph client and sync.
 #![forbid(unsafe_code)]
 pub mod auth;
+pub mod deck;
 pub mod demo;
 pub mod doc;
 pub mod draw;

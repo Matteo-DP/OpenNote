@@ -15,6 +15,7 @@ mod look;
 mod media;
 mod near;
 mod notes;
+mod overview;
 mod page;
 mod paths;
 mod pen;
@@ -25,6 +26,7 @@ mod reader;
 mod ribbon;
 mod saving;
 mod select;
+mod slides;
 mod spelling;
 pub mod tests;
 mod view;
@@ -172,6 +174,9 @@ pub struct Ui {
     textures: RefCell<HashMap<String, gdk::Texture>>,
     /// The pictures on the open page.
     pics: RefCell<Vec<near::Pic>>,
+    slides: slides::Slides,
+    overview: gtk::ScrolledWindow,
+    thumbs: RefCell<overview::Overview>,
     /// Decoded pictures that are not needed now, longest first.
     spare: RefCell<Vec<String>>,
     /// Pictures being decoded.
@@ -317,6 +322,9 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         spelling: Default::default(),
         textures: RefCell::default(),
         pics: RefCell::default(),
+        slides: slides::Slides::new(),
+        overview: gtk::ScrolledWindow::builder().css_classes(["overview"]).visible(false).build(),
+        thumbs: RefCell::default(),
         spare: RefCell::default(),
         waiting: RefCell::default(),
         all_pics: Cell::new(false),
@@ -436,6 +444,7 @@ impl Ui {
                 }
             }
             Event::Page(id) => {
+                self.slides.ahead.borrow_mut().retain(|a| a.0 != id);
                 let open = self.open_id().as_ref() == Some(&id);
                 if open && (self.unsaved() || self.ink().is_some_and(|i| i.busy())) {
                     // Do not swap the page out from under the pen.
@@ -459,6 +468,7 @@ impl Ui {
             }
             Event::Made(n) => self.made(&n),
             Event::Renamed(old, new) => {
+                self.slides.ahead.borrow_mut().retain(|a| a.0 != old);
                 self.carry_look(&old, &new);
                 if self.prefs.get("note:last").as_ref() == Some(&old) {
                     self.prefs.set("note:last", &new);

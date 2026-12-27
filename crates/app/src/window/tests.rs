@@ -103,7 +103,7 @@ pub fn run() -> bool {
     };
     title.set_text("Keys");
     outline.buffer().insert(&mut outline.buffer().start_iter(), "Moved: ");
-    until(|| ui.page.borrow().as_ref().is_some_and(|p| !p.dirty));
+    until(|| !ui.unsaved());
     let saved = ui.store.borrow().page("p2").unwrap().unwrap();
     check!("edits save by themselves", (saved.title.as_str(), saved.plain().starts_with("Moved: ")), ("Keys", true));
     check!("a new title shows in the list", titles(&ui)[1], "Keys");
@@ -746,40 +746,192 @@ pub fn run() -> bool {
         (n - 1, true)
     );
 
-    // A large PDF: only what is near is loaded, and saving does not wait
-    let pdf = ui.dir.join("Lecture.pdf");
-    std::fs::write(&pdf, demo::pdf(30)).unwrap();
-    if std::process::Command::new("pdftoppm").arg("-v").output().is_ok() {
-        ui.import_pdf(pdf);
-        until(|| ui.status.text().starts_with("Imported"));
-        check!("a long PDF becomes several pages", ui.status.text().as_str(), "Imported as 3 pages");
-        until(|| ui.pictures_ready());
-        let loaded =
-            |ui: &Ui| ui.pics.borrow().iter().filter(|p| p.widget.upgrade().unwrap().paintable().is_some()).count();
-        check!("only pictures in view are loaded", (ui.pics.borrow().len(), (1..9).contains(&loaded(&ui))), (12, true));
-        let ink = ui.ink().unwrap();
-        let line = |y: f32| {
-            ui.choose_tool("0");
-            ui.ink_begin(&ink, false, 100.0, y, 0.5);
-            (1..20).for_each(|k| ink.extend(100.0 + 5.0 * k as f32, y, 0.5));
-            ui.ink_finish(&ink);
-        };
-        let id = open_id(&ui);
-        let stored = |ui: &Ui, id: &str| ui.store.borrow().page(id).unwrap().unwrap().ink.len();
-        line(200.0);
-        until(|| !ui.unsaved());
-        check!("writing is saved aside", stored(&ui, &id), 1);
-        line(230.0);
-        until(|| ui.saving.borrow().is_some());
-        line(260.0);
-        ui.open_page("p1");
-        check!("leaving during a save loses nothing", (stored(&ui, &id), ui.unsaved()), (3, false));
-        ui.open_page(&id);
-        check!("and it is there again", ui.ink().unwrap().strokes().len(), 3);
+    let poppler = std::process::Command::new("pdftoppm").arg("-v").output().is_ok();
+    if poppler && !(large_page(&ui) && slides(&ui)) {
+        return false;
     }
 
     let dir = ui.dir.clone();
     ui.win.close();
     check!("sample data is removed on closing", dir.exists(), false);
+    true
+}
+
+fn write(ui: &Rc<Ui>, y: f32) {
+    let ink = ui.ink().unwrap();
+    ui.choose_tool("0");
+    ui.ink_begin(&ink, false, 100.0, y, 0.5);
+    (1..20).for_each(|k| ink.extend(100.0 + 5.0 * k as f32, y, 0.5));
+    ui.ink_finish(&ink);
+}
+
+fn stored(ui: &Ui, id: &str) -> Doc {
+    ui.store.borrow().page(id).unwrap().unwrap()
+}
+
+/// A long PDF as normal pages: only what is near is loaded, and saving does
+/// not get in the way.
+fn large_page(ui: &Rc<Ui>) -> bool {
+    let pdf = ui.dir.join("Lecture.pdf");
+    std::fs::write(&pdf, demo::pdf(30)).unwrap();
+    ui.switch_slides(false);
+    ui.import_pdf(pdf);
+    until(|| ui.status.text().starts_with("Imported"));
+    check!("a long PDF becomes several pages", ui.status.text().as_str(), "Imported as 3 pages");
+    until(|| ui.pictures_ready());
+    let loaded = ui.pics.borrow().iter().filter(|p| p.widget.upgrade().unwrap().paintable().is_some()).count();
+    check!("only pictures in view are loaded", (ui.pics.borrow().len(), (1..9).contains(&loaded)), (12, true));
+    let id = open_id(ui);
+    write(ui, 200.0);
+    until(|| !ui.unsaved());
+    check!("writing is saved aside", stored(ui, &id).ink.len(), 1);
+    write(ui, 230.0);
+    until(|| ui.saving.borrow().is_some());
+    write(ui, 260.0);
+    ui.open_page("p1");
+    check!("leaving during a save loses nothing", (stored(ui, &id).ink.len(), ui.unsaved()), (3, false));
+    ui.open_page(&id);
+    check!("and it is there again", ui.ink().unwrap().strokes().len(), 3);
+    write(ui, 290.0);
+    ui.save_aside();
+    ui.save(); // before the interface had a moment to do anything
+    check!("saving again at once does not wait for ever", stored(ui, &id).ink.len(), 4);
+    ui.step_history(true);
+    ui.save();
+    true
+}
+
+fn slides(ui: &Rc<Ui>) -> bool {
+    let first = open_id(ui);
+    let at = |ui: &Ui| (ui.slide_number(), open_id(ui) == first);
+    let level = ui.desk.level();
+    ui.switch_slides(true);
+    check!("a PDF is shown one slide at a time", (ui.in_slides(), at(ui)), (true, (1, true)));
+    check!(
+        "the desk shows just the slide",
+        ui.desk.frame().map(|f| (f.0, f.1, f.2, f.3)),
+        Some((48.0, 120.0, 800.0, 450.0))
+    );
+    check!(
+        "the bar counts the whole document",
+        ui.slides.bar.last_child().is_some_and(|_| ui.parts().last().unwrap().last == 30),
+        true
+    );
+    lay_out(ui);
+    ui.fit_slide();
+    let (w, h) = (ui.scroll.width() as f32, ui.scroll.height() as f32);
+    let z = ui.desk.level();
+    check!(
+        "a slide fits the window",
+        (800.0 * z <= w && 450.0 * z <= h, 800.0 * z > w - 3.0 || 450.0 * z > h - 3.0),
+        (true, true)
+    );
+
+    ui.slide_action("next");
+    check!("paging goes to the next slide", (at(ui), ui.desk.frame().unwrap().1), ((2, true), 594.0));
+    write(ui, 700.0);
+    // Past the edge of the slide, where nobody could see it
+    write(ui, 5000.0);
+    let low = ui.ink().unwrap().strokes().last().unwrap().bounds().3 as f32 * quire_core::ink::PX;
+    check!("the pen stays on the slide", low <= 594.0 + 450.5, true);
+    ui.step_history(true);
+    until(|| !ui.unsaved());
+    let y = stored(ui, &first).ink.last().unwrap().bounds().1 as f32 * quire_core::ink::PX;
+    check!("ink is stored at its place on the page", (y - 700.0).abs() < 1.0, true);
+    ui.go_to_slide(9);
+    ui.step_history(true);
+    check!("undo shows the slide it changes", (at(ui).0, stored(ui, &first).ink.len()), (2, 4));
+    ui.step_history(false);
+    check!("redo as well", ui.ink().unwrap().strokes().len(), 4);
+
+    let n = ui.ink().unwrap().strokes().len();
+    ui.choose_tool("space");
+    ui.ink_begin(&ui.ink().unwrap(), false, 100.0, 700.0, 0.5);
+    check!("insert space cannot pull slides apart", (ui.ink().unwrap().busy(), n), (false, 4));
+
+    // Typing on a slide
+    ui.choose_tool("text");
+    ui.new_box(200.0, 650.0);
+    ui.focus.borrow().clone().unwrap().buffer().insert_at_cursor("typed remark");
+    until(|| ui.focus.borrow().as_ref().is_some_and(|o| o.view.has_css_class("on-picture")));
+    check!("text on a slide is dark", ui.focus.borrow().as_ref().unwrap().view.has_css_class("on-picture"), true);
+    ui.go_to_slide(4);
+    check!("the cursor does not stay behind", ui.focus.borrow().is_none(), true);
+    ui.insert_block(Body::Table(Table::blank(2, 2)));
+    let y = ui.focus.borrow().clone().and_then(|o| ui.outer(&o).or(Some(o))).map(|o| o.place().1);
+    check!("a table goes on the slide in view", y, Some(ui.desk.frame().unwrap().1 + 40.0));
+    ui.step_history(true);
+
+    // Over the edge of a page into the next one
+    ui.go_to_slide(12);
+    until(|| ui.slides.ahead.borrow().iter().any(|a| a.0 != first));
+    check!("the next page is read ahead", ui.slides.ahead.borrow().len(), 1);
+    until(|| ui.slides.ahead_pics.borrow().iter().all(|s| ui.textures.borrow().contains_key(s)));
+    ui.slide_action("next");
+    check!("paging crosses into the next page", at(ui), (13, false));
+    check!(
+        "without waiting for its picture",
+        ui.pics.borrow()[0].widget.upgrade().unwrap().paintable().is_some(),
+        true
+    );
+    check!("which is chosen in the list", row::<PageRow>(ui.pages_sel.selected_item()).unwrap().id, open_id(ui));
+    ui.slide_action("previous");
+    check!("and back to its last slide", at(ui), (12, true));
+    ui.slide_action("last");
+    check!("the last slide", (at(ui), ui.turn(true, false)), ((30, false), false));
+    ui.go_to_slide(26);
+    ui.open_page("p1");
+    check!(
+        "other pages are normal",
+        (ui.in_slides(), ui.desk.frame().is_none(), ui.desk.level()),
+        (false, true, level)
+    );
+    ui.open_page(&first);
+    check!("a document opens where it was left", at(ui), (12, true));
+
+    // Wheel and touchpad
+    ui.go_to_slide(2);
+    ui.pull(1.0, false);
+    check!("the wheel turns at the edge", at(ui).0, 3);
+    ui.pull(-30.0, true);
+    check!("a small movement does not", at(ui).0, 3);
+    ui.slides_rest();
+    ui.pull(-60.0, true);
+    ui.pull(-60.0, true);
+    check!("one long movement turns one slide", at(ui).0, 2);
+    ui.zoom_to(3.0);
+    lay_out(ui);
+    ui.pull(1.0, false);
+    check!("a slide zoomed in scrolls first", (at(ui).0, ui.slides.fit.get()), (2, slides::Fit::Free));
+    ui.set_fit(slides::Fit::Page);
+
+    // Finding
+    ui.open_find(false);
+    ui.finder.entry.set_text("slide 2");
+    until(|| ui.finder.count.text() == "1 of 11");
+    check!("words are found in the whole document", (ui.finder.count.text().as_str(), at(ui).0), ("1 of 11", 2));
+    ui.find_step(true);
+    check!("the next hit is on another page", at(ui), (20, false));
+    ui.finder.entry.set_text("typed remark");
+    until(|| at(ui).0 == 2);
+    check!("typed text is found too", (at(ui).0, ui.finder.count.text().as_str()), (2, "1 of 1"));
+    ui.close_find();
+
+    ui.slide_action("overview");
+    until(|| ui.thumbs_ready() > 0);
+    check!("the overview draws small pictures", (ui.overview.is_visible(), ui.thumbs_ready() > 0), (true, true));
+    ui.close_overview();
+
+    // Elsewhere it is a printout with writing on it
+    ui.go_to_slide(3);
+    ui.switch_slides(false);
+    check!("slides can be turned off", (ui.in_slides(), ui.desk.frame().is_none()), (false, true));
+    let html = quire_core::html::render_page(&stored(ui, &first));
+    check!("other clients get every slide", html.matches("<img").count(), 12);
+    ui.open_page("p1");
+    ui.open_page(&first);
+    check!("and stay off", ui.in_slides(), false);
+    ui.switch_slides(true);
+    check!("until turned on again", ui.in_slides(), true);
     true
 }

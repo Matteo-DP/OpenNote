@@ -10,10 +10,19 @@ impl Ui {
 
     /// Zoom while the point (x, y) of the visible area stays where it is.
     pub(super) fn zoom_at(self: &Rc<Self>, level: f32, x: f64, y: f64) {
+        if self.in_slides() {
+            self.slides.fit.set(slides::Fit::Free);
+        }
         let old = self.desk.level();
+        let size = (self.scroll.width() as f32, self.scroll.height() as f32);
+        let was = self.desk.pad(size);
         let ratio = (self.desk.set_level(level) / old) as f64;
-        for (a, p) in [(self.scroll.hadjustment(), x), (self.scroll.vadjustment(), y)] {
-            let to = (a.value() + p) * ratio - p;
+        let now = self.desk.pad(size);
+        for (a, p, was, now) in [
+            (self.scroll.hadjustment(), x, was.0 as f64, now.0 as f64),
+            (self.scroll.vadjustment(), y, was.1 as f64, now.1 as f64),
+        ] {
+            let to = (a.value() + p - was) * ratio + now - p;
             // The new size is only known after layout; make room now, so the
             // position is not cut off.
             a.set_upper((a.upper() * ratio).max(a.page_size()));
@@ -83,6 +92,9 @@ impl Ui {
 
     /// Make everything on the page fit the width of the window.
     pub(super) fn zoom_fit(self: &Rc<Self>) {
+        if self.in_slides() {
+            return self.set_fit(slides::Fit::Width);
+        }
         let wide = self.page.borrow().as_ref().map_or(0.0, |p| {
             let items = p.prev.items.iter().map(|i| {
                 let pic = i.units.iter().map(|u| match &u.body {

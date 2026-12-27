@@ -134,6 +134,8 @@ impl Ui {
         top.append(&ui.search);
         top.append(&ui.scope_menu());
         let desk = gtk::Overlay::builder().child(&ui.scroll).build();
+        desk.add_overlay(ui.build_slides());
+        desk.add_overlay(&ui.overview);
         desk.add_overlay(&ui.status);
         desk.add_overlay(ui.build_find());
         ui.status.connect_label_notify(glib::clone!(
@@ -191,6 +193,14 @@ impl Ui {
             );
             a.connect_value_changed(near.clone());
             a.connect_page_size_notify(near);
+            a.connect_page_size_notify(glib::clone!(
+                #[weak]
+                ui,
+                move |_| {
+                    // Not during the layout that reported the new size.
+                    glib::idle_add_local_once(move || ui.fit_slide());
+                }
+            ));
         }
         // What held the lists open may let go while the pointer is elsewhere.
         let release = glib::clone!(
@@ -427,6 +437,31 @@ impl Ui {
             ));
             ui.win.add_action(&a);
         }
+        if ui.opts.demo {
+            // For looking at the result: `--demo --do sample-pdf::30`.
+            act_on("sample-pdf", |u, n| {
+                let file = u.dir.join("Glaciers.pdf");
+                if std::fs::write(&file, demo::pdf(n.parse().unwrap_or(30))).is_ok() {
+                    u.import_pdf(file);
+                }
+            });
+        }
+        if ui.opts.timing {
+            act("measure-slides", &[], |u| u.measure_slides());
+        }
+        act_on("slide", Ui::slide_action);
+        app.set_accels_for_action("win.slide::overview", &["<Ctrl><Alt>g"]);
+        let slides = gio::SimpleAction::new_stateful("slides", None, &ui.slides_on().to_variant());
+        slides.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |a, _| {
+                let on = !ui.slides_on();
+                a.set_state(&on.to_variant());
+                ui.switch_slides(on);
+            }
+        ));
+        ui.win.add_action(&slides);
         act("reader", &[], |u| drop(u.open_reader()));
         act("settings", &[], |u| u.settings_dialog());
         act_on("export", Ui::export_action);

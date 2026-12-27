@@ -11,6 +11,7 @@
       store.rs    SQLite store and full-text search
       auth.rs     sign-in (authorization code with PKCE) and token storage
       graph.rs    Microsoft Graph client and request budget
+      deck.rs     finding slides, and the pages of one document
       pdf.rs      importing PDFs, with poppler in separate processes
       sync.rs     the two background threads
       demo.rs     sample notebook and generated data
@@ -54,6 +55,17 @@ complete, and is kept when another device changed it in the meantime.
 
 A request may hold about 4 MB. A new page that is larger is cut between its blocks into several pages
 (`split.rs`); handwriting stays with the slide it is on.
+
+## Documents, one slide at a time
+
+An imported PDF is stored as ordinary pages: slides below each other, writing on top. Other clients see a printout.
+Quire shows such a page through a frame of one slide (`Zoom::set_frame`). The page underneath is complete, so tools,
+undo, search, saving and sending do not know about it. Nothing about this view is stored in the notebook:
+
+- `core/deck.rs` recognises slides by their size and place, and the other pages of a long PDF by their titles
+  (`Lecture, 13–24`). If someone renames one, it is simply shown as a document of its own.
+- `window/slides.rs` pages, fits, searches, and reads the neighbouring page ahead. `window/overview.rs` draws the grid.
+- The ink layer has a fence, so that a stroke cannot end up on a slide that is out of sight.
 
 Printing (`window/print.rs`) draws the page's own widgets on white paper into the printer's canvas. There is no second
 layout that could differ from the screen, and ink stays on the text it belongs to. `export.rs` writes web pages and

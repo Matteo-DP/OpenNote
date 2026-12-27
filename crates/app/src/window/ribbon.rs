@@ -334,6 +334,9 @@ impl Ui {
         dark.set_child(Some(&labelled("moon", "Dark page")));
         s.append(&dark);
         self.look_buttons().iter().for_each(|b| s.append(b));
+        let slides = choice("slides", "Show PDFs and printouts one page at a time", "win.slides", None);
+        slides.set_child(Some(&labelled("slides", "Slides")));
+        s.append(&slides);
         s.append(&divider());
         s.append(&worded("book", "Reader", "Read the text of this page without distraction", "win.reader"));
         s

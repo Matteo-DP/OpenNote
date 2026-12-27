@@ -6,7 +6,7 @@ pub(super) struct FindBar {
     pub(super) bar: gtk::Revealer,
     pub(super) entry: gtk::Entry,
     with: gtk::Entry,
-    count: gtk::Label,
+    pub(super) count: gtk::Label,
     second: gtk::Box,
     /// Text boxes and cells with hits, and which hit is shown.
     hits: RefCell<Vec<(Outline, Vec<Range>)>>,
@@ -93,6 +93,7 @@ impl Ui {
         {
             f.entry.set_text(&o.unwrap().buffer().text(&a, &b, false));
         }
+        self.forget_texts();
         f.second.set_visible(replace || (f.bar.reveals_child() && f.second.is_visible()));
         f.bar.set_reveal_child(true);
         f.entry.grab_focus();
@@ -124,6 +125,9 @@ impl Ui {
     /// Look for the words again. `first` goes to the first hit.
     pub(super) fn find_again(self: &Rc<Self>, first: bool) {
         let words = self.finder.entry.text();
+        if !self.finder.second.is_visible() && self.find_on_slides(&words, None) {
+            return;
+        }
         self.mark_words(&[words.as_str()]);
         if first {
             self.finder.at.set(0);
@@ -175,7 +179,8 @@ impl Ui {
     }
 
     /// Bring a place in the text into view.
-    pub(super) fn scroll_to(&self, o: &Outline, offset: i32) {
+    pub(super) fn scroll_to(self: &Rc<Self>, o: &Outline, offset: i32) {
+        self.show_height(self.outer(o).unwrap_or_else(|| o.clone()).place().1);
         let r = o.place_of(offset);
         let p = gtk::graphene::Point::new(r.x() as f32, (r.y() + r.height() / 2) as f32);
         let Some(p) = o.view.compute_point(&self.desk, &p) else { return };
@@ -188,6 +193,9 @@ impl Ui {
     }
 
     pub(super) fn find_step(self: &Rc<Self>, forward: bool) {
+        if !self.finder.second.is_visible() && self.find_on_slides(&self.finder.entry.text(), Some(forward)) {
+            return;
+        }
         // The page may have changed since.
         self.find_again(false);
         let n: usize = self.finder.hits.borrow().iter().map(|h| h.1.len()).sum();

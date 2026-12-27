@@ -13,6 +13,9 @@ To see a change, run actions on the sample notebook and look at the result:
 
     quire --demo --tab Insert --do insert-table::3x4 --do table::row-below --screenshot out.png
 
+Two actions exist only for this: `sample-pdf::30` imports a PDF of 30 pages, and with `--timing`, `measure-slides`
+fills a slide with 6000 strokes and prints how long turning and saving take.
+
 The PDF tests need `poppler`. The interface tests use GTK's Broadway backend, so `gtk4-broadwayd` must be installed (it is part of GTK 4).
 Tests never use the network, the system keyring or your notes.
 

@@ -14,7 +14,7 @@ pub(super) const PAPERS: [(&str, &str); 7] = [
     ("grey", "Grey"),
 ];
 /// Choices that follow a page when it gets another id.
-const NOTES: [&str; 2] = ["lines", "paper"];
+const NOTES: [&str; 3] = ["lines", "paper", "slide"];
 
 fn choices(all: impl Iterator<Item = (&'static str, &'static str)>, action: &str) -> gio::Menu {
     let m = gio::Menu::new();

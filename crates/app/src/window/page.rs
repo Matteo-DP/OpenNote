@@ -33,8 +33,15 @@ impl Ui {
     pub(super) fn open_page(self: &Rc<Self>, id: &str) {
         self.leave_sound();
         self.save();
+        self.remember_slide();
+        self.close_overview();
+        let at = self.prefs.get(&format!("note:slide:{id}")).and_then(|n| n.parse().ok());
+        self.slides.at.set(self.slides.next.take().or(at).unwrap_or(0));
         let t = Instant::now();
-        let doc = self.store.borrow().page(id);
+        let doc = match self.read_ahead(id) {
+            Some(d) => Ok(Some(d)),
+            None => self.store.borrow().page(id),
+        };
         match doc {
             Ok(Some(d)) => {
                 self.show(id, d);
@@ -51,6 +58,7 @@ impl Ui {
             }
             Ok(None) => {
                 self.pics.borrow_mut().clear();
+                self.frame_page(vec![]);
                 // Remember the page, so it appears when it arrives.
                 *self.page.borrow_mut() = Some(Open {
                     id: id.into(),
@@ -208,6 +216,7 @@ impl Ui {
                 }
             }),
         });
+        let slides = if self.slides_on() { quire_core::deck::slides(&doc) } else { vec![] };
         let table = gtk::TextTagTable::new();
         let mut parts = vec![];
         for item in &doc.items {
@@ -217,7 +226,12 @@ impl Ui {
                 parts.push(Part::Text(o));
             } else {
                 if let Some(Unit { id, body: Body::Opaque(v) }) = item.units.first() {
-                    self.fixed_frame(&canvas, item, &self.embed(id, v));
+                    let w = self.embed(id, v);
+                    // A slide is paper here: clicks go to the page.
+                    if slides.iter().any(|s| s.area.1 == item.y && s.area.0 == item.x) {
+                        w.add_css_class("slide");
+                    }
+                    self.fixed_frame(&canvas, item, &w);
                     if let (View::Image { h, .. }, Some(p)) = (v, self.pics.borrow_mut().last_mut()) {
                         p.at = Some((item.y, item.y + h.max(200.0)));
                     }
@@ -250,7 +264,7 @@ impl Ui {
                     return ui.new_box(x, y);
                 }
                 let o = ui.focus.borrow().clone();
-                if let Some(o) = o {
+                if let Some(o) = o.filter(|_| !ui.in_slides()) {
                     let b = o.buffer();
                     let mut end = b.end_iter();
                     end.backward_char();
@@ -292,6 +306,7 @@ impl Ui {
         *self.page.borrow_mut() =
             Some(Open { id: id.into(), prev: Arc::new(doc), title, parts, ink: Some(ink), dirty: false });
         self.apply_tool();
+        self.frame_page(slides);
         self.show_format();
         self.check_spelling();
         self.place_pictures();

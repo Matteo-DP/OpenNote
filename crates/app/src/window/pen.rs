@@ -139,6 +139,9 @@ impl Ui {
 
     pub(super) fn ink_begin(self: &Rc<Self>, ink: &InkLayer, flipped: bool, x: f32, y: f32, force: f32) {
         let act = self.act_in_hand(flipped);
+        if act == Act::Space && self.in_slides() {
+            return self.say("Insert space moves the slides. Turn off View › Slides to use it");
+        }
         // Selecting changes nothing, so any page allows it.
         let harmless = act == Act::Lasso && !ink.on_selection(x, y);
         if harmless || self.may_ink() {
@@ -216,7 +219,7 @@ impl Ui {
         let mut w = canvas.first_child();
         while let Some(c) = w {
             if &c != ink.upcast_ref::<gtk::Widget>() {
-                c.set_can_target(text);
+                c.set_can_target(text && !c.has_css_class("slide"));
             }
             w = c.next_sibling();
         }

@@ -43,7 +43,7 @@ impl Ui {
     }
 
     /// Save without waiting for it.
-    fn save_aside(self: &Rc<Self>) {
+    pub(super) fn save_aside(self: &Rc<Self>) {
         let tidy = self.can_rewrite();
         let saver = self.saver.borrow().clone();
         let saver = match saver.map_or_else(|| self.store.borrow().sibling().map(|s| Arc::new(Mutex::new(s))), Ok) {
@@ -61,16 +61,18 @@ impl Ui {
         self.keep_version(&id, &prev);
         let (tell, done) = channel();
         *self.saving.borrow_mut() = Some(Saving { id: id.clone(), doc: doc.clone(), done });
+        // Started here and not in the future below, which only runs once the
+        // interface is idle: `save` may wait for the result before that.
+        let work = gio::spawn_blocking(move || {
+            let r = match *prev == *doc {
+                true => Ok(true),
+                false => saver.lock().unwrap_or_else(|e| e.into_inner()).save_local(&id, &prev, &doc),
+            };
+            let _ = tell.send(r);
+        });
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let work = move || {
-                let r = match *prev == *doc {
-                    true => Ok(true),
-                    false => saver.lock().unwrap_or_else(|e| e.into_inner()).save_local(&id, &prev, &doc),
-                };
-                let _ = tell.send(r);
-            };
-            let _ = gio::spawn_blocking(work).await;
+            let _ = work.await;
             if let Some(ui) = weak.upgrade() {
                 ui.settle(false);
             }

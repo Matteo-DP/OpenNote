@@ -100,6 +100,10 @@ mod imp {
         pub pictures: RefCell<Vec<graphene::Rect>>,
         /// Top and bottom of what has to be drawn, in page pixels.
         pub view: Cell<Option<(f32, f32)>>,
+        /// Left, top, width and height that writing cannot leave.
+        pub fence: Cell<Option<(f32, f32, f32, f32)>>,
+        /// Height of what the last undo or redo changed.
+        pub stepped: Cell<Option<f32>>,
         pub changed: OnceCell<Rc<dyn Fn()>>,
     }
 
@@ -334,6 +338,20 @@ impl InkLayer {
             self.queue_draw();
         }
     }
+    /// Keep the pen inside an area: what is outside cannot be seen.
+    pub fn set_fence(&self, f: Option<(f32, f32, f32, f32)>) {
+        self.imp().fence.set(f);
+    }
+    fn fenced(&self, x: f32, y: f32) -> (f32, f32) {
+        match self.imp().fence.get() {
+            Some((l, t, w, h)) => (x.clamp(l, l + w), y.clamp(t, t + h)),
+            None => (x, y),
+        }
+    }
+    /// Where the last undo or redo changed something.
+    pub fn changed_at(&self) -> Option<f32> {
+        self.imp().stepped.take()
+    }
     /// How many strokes were prepared for drawing.
     pub fn drawn(&self) -> usize {
         self.imp().nodes.borrow().iter().flatten().count()
@@ -348,6 +366,7 @@ impl InkLayer {
     /// Pen down, in page pixels; pressure 0–1.
     pub fn begin(&self, act: &Act, x: f32, y: f32, force: f32) {
         self.stop_replay();
+        let (x, y) = self.fenced(x, y);
         let i = self.imp();
         *i.before.borrow_mut() = Some(i.strokes.borrow().clone());
         i.last.set(Some((x, y)));
@@ -372,6 +391,7 @@ impl InkLayer {
     }
 
     pub fn extend(&self, x: f32, y: f32, force: f32) {
+        let (x, y) = self.fenced(x, y);
         let i = self.imp();
         let mut live = i.live.borrow_mut();
         let box_ = self.selection();
@@ -653,7 +673,15 @@ impl InkLayer {
             return false;
         }
         let Some(s) = from.borrow_mut().pop() else { return false };
-        to.borrow_mut().push(self.imp().strokes.borrow().clone());
+        let now = self.imp().strokes.borrow().clone();
+        // The first stroke that is only in one of the two states.
+        let differs = |a: &Strokes, b: &Strokes| {
+            let k = a.iter().zip(b).take_while(|(a, b)| Rc::ptr_eq(a, b)).count();
+            a.get(k).filter(|s| !b.iter().any(|o| Rc::ptr_eq(s, o))).cloned()
+        };
+        let at = differs(&now, &s).or_else(|| differs(&s, &now));
+        self.imp().stepped.set(at.map(|s| s.bounds()).map(|b| (b.1 + b.3) as f32 / 2.0 * PX));
+        to.borrow_mut().push(now);
         self.set(s);
         (self.imp().changed.get().unwrap())();
         true
