@@ -3,6 +3,7 @@
 mod blocks;
 mod build;
 mod clipboard;
+mod colours;
 mod commands;
 mod custom;
 mod dialogs;

@@ -171,7 +171,7 @@ mod imp {
                 snap.append_node(n);
                 snap.restore();
             }
-            let accent = gdk::RGBA::new(0.37, 0.75, 0.6, 1.0);
+            let accent = crate::paper::accent();
             let dashed = gsk::Stroke::builder(1.3).dash(&[5.0, 4.0]).build();
             match &*live {
                 Some(Live::Free(s)) => {

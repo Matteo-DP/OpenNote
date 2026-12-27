@@ -38,7 +38,11 @@ impl Prefs {
         self.set(key, if on { "1" } else { "" });
         on
     }
-    /// Everything stored under a prefix, such as `colour:`.
+    /// What follows a prefix, for everything stored under it.
+    pub fn names(&self, prefix: &str) -> Vec<String> {
+        self.map.borrow().keys().filter_map(|k| k.strip_prefix(prefix)).map(String::from).collect()
+    }
+    /// Forget everything stored under a prefix, such as `colour:`.
     pub fn clear(&self, prefix: &str) {
         let keys: Vec<_> = self.map.borrow().keys().filter(|k| k.starts_with(prefix)).cloned().collect();
         keys.iter().for_each(|k| self.set(k, ""));

@@ -76,7 +76,8 @@ the window stays dark. Switch notebooks with the name above the sections. Sectio
 not share the ones chosen in OneNote.
 
 **File › Customise** sets sizes (also all at once: Small, Large, or Touch), hides tools you do not use, and decides what
-hides by itself. Right-click a tool to hide it at once; shortcuts and F1 keep working for it.
+hides by itself. Right-click a tool to hide it at once; shortcuts and F1 keep working for it. Under **Colours**, choose a
+scheme, or change a colour to make your own. The window stays dark, so colours too light for its text are made darker.
 **View › Lines** puts lines or a grid on the page, or on all pages.
 
 F9 hides the lists, also for the next time. Rest the pointer at the left edge to slide them out over the page; they go away when you leave.

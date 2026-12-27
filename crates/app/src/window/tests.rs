@@ -660,8 +660,30 @@ pub fn run() -> bool {
         ui.use_preset("Large");
         ui.set_size("lists", 5000);
         check!("sizes stay within limits", (ui.size("icons"), ui.size("lists"), ui.drawer.width()), (26, 700, 700));
-        ui.customise();
+        ui.customise("sizes");
         ui.keep_widths();
+        let accent = |ui: &Ui| (ui.scheme(), ui.colour_css().lines().last().unwrap().to_string());
+        let said = |name: &str, c: &str| (name.to_string(), format!("@define-color accent #{c};"));
+        ui.use_scheme("Plum");
+        check!("a colour scheme applies", accent(&ui), said("Plum", "c393e6"));
+        check!("also to what is drawn", paper::accent(), gdk::RGBA::parse("#c393e6").unwrap());
+        ui.set_colour(4, &gdk::RGBA::parse("#ffcc00").unwrap());
+        check!("changing a colour makes an own scheme", ui.scheme(), "My colours");
+        ui.use_scheme("Plum");
+        check!("and leaves the given one", accent(&ui).1, "@define-color accent #c393e6;");
+        ui.use_scheme("My colours");
+        ui.rename_scheme("Plum");
+        check!("names stay apart", accent(&ui), said("Plum 2", "ffcc00"));
+        ui.rename_scheme("Sun=day");
+        check!("a new name moves the scheme", ui.prefs.names("scheme:"), ["Sun day"]);
+        ui.use_scheme("no such");
+        check!("unknown schemes are ignored", ui.scheme(), "Sun day");
+        ui.customise("colours");
+        ui.reset_custom();
+        check!("a reset keeps own schemes", (ui.scheme(), ui.prefs.names("scheme:").len()), ("Quire".to_string(), 1));
+        ui.use_scheme("Sun day");
+        ui.delete_scheme();
+        check!("until deleted", (ui.scheme(), ui.prefs.names("scheme:").len()), ("Quire".to_string(), 0));
         ui.reset_custom();
         check!(
             "resetting brings everything back",

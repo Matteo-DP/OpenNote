@@ -65,8 +65,7 @@ mod imp {
             let Some(area) = self.obj().area() else { return self.parent_snapshot(snap) };
             // Nothing of the slides above and below.
             snap.push_clip(&area);
-            let paper = if crate::paper::is_light() { 1.0 } else { 0.1 };
-            snap.append_color(&gtk::gdk::RGBA::new(paper, paper, paper, 1.0), &area);
+            snap.append_color(&crate::paper::page(), &area);
             self.parent_snapshot(snap);
             snap.pop();
         }

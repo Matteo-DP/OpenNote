@@ -74,6 +74,9 @@ undo, search, saving and sending do not know about it. Nothing about this view i
 and needs a line in `PARTS`; a check fails without it. Sizes are variables in `style.css`, which a second style sheet
 overrides.
 
+A colour scheme (`window/colours.rs`) is five colours. `style.css` mixes all other shades of the window from them, so new
+rules should use its named colours. What is drawn without the style sheet asks `paper.rs`.
+
 Printing (`window/print.rs`) draws the page's own widgets on white paper into the printer's canvas. There is no second
 layout that could differ from the screen, and ink stays on the text it belongs to. `export.rs` writes web pages and
 plain text without the interface.

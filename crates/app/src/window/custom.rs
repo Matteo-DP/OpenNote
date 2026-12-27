@@ -37,7 +37,7 @@ pub(super) const SIZES: &[Size] = &[
     size("lists", "Width of the lists", "px", (crate::drawer::MIN_WIDTH, crate::drawer::MAX_WIDTH, 10), 360),
     size("sections", "Width of the sections", "px", (130, 400, 10), 170),
     size("zoom", "Zoom of the page at the start", "%", (25, 400, 10), 100),
-    size("slide", "Length of slides", "ms", (50, 800, 10), 220),
+    size("slide", "Length of sliding", "ms", (50, 800, 10), 220),
     size("message", "Messages stay for", "s", (1, 20, 1), 4),
 ];
 
@@ -155,10 +155,13 @@ fn tidy(strip: &gtk::Box) {
 }
 
 /// Words and an explanation, with something to choose beside them.
-fn choice_row(label: &str, detail: &str, w: &impl IsA<gtk::Widget>) -> gtk::Box {
+pub(super) fn choice_row(label: &str, detail: &str, w: &impl IsA<gtk::Widget>) -> gtk::Box {
     let words = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
+    words.set_valign(gtk::Align::Center);
     words.append(&gtk::Label::builder().label(label).xalign(0.0).build());
-    words.append(&gtk::Label::builder().label(detail).wrap(true).xalign(0.0).css_classes(["snippet"]).build());
+    if !detail.is_empty() {
+        words.append(&gtk::Label::builder().label(detail).wrap(true).xalign(0.0).css_classes(["snippet"]).build());
+    }
     let row = gtk::Box::builder().spacing(12).build();
     row.append(&words);
     row.append(w);
@@ -367,9 +370,10 @@ impl Ui {
     }
 
     /// Sizes and colours, as variables of the style sheet.
-    fn restyle(&self) {
+    pub(super) fn restyle(&self) {
         let n = |k: &str| self.size(k);
-        let mut css = format!(
+        let mut css = self.colour_css();
+        css += &format!(
             ":root {{ --text: {}pt; --list-text: {}pt; --icon: {}px; --tool-space: {}px; --row-space: {}px; --bar: {}px; }}\n",
             n("text"),
             n("list-text"),
@@ -546,11 +550,19 @@ impl Ui {
             }
         });
         act("sizes", Ui::use_preset);
+        act("scheme", |u, name| u.use_scheme(name));
         let a = gio::SimpleAction::new("customise", None);
         a.connect_activate(glib::clone!(
             #[weak(rename_to = ui)]
             self,
-            move |_, _| ui.customise()
+            move |_, _| ui.customise("sizes")
+        ));
+        self.win.add_action(&a);
+        let a = gio::SimpleAction::new("colours", None);
+        a.connect_activate(glib::clone!(
+            #[weak(rename_to = ui)]
+            self,
+            move |_, _| ui.customise("colours")
         ));
         self.win.add_action(&a);
 
@@ -559,6 +571,7 @@ impl Ui {
         SIZES.iter().filter(|s| changed(s.key)).for_each(|s| self.apply_size(s.key));
         SWITCHES.iter().filter(|s| changed(s.0)).for_each(|s| self.apply_switch(s.0));
         self.dress();
+        self.show_colours();
     }
 
     /// Remember widths that were changed with the mouse.
@@ -584,13 +597,15 @@ impl Ui {
         SWITCHES.iter().for_each(|s| self.apply_switch(s.0));
         self.show_lines();
         self.dress();
+        self.show_colours();
     }
 
     // ---- the dialog ----
 
     /// Not modal, so that the window can be tried while choosing.
-    pub(super) fn customise(self: &Rc<Self>) {
+    pub(super) fn customise(self: &Rc<Self>, page: &str) {
         if let Some(w) = self.custom.dialog.upgrade() {
+            self.fill_custom(&w, page);
             return w.present();
         }
         self.keep_widths();
@@ -617,7 +632,7 @@ impl Ui {
         ));
         w.add_controller(keys);
         self.custom.dialog.set(Some(&w));
-        self.fill_custom(&w, "sizes");
+        self.fill_custom(&w, page);
         w.present();
     }
 
@@ -629,10 +644,17 @@ impl Ui {
         self.fill_custom(&w, &page);
     }
 
+    /// The same, but not while something in it is still being pressed.
+    pub(super) fn refill_soon(self: &Rc<Self>) {
+        let ui = self.clone();
+        glib::idle_add_local_once(move || ui.refill_custom());
+    }
+
     fn fill_custom(self: &Rc<Self>, w: &gtk::Window, page: &str) {
         let stack = gtk::Stack::builder().vexpand(true).build();
         for (name, title, content) in [
             ("sizes", "Sizes", self.sizes_page()),
+            ("colours", "Colours", self.colours_page()),
             ("show", "Show and hide", self.parts_page()),
             ("behaviour", "Behaviour", self.switches_page()),
         ] {
@@ -650,8 +672,7 @@ impl Ui {
             self,
             move |_| {
                 ui.reset_custom();
-                // Not while the button is still being pressed.
-                glib::idle_add_local_once(move || ui.refill_custom());
+                ui.refill_soon();
             }
         ));
         col.append(&reset);
@@ -668,7 +689,7 @@ impl Ui {
                 self,
                 move |_| {
                     ui.use_preset(name);
-                    glib::idle_add_local_once(move || ui.refill_custom());
+                    ui.refill_soon();
                 }
             ));
             row.append(&b);

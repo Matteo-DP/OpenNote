@@ -29,6 +29,7 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 1.9 | Autosave, undo, redo | ✅ | |
 | 1.10 | "Tell me" command search° | ✅ | F1 or Alt+Q |
 | 1.11 | Sizes, hidden tools, bars that hide by themselves | ✅ | File › Customise; not in OneNote |
+| 1.12 | Colour schemes | ✅ | Nine given, and your own; always dark |
 
 ## 2. Navigation
 

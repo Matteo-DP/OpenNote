@@ -308,7 +308,7 @@ fn tag(buf: &gtk::TextBuffer, name: &str) -> gtk::TextTag {
                 t.set_left_margin(n.parse().unwrap_or(0));
             } else if let Some(n) = name.strip_prefix("p:h") {
                 t.set_size_points([17.0, 14.0, 12.5, 12.0, 11.0, 11.0][(n.parse().unwrap_or(1) - 1usize).min(5)]);
-                t.set_foreground_rgba(Some(&seen("#1f5d45")));
+                t.set_foreground_rgba(Some(&paper::heading()));
                 t.set_pixels_above_lines(8);
             } else if name.starts_with("href:") {
                 t.set_foreground_rgba(Some(&seen("#1a6fb0")));
@@ -434,6 +434,15 @@ pub struct Outline {
 }
 
 impl Outline {
+    /// Give headings the accent of another colour scheme.
+    pub fn recolour(&self) {
+        self.view.buffer().tag_table().foreach(|t| {
+            if t.name().is_some_and(|n| n.starts_with("p:h")) {
+                t.set_foreground_rgba(Some(&paper::heading()));
+            }
+        });
+    }
+
     /// `embed` supplies the widget that shows an opaque unit.
     pub fn new(item: &Item, table: &gtk::TextTagTable, hooks: Rc<Hooks>, parent: Option<WeakTable>) -> Outline {
         let buf = gtk::TextBuffer::new(Some(table));

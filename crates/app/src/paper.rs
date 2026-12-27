@@ -3,13 +3,35 @@
 use gtk::gdk::RGBA;
 use std::cell::Cell;
 
-thread_local!(static LIGHT: Cell<bool> = const { Cell::new(false) });
+thread_local! {
+    static LIGHT: Cell<bool> = const { Cell::new(false) };
+    /// The dark page and the accent of the colour scheme in use.
+    static SCHEME: Cell<(RGBA, RGBA)> =
+        const { Cell::new((RGBA::new(0.102, 0.102, 0.102, 1.0), RGBA::new(0.373, 0.753, 0.604, 1.0))) };
+}
 
 pub fn is_light() -> bool {
     LIGHT.with(Cell::get)
 }
 pub fn set_light(on: bool) {
     LIGHT.with(|l| l.set(on));
+}
+
+/// Whether that is a change.
+pub fn set_scheme(page: RGBA, accent: RGBA) -> bool {
+    SCHEME.with(|s| s.replace((page, accent)) != (page, accent))
+}
+pub fn accent() -> RGBA {
+    SCHEME.with(Cell::get).1
+}
+/// The page itself, behind everything on it.
+pub fn page() -> RGBA {
+    if is_light() { RGBA::WHITE } else { SCHEME.with(Cell::get).0 }
+}
+/// Headings have the hue of the accent.
+pub fn heading() -> RGBA {
+    let (h, s, _) = hsl(&accent());
+    ink(&rgb(h, s, 0.24, 1.0))
 }
 
 fn hsl(c: &RGBA) -> (f32, f32, f32) {
