@@ -12,6 +12,7 @@
       auth.rs     sign-in (authorization code with PKCE) and token storage
       graph.rs    Microsoft Graph client and request budget
       deck.rs     finding slides, and the pages of one document
+      onenote.rs  importing notebooks from OneNote files
       pdf.rs      importing PDFs, with poppler in separate processes
       sync.rs     the two background threads
       demo.rs     sample notebook and generated data
@@ -66,6 +67,16 @@ undo, search, saving and sending do not know about it. Nothing about this view i
   (`Lecture, 13–24`). If someone renames one, it is simply shown as a document of its own.
 - `window/slides.rs` pages, fits, searches, and reads the neighbouring page ahead. `window/overview.rs` draws the grid.
 - The ink layer has a fence, so that a stroke cannot end up on a slide that is out of sight.
+
+## Notebooks from files
+
+`core/onenote.rs` turns OneNote's own files into pages. It reads the whole file first and stores all of it in one step, so
+a damaged file leaves nothing behind. The parsing is done by a copy of `onenote_parser` in `vendor/`, which also passes on
+pen pressure; see `QUIRE.md` there.
+
+Notebooks and sections that are not on the server have ids that begin with `local:`. Listings from the server leave them
+alone, and their pages wait. The sync thread makes them first, parents before children, and gives them their real id
+(`Event::Moved`). The table `moved` remembers the old id for pages that are just being made for it.
 
 ## Customising
 

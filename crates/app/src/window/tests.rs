@@ -854,6 +854,40 @@ pub fn run() -> bool {
     check!("unless they were hidden before", ui.drawer.state(), Lists::Hidden);
     act("nav", None);
 
+    // Notebooks from files
+    {
+        let (book, here, page) = (ui.notebook.borrow().clone(), ui.section.borrow().clone(), open_id(&ui));
+        ui.import_onenote("/nonexistent.one".into());
+        until(|| ui.status.text().starts_with("Not imported"));
+        check!("an import that fails says so", ui.status.text().starts_with("Not imported"), true);
+        ui.notebook.borrow_mut().clear();
+        ui.import_onenote(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/files/sample.one").into());
+        until(|| ui.status.text().starts_with("Imported"));
+        check!("a section file becomes a notebook", ui.status.text(), "Imported 2 pages in 1 section");
+        let (old, section) = (ui.notebook.borrow().clone(), ui.section.borrow().clone());
+        check!(
+            "which opens",
+            (old.starts_with("local:"), ui.pages.n_items(), ui.current().unwrap().title.as_str()),
+            (true, 2, "Test Page")
+        );
+        let node = |ui: &Ui, id: &str| ui.store.borrow().nodes().unwrap().into_iter().find(|n| n.id == id).unwrap();
+        let tint = ui.tint_of(&section);
+        for (from, to) in [(&old, "book-1"), (&section, "section-1")] {
+            let n = Node { id: to.into(), ..node(&ui, from) };
+            ui.store.borrow_mut().settle_node(from, &n).unwrap();
+            ui.node_moved(from, to);
+        }
+        check!(
+            "it stays open when the server gives it another id",
+            (ui.notebook.borrow().as_str(), ui.section.borrow().as_str(), ui.tint_of("section-1")),
+            ("book-1", "section-1", tint.clone())
+        );
+        ui.choose_notebook(&book);
+        ui.open_section(&here);
+        ui.load_tree();
+        ui.open_page(&page);
+    }
+
     ui.import_pdf("/nonexistent.pdf".into());
     until(|| ui.status.text().starts_with("Not imported"));
     check!("a failed import says so", ui.status.text().starts_with("Not imported"), true);

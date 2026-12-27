@@ -58,10 +58,16 @@ impl Ui {
     /// Pictures are shown, other files are attached. A dropped PDF is
     /// imported to write on.
     pub(super) fn add_files(self: &Rc<Self>, paths: Vec<PathBuf>, dropped: bool) {
-        if self.focus.borrow().is_none() {
-            return self.say("Open a page first");
-        }
         for p in paths {
+            // These need no page to go on.
+            if dropped && quire_core::onenote::is_onenote(&p) {
+                self.import_onenote(p);
+                continue;
+            }
+            if self.focus.borrow().is_none() {
+                self.say("Open a page first");
+                continue;
+            }
             let name = p.file_name().map_or("file".into(), |n| n.to_string_lossy().into_owned());
             let mime = mime_of(&name);
             if dropped && mime == "application/pdf" {

@@ -16,6 +16,8 @@ To see a change, run actions on the sample notebook and look at the result:
 Two actions exist only for this: `sample-pdf::30` imports a PDF of 30 pages, and with `--timing`, `measure-slides`
 fills a slide with 6000 strokes and prints how long turning and saving take.
 
+`import-notebook-file::PATH` imports a OneNote file. `crates/core/tests/files/sample.one` has a bit of everything.
+
 The PDF tests need `poppler`. The interface tests use GTK's Broadway backend, so `gtk4-broadwayd` must be installed (it is part of GTK 4).
 Tests never use the network, the system keyring or your notes.
 

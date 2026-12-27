@@ -5,8 +5,10 @@ use crate::{
     auth::Tokens,
     doc::{Doc, LOCAL_FILE},
     graph::{Client, Priority},
-    html, ink, merge, split,
-    store::{Node, NodeKind, Pending, Store, now, parse_base},
+    html, ink, merge,
+    onenote::good_name,
+    split,
+    store::{LOCAL, Node, NodeKind, Pending, Store, local_id, now, parse_base},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -27,6 +29,8 @@ pub enum Event {
     /// A section or notebook was made.
     Made(Node),
     Renamed(String, String),
+    /// A section or notebook got its id on the server: old, new.
+    Moved(String, String),
     Resource {
         url: String,
         path: PathBuf,
@@ -161,6 +165,7 @@ impl Worker {
                 }
                 _ if !self.signed_in.load(Ordering::Relaxed) => continue,
                 Some(Cmd::Open(id)) => self.open(&id),
+                Some(Cmd::Section(id)) if id.starts_with(LOCAL) => continue,
                 Some(Cmd::Section(id)) => self.list(Priority::Interactive, &id, ""),
                 Some(Cmd::Resource(url)) => self.resource(&url),
                 Some(Cmd::Make(parent, kind, name)) => self.make(parent.as_ref(), kind, &name),
@@ -277,10 +282,10 @@ impl Worker {
     }
 
     /// Create a page with everything on it, pictures and files included.
-    fn create(&self, section: &str, d: &Doc) -> Result<(String, String)> {
+    fn create(&self, section: &str, d: &Doc, created: &str) -> Result<(String, String)> {
         let files =
             d.attachments().into_iter().map(|u| Ok(std::fs::read(self.download(u)?)?)).collect::<Result<Vec<_>>>()?;
-        self.client.create(section, &html::render_page(d), &d.ink, &files)
+        self.client.create(section, &html::render_page_from(d, created), &d.ink, &files)
     }
 
     /// The local copy of a resource, downloaded if needed.
@@ -298,7 +303,49 @@ impl Worker {
         Ok(path)
     }
 
+    /// Make imported notebooks and sections on the server, so that their
+    /// pages can follow.
+    fn make_waiting(&mut self) -> Result<()> {
+        while let Some(n) = self.store.waiting_node()? {
+            let known = self.store.nodes()?;
+            let parent = known.iter().find(|p| p.id == n.parent);
+            if parent.is_none() && !n.parent.is_empty() {
+                self.store.defer_node(&n.id, 3600, "the notebook it belongs to is gone")?;
+                continue;
+            }
+            let mut tried = vec![];
+            let made = loop {
+                let name = good_name(&n.name, &tried);
+                match self.client.create_node(parent, n.kind, &name) {
+                    // Taken, perhaps by something that is not listed here yet.
+                    Err(Error::Http(409, _)) if tried.len() < 6 => tried.push(name),
+                    r => break r,
+                }
+            };
+            match made {
+                Ok(new) => {
+                    self.store.settle_node(&n.id, &new)?;
+                    (self.notify)(Event::Moved(n.id, new.id));
+                }
+                Err(Error::Http(_, m)) => self.store.defer_node(&n.id, 300, &m)?,
+                Err(e) => return Err(e),
+            }
+        }
+        for s in self.store.rehome()? {
+            (self.notify)(Event::Pages(s));
+        }
+        Ok(())
+    }
+
     pub fn make(&mut self, parent: Option<&Node>, kind: NodeKind, name: &str) -> Result<()> {
+        if let Some(p) = parent.filter(|p| p.id.starts_with(LOCAL)) {
+            // Its notebook waits to be made, so this waits with it.
+            let n = Node { id: local_id()?, kind, parent: p.id.clone(), name: name.into(), modified: String::new() };
+            self.store.add_node(&n)?;
+            (self.notify)(Event::Tree);
+            (self.notify)(Event::Made(n));
+            return Ok(());
+        }
         match self.client.create_node(parent, kind, name) {
             Ok(n) => {
                 self.store.add_node(&n)?;
@@ -318,6 +365,7 @@ impl Worker {
     }
 
     pub fn push_all(&mut self) -> Result<()> {
+        self.make_waiting()?;
         let work = self.store.pending()?;
         if work.is_empty() {
             return Ok(());
@@ -377,7 +425,7 @@ impl Worker {
             }
             let local = self.shorten(&p, local)?;
             self.store.mark_pushed(id, None, &local)?;
-            let made = self.create(&p.section, &local);
+            let made = self.create(&p.section, &local, &self.store.created(id)?);
             let (real, modified) = made.inspect_err(|_| {
                 let _ = self.store.unmark_pushed(id);
             })?;
@@ -446,7 +494,7 @@ impl Worker {
             local.title = format!("{} (Quire)", local.title).trim().into();
             self.store.save_local(&p.id, &was, &local)?;
         }
-        let (real, modified) = self.create(&p.section, &local)?;
+        let (real, modified) = self.create(&p.section, &local, &self.store.created(&p.id)?)?;
         self.store.mark_pushed(&p.id, None, &local)?;
         self.store.rename_page(&p.id, &real, &modified)?;
         self.store.set_owned(&real, "")?;

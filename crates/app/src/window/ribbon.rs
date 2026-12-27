@@ -232,6 +232,7 @@ impl Ui {
         self.fill_templates();
         new.append_submenu(Some("New from template"), &self.templates);
         new.append(Some("Import PDF…"), Some("win.import"));
+        new.append(Some("Import notebook…"), Some("win.import-notebook"));
         m.append_section(None, &new);
         let rest = sections(&[
             &[

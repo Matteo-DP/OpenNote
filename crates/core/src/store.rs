@@ -82,6 +82,24 @@ pub struct Pending {
     pub edited_at: i64,
 }
 
+/// Start of the ids of pages, sections and notebooks that exist only here.
+pub const LOCAL: &str = "local:";
+
+/// A finished page for `Store::add_tree`.
+pub struct NewPage {
+    pub section: String,
+    pub doc: Doc,
+    /// As the service writes times.
+    pub created: String,
+    pub level: u8,
+}
+
+pub(crate) fn local_id() -> Result<String> {
+    let mut b = [0u8; 12];
+    getrandom::fill(&mut b).map_err(|e| crate::Error::Other(e.to_string()))?;
+    Ok(format!("{LOCAL}{}", b.iter().map(|b| format!("{b:02x}")).collect::<String>()))
+}
+
 mod past;
 pub use past::{PAST, Past};
 
@@ -148,6 +166,12 @@ impl Store {
                 db.execute("UPDATE pages SET fetched=''", [])?; // download again, with ink
             }
         }
+        // For sections and notebooks that wait to be made on the server.
+        for col in ["retry_at INTEGER NOT NULL DEFAULT 0", "error TEXT NOT NULL DEFAULT ''"] {
+            let _ = db.execute(&format!("ALTER TABLE nodes ADD COLUMN {col}"), []);
+        }
+        // Where those went, for whoever still knows the old id.
+        db.execute_batch("CREATE TABLE IF NOT EXISTS moved(old TEXT PRIMARY KEY, new TEXT NOT NULL) WITHOUT ROWID;")?;
         db.set_prepared_statement_cache_capacity(64);
         Ok(Store { db, path: path.into() })
     }
@@ -171,12 +195,13 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Replace the hierarchy; returns whether anything visible changed.
+    /// Replace the hierarchy, except what was not sent yet; returns whether
+    /// anything visible changed.
     pub fn set_nodes(&mut self, nodes: &[Node]) -> Result<bool> {
         let shape = |v: &[Node]| v.iter().map(|n| (n.id.clone(), n.parent.clone(), n.name.clone())).collect::<Vec<_>>();
-        let changed = shape(&self.nodes()?) != shape(nodes);
+        let before = shape(&self.nodes()?);
         let tx = self.tx()?;
-        tx.execute("UPDATE nodes SET ord=-1", [])?;
+        tx.execute("UPDATE nodes SET ord=-1 WHERE id NOT LIKE 'local:%'", [])?;
         for (i, n) in nodes.iter().enumerate() {
             tx.prepare_cached(
                 "INSERT INTO nodes(id,kind,parent,name,ord,modified) VALUES(?1,?2,?3,?4,?5,?6)
@@ -190,13 +215,14 @@ impl Store {
         tx.execute(&format!("DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE {gone})"), [])?;
         tx.execute(&format!("DELETE FROM pages WHERE {gone}"), [])?;
         tx.commit()?;
-        Ok(changed)
+        Ok(before != shape(&self.nodes()?))
     }
 
     /// Sections whose page list is out of date, or has not been checked lately.
     pub fn stale_sections(&self, max_age: i64) -> Result<Vec<(String, String)>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id,modified FROM nodes WHERE kind=2 AND (listed<>modified OR listed_at<?1) ORDER BY modified DESC",
+            "SELECT id,modified FROM nodes WHERE kind=2 AND id NOT LIKE 'local:%' AND (listed<>modified OR listed_at<?1)
+             ORDER BY modified DESC",
         )?;
         let r = st.query_map([now() - max_age], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(r.collect::<rusqlite::Result<_>>()?)
@@ -336,9 +362,7 @@ impl Store {
     }
 
     pub fn create_page(&mut self, section: &str, title: &str) -> Result<String> {
-        let mut b = [0u8; 12];
-        getrandom::fill(&mut b).map_err(|e| crate::Error::Other(e.to_string()))?;
-        let id = format!("local:{}", b.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        let id = local_id()?;
         let d = Doc::blank(title);
         let tx = self.tx()?;
         tx.execute(
@@ -361,6 +385,80 @@ impl Store {
                 Ok(id)
             })
             .collect()
+    }
+
+    /// Add notebooks and sections with their pages, all of it or nothing.
+    /// They get their place on the server later (`waiting_node`).
+    pub fn add_tree(&mut self, nodes: &[Node], pages: &[NewPage]) -> Result<()> {
+        let tx = self.tx()?;
+        for n in nodes {
+            Self::insert_node(&tx, n)?;
+        }
+        for (i, p) in pages.iter().enumerate() {
+            let id = local_id()?;
+            tx.prepare_cached(
+                "INSERT INTO pages(id,section,title,level,ord,local,created,edited_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            )?
+            .execute(params![
+                id,
+                p.section,
+                p.doc.title,
+                p.level,
+                i as i64 + 1,
+                json(&p.doc)?,
+                p.created,
+                now()
+            ])?;
+            Self::index(&tx, &id, &p.doc)?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    // ---- sections and notebooks that are not on the server yet ----
+
+    /// The next one to make there, parents first.
+    pub fn waiting_node(&self) -> Result<Option<Node>> {
+        let id: Option<String> = self
+            .db
+            .prepare_cached(
+                "SELECT id FROM nodes WHERE id LIKE 'local:%' AND parent NOT LIKE 'local:%' AND retry_at<=?1
+                 ORDER BY ord LIMIT 1",
+            )?
+            .query_row([now()], |r| r.get(0))
+            .optional()?;
+        Ok(self.nodes()?.into_iter().find(|n| Some(&n.id) == id.as_ref()))
+    }
+    pub fn defer_node(&mut self, id: &str, secs: i64, error: &str) -> Result<()> {
+        self.db.execute("UPDATE nodes SET retry_at=?2,error=?3 WHERE id=?1", params![id, now() + secs, error])?;
+        Ok(())
+    }
+    /// It exists on the server now: give it the id and name it has there.
+    pub fn settle_node(&mut self, old: &str, new: &Node) -> Result<()> {
+        let tx = self.tx()?;
+        // The listing may have picked it up already.
+        tx.execute("DELETE FROM nodes WHERE id=?1", [&new.id])?;
+        tx.execute(
+            "UPDATE nodes SET id=?2,name=?3,modified=?4,retry_at=0,error='' WHERE id=?1",
+            params![old, new.id, new.name, new.modified],
+        )?;
+        tx.execute("UPDATE nodes SET parent=?2 WHERE parent=?1", [old, &new.id])?;
+        tx.execute("UPDATE pages SET section=?2 WHERE section=?1", [old, &new.id])?;
+        tx.execute("INSERT OR REPLACE INTO moved VALUES(?1,?2)", [old, &new.id])?;
+        Ok(tx.commit()?)
+    }
+    /// Pages can be made just while their section gets its id on the server,
+    /// by an import for example. Give them their place; returns the sections.
+    pub fn rehome(&mut self) -> Result<Vec<String>> {
+        let lost = "section IN (SELECT old FROM moved)";
+        let of = "(SELECT new FROM moved WHERE old=section)";
+        let homes = {
+            let mut st = self.db.prepare_cached(&format!("SELECT DISTINCT {of} FROM pages WHERE {lost}"))?;
+            st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?
+        };
+        if !homes.is_empty() {
+            self.db.execute(&format!("UPDATE pages SET section={of} WHERE {lost}"), [])?;
+        }
+        Ok(homes)
     }
 
     // ---- files that exist only here until they are sent ----
@@ -439,6 +537,7 @@ impl Store {
         let mut st = self.db.prepare_cached(
             "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at FROM pages
              WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND retry_at<=?1
+             AND section NOT LIKE 'local:%'
              AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY pk",
         )?;
         let r = st.query_map([now()], |r| {
@@ -715,7 +814,10 @@ impl Store {
 
     /// Show a section or notebook that was just made, before the next listing.
     pub fn add_node(&mut self, n: &Node) -> Result<()> {
-        self.db.execute(
+        Self::insert_node(&self.db, n)
+    }
+    fn insert_node(db: &Connection, n: &Node) -> Result<()> {
+        db.execute(
             "INSERT OR REPLACE INTO nodes(id,kind,parent,name,ord,modified)
              VALUES(?1,?2,?3,?4,(SELECT COALESCE(MAX(ord),0)+1 FROM nodes),?5)",
             params![n.id, n.kind as i64, n.parent, n.name, n.modified],
@@ -733,7 +835,10 @@ impl Store {
     pub fn errors(&self) -> Result<Option<String>> {
         Ok(self
             .db
-            .prepare_cached("SELECT title||': '||error FROM pages WHERE error<>'' LIMIT 1")?
+            .prepare_cached(
+                "SELECT title||': '||error FROM pages WHERE error<>''
+                 UNION ALL SELECT name||': '||error FROM nodes WHERE error<>'' LIMIT 1",
+            )?
             .query_row([], |r| r.get(0))
             .optional()?)
     }

@@ -10,6 +10,7 @@ mod dialogs;
 mod find;
 mod format;
 mod history;
+mod import;
 mod insert;
 mod links;
 mod lists;
@@ -471,6 +472,7 @@ impl Ui {
                 }
             }
             Event::Made(n) => self.made(&n),
+            Event::Moved(old, new) => self.node_moved(&old, &new),
             Event::Renamed(old, new) => {
                 self.slides.ahead.borrow_mut().retain(|a| a.0 != old);
                 self.carry_look(&old, &new);

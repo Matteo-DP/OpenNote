@@ -6,6 +6,7 @@ use super::*;
 pub(super) const COMMANDS: &[(&str, &str, &str)] = &[
     ("File", "New page", "win.new"),
     ("File", "Import PDF", "win.import"),
+    ("File", "Import notebook or section from OneNote files", "win.import-notebook"),
     ("File", "New from template: lined paper", "win.template::Lined paper"),
     ("File", "New from template: graph paper", "win.template::Graph paper"),
     ("File", "New from template: lecture notes", "win.template::Lecture notes"),

@@ -10,6 +10,7 @@ pub mod graph;
 pub mod html;
 pub mod ink;
 pub mod merge;
+pub mod onenote;
 pub mod paste;
 pub mod pdf;
 pub mod picture;

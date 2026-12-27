@@ -790,9 +790,20 @@ fn embed(v: &View, style: &str, part: &mut dyn FnMut() -> String, out: &mut Stri
 /// A complete document, used when creating a page. Data goes in the parts
 /// `part0`, `part1`…, in the order of `Doc::attachments`.
 pub fn render_page(d: &Doc) -> String {
+    render_page_from(d, "")
+}
+
+/// The same, with the time at which the page was first made, if known.
+pub fn render_page_from(d: &Doc, created: &str) -> String {
     let mut s = String::from("<!DOCTYPE html><html><head><title>");
     escape(&d.title, &mut s);
-    s.push_str("</title></head><body data-absolute-enabled=\"true\">");
+    s.push_str("</title>");
+    if !created.is_empty() {
+        s.push_str("<meta name=\"created\"");
+        attr(&mut s, "content", created);
+        s.push_str(" />");
+    }
+    s.push_str("</head><body data-absolute-enabled=\"true\">");
     let mut count = 0;
     let mut part = || {
         count += 1;

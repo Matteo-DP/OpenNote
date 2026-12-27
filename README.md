@@ -122,6 +122,20 @@ Elsewhere, such as in OneNote itself, it is a normal page with a printout and yo
 **Import PDF…** (Ctrl+O) turns a PDF into pages you can write on. Long documents are spread over several pages of up
 to 12 slides, because of the upload limit. The text of the slides can be searched. This needs the `poppler` tools.
 
+### Notebooks from files
+
+**File › Import notebook…** reads the files of OneNote for Windows: a notebook exported as one file (`.onepkg`), the
+`.onetoc2` file in the folder of a notebook, or a single section (`.one`). You can also drop them on the page. Text, tables,
+pictures, files and handwriting with its pressure are kept, and so is the date of each page. An archive (`.zip`) must be
+unpacked first.
+
+When an account is connected, an import is sent to OneNote by itself, like everything you make here. Quire cannot delete
+notebooks, so an import that was not meant has to be deleted in OneNote.
+
+- Files over about 4 MB, and tags you made yourself, become a line of text.
+- Subpages lose their indent once sent, because the service has no way to set it.
+- Words that OneNote had laid out like text, instead of as a drawing, are placed approximately.
+
 ## Limits set by the service
 
 - **Handwriting uses a beta interface**; see below.

@@ -465,6 +465,7 @@ impl Ui {
             ui.win.add_action(&a);
         }
         if ui.opts.demo {
+            act_on("import-notebook-file", |u, p| u.import_onenote(p.into()));
             // For looking at the result: `--demo --do sample-pdf::30`.
             act_on("sample-pdf", |u, n| {
                 let file = u.dir.join("Glaciers.pdf");
@@ -537,6 +538,7 @@ impl Ui {
         });
         act("new", &["<Ctrl>n"], Ui::new_page);
         act("import", &["<Ctrl>o"], Ui::choose_pdf);
+        act("import-notebook", &[], Ui::choose_onenote);
         act("delete", &[], Ui::confirm_delete);
         act("connect", &[], Ui::connect_dialog);
         act("signout", &[], Ui::confirm_sign_out);

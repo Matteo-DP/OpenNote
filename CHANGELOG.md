@@ -20,6 +20,7 @@
 - F1 lists and searches every command, with its shortcut.
 - Lines, grids and colours for pages; the date under the title. Lines can be set for all pages at once, and a page can differ.
 - File › Customise: sizes, hiding any tool, tab or list, and switches for animations and for bars that hide by themselves.
+- Import notebooks and sections from OneNote files (`.onepkg`, `.onetoc2`, `.one`), with pen pressure.
 - Colour schemes: nine given, and your own.
 - Print, and export as PDF, web page or text.
 - Page templates, a reader, and settings for new pages.

@@ -120,6 +120,7 @@ impl Ui {
                     ("New section…", "win.make::here:section"),
                     ("New section group…", "win.make::here:group"),
                     ("New notebook…", "win.make::here:notebook"),
+                    ("Import notebook…", "win.import-notebook"),
                 ]),
             );
             all

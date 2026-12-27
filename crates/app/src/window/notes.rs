@@ -1,6 +1,7 @@
 //! Pages, sections and notebooks as things to act on: their right-click
 //! menus, moving and copying, sorting, colours, versions and deleted pages.
 use super::*;
+use quire_core::onenote::{BAD_IN_NAMES, LONGEST_NAME};
 use quire_core::store::{PAST, PageMeta};
 
 /// Names of the section colours, in the order of the `tint` styles.
@@ -18,7 +19,7 @@ fn item(m: &gio::Menu, label: &str, action: &str, target: &str) {
 /// Whether the service accepts this as the name of a section or notebook.
 fn good_name(n: &str) -> bool {
     let n = n.trim();
-    !n.is_empty() && n.chars().count() <= 50 && !n.contains(|c| "?*\\/:<>|&#'%~\"".contains(c))
+    !n.is_empty() && n.chars().count() <= LONGEST_NAME && !n.contains(|c| BAD_IN_NAMES.contains(c))
 }
 
 /// Order pages, keeping subpages below their page.

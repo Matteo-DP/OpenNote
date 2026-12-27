@@ -117,6 +117,9 @@ impl Server {
                     .as_str()
                     .unwrap()
                     .to_string();
+                if self.nodes.iter().any(|n| *n == (path.to_string(), name.clone())) {
+                    return (409, r#"{"error":{"message":"name taken"}}"#.into());
+                }
                 if name.contains('?') {
                     return (400, r#"{"error":{"message":"bad name"}}"#.into());
                 }
@@ -124,12 +127,26 @@ impl Server {
                 (201, serde_json::json!({"id": format!("node{}", self.nodes.len()), "displayName": name}).to_string())
             }
             ("GET", ["sections", ..]) if self.no_links && path.contains("links") => (400, "{}".into()),
-            ("GET", ["notebooks", ..]) => (
-                200,
-                r#"{"value":[{"id":"n","displayName":"N","sections":[],"sectionGroups":[{"id":"g","displayName":"G",
-                "sections":[{"id":"s","displayName":"S","lastModifiedDateTime":"1"}]}]}]}"#
-                    .into(),
-            ),
+            ("GET", ["notebooks", ..]) => {
+                let made = |at: &str| {
+                    let v = self.nodes.iter().enumerate().filter(|n| n.1.0 == at);
+                    v.map(|(i, n)| (format!("node{}", i + 1), n.1.clone())).collect::<Vec<_>>()
+                };
+                let sections = |book: &str| {
+                    let v = made(&format!("notebooks/{book}/sections")).into_iter();
+                    v.map(|(id, n)| serde_json::json!({"id": id, "displayName": n})).collect::<Vec<_>>()
+                };
+                let mut books = vec![serde_json::json!({
+                    "id": "n", "displayName": "N", "sections": sections("n"),
+                    "sectionGroups": [{"id": "g", "displayName": "G",
+                        "sections": [{"id": "s", "displayName": "S", "lastModifiedDateTime": "1"}]}]
+                })];
+                for (id, n) in made("notebooks") {
+                    books.push(serde_json::json!({"id": id, "displayName": n, "sections": sections(&id),
+                                                  "sectionGroups": []}));
+                }
+                (200, serde_json::json!({ "value": books }).to_string())
+            }
             ("GET", ["sections", sec, "pages", ..]) => {
                 let v: Vec<_> = self
                     .pages
@@ -274,7 +291,7 @@ fn rig(name: &str, body: &str) -> Rig {
             r.read_exact(&mut b).unwrap();
             let mut f = first.split(' ');
             let (m, p) = (f.next().unwrap(), f.next().unwrap());
-            let (code, out) = s2.lock().unwrap().handle(m, &format!("{host}|{p}"), &String::from_utf8(b).unwrap());
+            let (code, out) = s2.lock().unwrap().handle(m, &format!("{host}|{p}"), &String::from_utf8_lossy(&b));
             let n = if code == 204 { String::new() } else { format!("Content-Length: {}\r\n", out.len()) };
             let t = if out.starts_with("--B") { "Content-Type: multipart/mixed; boundary=B\r\n" } else { "" };
             write!(c, "HTTP/1.1 {code} X\r\n{t}{n}Connection: close\r\n\r\n{out}").unwrap();
@@ -686,6 +703,61 @@ fn sections_and_notebooks_can_be_made() {
     assert_eq!(r.srv.lock().unwrap().nodes, want);
     let names: Vec<_> = r.w.store.nodes().unwrap().into_iter().map(|n| (n.name, n.parent)).collect();
     assert!(names.contains(&made("Optics", "n")) && !names.contains(&made("What?", "n")));
+}
+
+fn sample() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/sample.one")
+}
+
+#[test]
+fn an_imported_notebook_is_made_on_the_server_with_its_pages() {
+    let mut r = rig("import", BODY);
+    // Somebody has a notebook of this name that was not listed yet.
+    r.srv.lock().unwrap().nodes.push(("notebooks".into(), "sample".into()));
+    let i = quire_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
+    let section = r.w.store.nodes().unwrap().into_iter().find(|n| n.parent == i.node.id).unwrap();
+    assert!(r.w.store.pending().unwrap().is_empty(), "pages wait for their section");
+    // A refresh of the lists knows nothing of these, and leaves them alone.
+    r.w.refresh().unwrap();
+    assert_eq!(r.w.store.pages(&section.id).unwrap().len(), 2);
+    // Something new in a notebook that waits, waits too.
+    r.w.make(Some(&i.node), NodeKind::Section, "More").unwrap();
+    r.sync();
+    let made = r.srv.lock().unwrap().nodes[1..].to_vec();
+    let at = |p: &str, n: &str| (p.to_string(), n.to_string());
+    let want = [
+        at("notebooks", "sample (2)"),
+        at("notebooks/node2/sections", "sample"),
+        at("notebooks/node2/sections", "More"),
+    ];
+    assert_eq!(made, want);
+    assert!(r.w.store.nodes().unwrap().iter().all(|n| !n.id.starts_with("local:")));
+    assert_eq!(r.w.store.pages("node3").unwrap().len(), 2);
+    let ids: Vec<_> = r.server_ids().into_iter().filter(|i| i != "p").collect();
+    assert_eq!(ids.len(), 2, "both pages arrived");
+    let ink = |i: &&String| r.srv.lock().unwrap().ink.contains_key(*i);
+    assert_eq!(ids.iter().filter(ink).map(|i| r.server_ink(i)).collect::<Vec<_>>(), [62]);
+    let srv = r.srv.lock().unwrap();
+    assert!(ids.iter().any(|i| srv.pages[i].0.contains("content=\"2020-10-27T10:47:23Z\"")), "with their date");
+    drop(srv);
+    // A page that was still being written for the old id finds its section.
+    let late = r.w.store.create_page(&section.id, "Late").unwrap();
+    r.sync();
+    assert!(r.w.store.pages("node3").unwrap().iter().any(|p| p.title == "Late" && p.id != late));
+}
+
+#[test]
+fn a_notebook_the_server_refuses_stays_here_and_says_why() {
+    let mut r = rig("import-refused", BODY);
+    let i = quire_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
+    r.srv.lock().unwrap().fail = Some(403);
+    let _ = r.w.push_all();
+    assert!(r.w.store.errors().unwrap().unwrap().contains("nope"));
+    assert!(r.w.store.nodes().unwrap().iter().any(|n| n.id == i.node.id));
+    r.srv.lock().unwrap().fail = None;
+    let before = r.srv.lock().unwrap().requests;
+    let _ = r.w.push_all();
+    assert_eq!(r.srv.lock().unwrap().requests, before, "not again at once");
 }
 
 #[test]

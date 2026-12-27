@@ -155,3 +155,4 @@ pages made in Quire; for pages made in OneNote, Quire offers a copy first.
 | 8.4 | Share a notebook | ⛔ | Needs rights to all your files; open it in the browser instead (2.11) |
 | 8.5 | Sync now | ✅ | |
 | 8.6 | Settings: default font | 🏠 ✅ | Font and size for new pages; lines for all pages are 7.3 |
+| 8.7 | Import notebooks from files | ✅ | `.onepkg`, `.onetoc2` and `.one` |
