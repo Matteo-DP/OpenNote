@@ -539,6 +539,8 @@ pub fn parse(src: &str) -> Doc {
     let mut title = String::new();
     if let Some(t) = root.find("title") {
         t.plain(&mut title);
+        // Stands for each piece of handwriting in the title, which is in the ink.
+        title.retain(|c| c != '\u{fffc}');
     }
     let mut doc = Doc { title: title.trim().into(), items: vec![], has_hidden, ink: strokes };
     for n in root.find("body").map_or(&[][..], |b| &b.kids) {
@@ -853,6 +855,13 @@ mod tests {
         // Unknown elements, entities and attributes lock the block.
         assert!(u[5..].iter().all(Unit::is_opaque), "{:?}", &u[5..]);
         assert!(!d.items[1].outline);
+    }
+
+    #[test]
+    fn handwriting_in_a_title_is_not_text() {
+        let title = |t: &str| parse(&format!("<head><title>{t}</title></head><body></body>")).title;
+        assert_eq!(title("\u{fffc}\u{fffc}\u{fffc}"), "");
+        assert_eq!(title("\u{fffc} Lecture &#xfffc;3"), "Lecture 3");
     }
 
     #[test]

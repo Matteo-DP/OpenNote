@@ -28,6 +28,7 @@
 - Insert and edit tables: rows, columns, shading, borders; Tab moves through the cells.
 - Click anywhere on a page to type there; move and resize text boxes. Undo covers this too.
 - One undo history for text, formatting, layout and handwriting, in the order you made the changes.
+- Pages with a handwritten title no longer show a row of “OBJ” boxes as their title.
 - Black pens with coloured tips.
 - Hidden lists slide out when the pointer rests at the left edge.
 - One notebook at a time, with a switcher, coloured sections, and lists that can be hidden.
