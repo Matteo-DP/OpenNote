@@ -395,3 +395,20 @@ fn live() {
     }
     assert!(is_own(&id));
 }
+
+/// Such as adding a device while the server starts for the first time.
+#[test]
+fn a_new_folder_can_be_opened_twice_at_once() {
+    for n in 0..20 {
+        let dir = folder(&format!("twice-{n}"));
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    start.wait();
+                    Db::open(&dir.0).unwrap();
+                });
+            }
+        });
+    }
+}

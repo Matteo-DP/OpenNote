@@ -79,7 +79,16 @@ impl Db {
         let db = Connection::open(dir.join("quire.db"))?;
         db.busy_timeout(std::time::Duration::from_secs(10))?;
         // FULL: what a client was told to be safe has to survive a power cut.
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+        // SQLite does not wait for others when it changes the mode of a new
+        // file, whatever the timeout.
+        let mut tries = 0;
+        while let Err(e) = db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;") {
+            tries += 1;
+            if tries > 500 || e.sqlite_error_code() != Some(rusqlite::ErrorCode::DatabaseBusy) {
+                return Err(e.into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         db.execute_batch(SCHEMA)?;
         db.execute("INSERT OR IGNORE INTO about VALUES('server',?1)", [random()?])?;
         Ok(Db { db, dir: dir.into() })
