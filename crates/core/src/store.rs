@@ -79,6 +79,8 @@ pub struct Pending {
     pub sent_over: Option<String>,
     pub owned: String,
     pub supersedes: String,
+    /// The server's timestamp of that older version, as it was replaced.
+    pub replaced_at: String,
     pub edited_at: i64,
 }
 
@@ -154,10 +156,12 @@ impl Store {
         db.execute_batch(past::SCHEMA)?;
         db.execute_batch(own::SCHEMA)?;
         // owned: the server's timestamp when OpenNote last wrote the whole page.
-        // supersedes: older version to delete once this one is verified.
+        // supersedes: older version to delete once this one is verified, if it
+        // still has the timestamp replaced_at.
         for col in [
             "owned TEXT NOT NULL DEFAULT ''",
             "supersedes TEXT NOT NULL DEFAULT ''",
+            "replaced_at TEXT NOT NULL DEFAULT ''",
             "edited_at INTEGER NOT NULL DEFAULT 0",
             // Addresses for the browser and for the OneNote apps.
             "web TEXT NOT NULL DEFAULT ''",
@@ -559,7 +563,7 @@ impl Store {
 
     pub fn pending(&self) -> Result<Vec<Pending>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at FROM pages
+            "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at,replaced_at FROM pages
              WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND retry_at<=?1
              AND section NOT LIKE 'local:%' AND id NOT LIKE 'own:%'
              AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY pk",
@@ -579,6 +583,7 @@ impl Store {
                     owned: r.get(9)?,
                     supersedes: r.get(10)?,
                     edited_at: r.get(11)?,
+                    replaced_at: r.get(12)?,
                 },
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, Option<String>>(4)?,
@@ -714,8 +719,9 @@ impl Store {
         self.db.execute("UPDATE pages SET owned=?2 WHERE id=?1", [id, stamp])?;
         Ok(())
     }
-    pub fn set_supersedes(&mut self, id: &str, old: &str) -> Result<()> {
-        self.db.execute("UPDATE pages SET supersedes=?2 WHERE id=?1", [id, old])?;
+    /// `stamp` is the timestamp of the older version that `id` was made from.
+    pub fn set_supersedes(&mut self, id: &str, old: &str, stamp: &str) -> Result<()> {
+        self.db.execute("UPDATE pages SET supersedes=?2,replaced_at=?3 WHERE id=?1", [id, old, stamp])?;
         Ok(())
     }
     /// A new page with the content of another. Blocks that cannot be copied
@@ -792,7 +798,8 @@ impl Store {
             return Ok(Some(id.into()));
         }
         let new = self.add_copy(section, d)?;
-        self.set_supersedes(&new, id)?;
+        let stamp = self.owned(id)?;
+        self.set_supersedes(&new, id, &stamp)?;
         self.db.execute("DELETE FROM search WHERE rowid=(SELECT pk FROM pages WHERE id=?1)", [id])?;
         Ok(Some(new))
     }

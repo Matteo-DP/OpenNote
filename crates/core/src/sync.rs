@@ -577,8 +577,8 @@ impl Worker {
                 return self.store.forget_page(id);
             }
             // A moved page: if the original changed elsewhere since, keep it.
-            if !p.supersedes.is_empty() && self.client.stamp(&p.supersedes)? != self.store.owned(&p.supersedes)? {
-                self.store.set_supersedes(id, "")?;
+            if !p.supersedes.is_empty() && self.client.stamp(&p.supersedes)? != p.replaced_at {
+                self.store.set_supersedes(id, "", "")?;
                 self.status("The page also changed on another device, so the original was kept");
             }
             let local = self.shorten(&p, local)?;
@@ -670,13 +670,35 @@ impl Worker {
         self.store.mark_pushed(&p.id, None, &local)?;
         self.store.rename_page(&p.id, &real, &modified)?;
         self.store.set_owned(&real, "")?;
-        self.store.set_supersedes(&real, if current { &p.id } else { "" })?;
+        let (old, stamp) = if current { (p.id.as_str(), p.owned.as_str()) } else { ("", "") };
+        self.store.set_supersedes(&real, old, stamp)?;
         self.store.mark_acked(&real)?;
         (self.notify)(Event::Renamed(p.id.clone(), real));
         if !current {
             self.status("This page also changed on another device. Both versions were kept");
         }
         Ok(())
+    }
+
+    /// Delete the version that `p` replaces, now that `p` is complete. If it
+    /// was edited elsewhere since `p` was made from it, keep both.
+    fn retire(&mut self, p: &Pending) -> Result<()> {
+        let old = &p.supersedes;
+        let unchanged = match self.client.stamp(old) {
+            // Deleted already, perhaps by us before a crash.
+            Err(Error::Http(404, _)) => true,
+            r => r? == p.replaced_at,
+        };
+        if unchanged {
+            self.client.delete(old)?;
+            self.store.set_supersedes(&p.id, "", "")?;
+            return self.store.forget_page(old);
+        }
+        let section = self.store.section_of(old)?.unwrap_or_else(|| p.section.clone());
+        self.store.set_supersedes(&p.id, "", "")?;
+        self.status("This page also changed on another device. Both versions were kept");
+        // Lists left it out so far.
+        self.list(Priority::Interactive, &section, "")
     }
 
     /// The service applies updates with a delay. Wait until they show up
@@ -726,9 +748,7 @@ impl Worker {
             }
             let stamp = self.client.stamp(&p.id)?;
             if !p.supersedes.is_empty() {
-                self.client.delete(&p.supersedes)?;
-                self.store.set_supersedes(&p.id, "")?;
-                self.store.forget_page(&p.supersedes)?;
+                self.retire(p)?;
             }
             self.store.set_owned(&p.id, &stamp)?;
         } else if landed && !p.owned.is_empty() {

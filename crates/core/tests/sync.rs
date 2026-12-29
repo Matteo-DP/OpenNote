@@ -196,9 +196,10 @@ impl Server {
                 Some(p) => (200, p.0.clone()),
                 None => (404, "{}".into()),
             },
-            ("GET", ["pages", id, ..]) => {
-                (200, serde_json::json!({"id": id, "lastModifiedDateTime": self.pages[*id].1.to_string()}).to_string())
-            }
+            ("GET", ["pages", id, ..]) => match self.pages.get(*id) {
+                Some(p) => (200, serde_json::json!({"id": id, "lastModifiedDateTime": p.1.to_string()}).to_string()),
+                None => (404, "{}".into()),
+            },
             ("PATCH", ["pages", id, "content"]) => {
                 let mut body = body.to_string();
                 if body.starts_with("--") {
@@ -589,6 +590,49 @@ fn a_page_changed_elsewhere_is_kept() {
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
     assert_eq!(r.doc("made2").title, "Lecture (OpenNote)");
+}
+
+/// The old version may change after the new one was made from it.
+#[test]
+fn an_edit_during_a_replacement_is_kept() {
+    let edit = |r: &Rig, id: &str| {
+        let mut s = r.srv.lock().unwrap();
+        let p = s.pages.get_mut(id).unwrap();
+        *p = (p.0.replace("</title>", " edited</title>"), p.1 + 1);
+    };
+    let mut r = rig("inklate", BODY);
+    let id = r.w.store.create_page("s", "Lecture").unwrap();
+    r.draw(&id, |i| i.push(stroke(100)));
+    r.sync();
+    r.draw("made1", |i| i.push(stroke(2000)));
+    r.w.push_all().unwrap();
+    assert_eq!(r.server_ids(), ["made1", "made2", "p"], "made, not verified yet");
+    // The listing hides the old version, so it has to be listed again.
+    r.fetch_again();
+    edit(&r, "made1");
+    r.sync();
+    assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
+    assert_eq!((r.doc("made1").title.as_str(), r.doc("made1").ink.len()), ("Lecture edited", 1));
+    assert_eq!(r.doc("made2").ink.len(), 2);
+    assert_eq!(r.w.store.pages("s").unwrap().len(), 3, "both are shown");
+    assert_eq!(r.w.store.pending_count().unwrap(), 0);
+
+    // A page that moves is replaced in the same way.
+    let moved = r.w.store.move_page("made2", "s2").unwrap().unwrap();
+    r.w.push_all().unwrap();
+    assert!(r.w.store.page(&moved).unwrap().is_none(), "it has its real id");
+    edit(&r, "made2");
+    r.sync();
+    assert_eq!(r.server_ids(), ["made1", "made2", "made3", "p"]);
+    assert!(r.w.store.pages("s").unwrap().iter().any(|p| p.id == "made2"), "shown again");
+
+    // Deleted already, such as just before a crash: nothing to keep.
+    r.draw("made3", |i| i.push(stroke(4000)));
+    r.w.push_all().unwrap();
+    r.srv.lock().unwrap().pages.remove("made3");
+    r.sync();
+    assert_eq!(r.server_ids(), ["made1", "made2", "made4", "p"]);
+    assert_eq!(r.w.store.pending_count().unwrap(), 0);
 }
 
 #[test]
