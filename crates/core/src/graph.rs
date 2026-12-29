@@ -25,6 +25,8 @@ const BACKGROUND_PER_HOUR: usize = 240;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Priority {
     Interactive,
+    /// Now or not at all: it relies on what was read a moment ago.
+    AtOnce,
     Background,
 }
 
@@ -524,9 +526,9 @@ impl Client {
         Ok(())
     }
 
-    pub fn delete(&self, id: &str) -> Result<()> {
+    pub fn delete(&self, p: Priority, id: &str) -> Result<()> {
         let url = self.page_url(id);
-        match self.call(Priority::Interactive, &url, |h, a| h.delete(&url).header("Authorization", a).call()) {
+        match self.call(p, &url, |h, a| h.delete(&url).header("Authorization", a).call()) {
             Ok(_) | Err(Error::Http(404, _)) => Ok(()),
             Err(e) => Err(e),
         }

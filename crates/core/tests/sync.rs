@@ -41,6 +41,8 @@ struct Server {
     no_links: bool,
     /// A page whose content it does not hand out.
     locked: Option<String>,
+    /// A page that someone else edits right after it was read.
+    edited_after_read: Option<String>,
 }
 
 impl Server {
@@ -312,6 +314,14 @@ fn rig(name: &str, body: &str) -> Rig {
             let mut f = first.split(' ');
             let (m, p) = (f.next().unwrap(), f.next().unwrap());
             let (code, out) = s2.lock().unwrap().handle(m, &format!("{host}|{p}"), &String::from_utf8_lossy(&b));
+            {
+                let mut s = s2.lock().unwrap();
+                if m == "GET" && s.edited_after_read.as_ref().is_some_and(|id| p.contains(&format!("/{id}/content"))) {
+                    let id = s.edited_after_read.take().unwrap();
+                    let page = s.pages.get_mut(&id).unwrap();
+                    *page = (page.0.replace("</title>", " edited</title>"), page.1 + 1);
+                }
+            }
             let n = if code == 204 { String::new() } else { format!("Content-Length: {}\r\n", out.len()) };
             let t = if out.starts_with("--B") { "Content-Type: multipart/mixed; boundary=B\r\n" } else { "" };
             write!(c, "HTTP/1.1 {code} X\r\n{t}{n}Connection: close\r\n\r\n{out}").unwrap();
@@ -633,6 +643,23 @@ fn an_edit_during_a_replacement_is_kept() {
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "made2", "made4", "p"]);
     assert_eq!(r.w.store.pending_count().unwrap(), 0);
+}
+
+/// Such an edit is not part of what was verified, so it is not ours.
+#[test]
+fn an_edit_during_verification_is_kept() {
+    let mut r = rig("inkverify", BODY);
+    let id = r.w.store.create_page("s", "Lecture").unwrap();
+    r.draw(&id, |i| i.push(stroke(100)));
+    r.w.push_all().unwrap();
+    r.srv.lock().unwrap().edited_after_read = Some("made1".into());
+    r.sync();
+    assert!(r.srv.lock().unwrap().edited_after_read.is_none());
+    r.draw("made1", |i| i.push(stroke(2000)));
+    r.sync();
+    assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
+    assert!(r.srv.lock().unwrap().pages["made1"].0.contains("Lecture edited"));
+    assert_eq!(r.doc("made2").title, "Lecture (OpenNote)");
 }
 
 #[test]

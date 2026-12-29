@@ -556,10 +556,10 @@ impl Worker {
             }
             let cache = self.cache.clone();
             self.store.keep_deleted_attachments(id, |a| Some(cache_path(&cache, a)).filter(|p| p.exists()))?;
-            self.client.delete(id)?;
+            self.client.delete(Priority::Interactive, id)?;
             // Also the older version, if it was still waiting to be replaced.
             if !p.supersedes.is_empty() {
-                self.client.delete(&p.supersedes)?;
+                self.client.delete(Priority::Interactive, &p.supersedes)?;
             }
             return self.store.forget_page(id);
         }
@@ -690,7 +690,7 @@ impl Worker {
             r => r? == p.replaced_at,
         };
         if unchanged {
-            self.client.delete(old)?;
+            self.client.delete(Priority::AtOnce, old)?;
             self.store.set_supersedes(&p.id, "", "")?;
             return self.store.forget_page(old);
         }
@@ -704,7 +704,14 @@ impl Worker {
     /// The service applies updates with a delay. Wait until they show up
     /// rather than letting the old text flash back.
     fn confirm(&mut self, p: &Pending) -> Result<()> {
-        let html = match self.client.content(Priority::Interactive, &p.id) {
+        // The time first: an edit from elsewhere after it then shows as one,
+        // instead of passing for part of what is verified here.
+        let read = match p.sent_over.is_some() && p.owned.is_empty() {
+            true => Ok(String::new()), // not ours, so the time does not matter
+            false => self.client.stamp(&p.id),
+        };
+        let read = read.and_then(|t| Ok((t, self.client.content(Priority::Interactive, &p.id)?)));
+        let (stamp, html) = match read {
             // A page that was just created may not be readable yet.
             Err(Error::Http(404, _)) if p.acked && now() - p.pushed_at < 120 => {
                 return self.store.defer(&p.id, 5, "");
@@ -746,13 +753,11 @@ impl Worker {
                     let _ = std::fs::copy(&from, &to);
                 }
             }
-            let stamp = self.client.stamp(&p.id)?;
             if !p.supersedes.is_empty() {
                 self.retire(p)?;
             }
             self.store.set_owned(&p.id, &stamp)?;
         } else if landed && !p.owned.is_empty() {
-            let stamp = self.client.stamp(&p.id)?;
             self.store.set_owned(&p.id, &stamp)?;
         }
         if landed || (p.acked && age > 600) {
