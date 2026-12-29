@@ -47,20 +47,25 @@ const SIZES: [&str; 18] =
 pub(super) struct Shown {
     font: gtk::Label,
     size: gtk::Label,
-    look: gtk::Label,
+    pub look: gtk::Label,
 }
 
 impl Shown {
     pub fn new() -> Shown {
-        let l = |chars: i32| {
+        let l = |text: &str, chars: i32| {
             gtk::Label::builder()
+                .label(text)
                 .xalign(0.0)
                 .width_chars(chars)
                 .max_width_chars(chars)
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .build()
         };
-        Shown { font: l(11), size: l(3), look: l(8) }
+        Shown { font: l("Calibri", 11), size: l("11", 3), look: l("Normal", 8) }
+    }
+
+    pub fn texts(&self) -> [String; 3] {
+        [&self.font, &self.size, &self.look].map(|l| l.text().to_string())
     }
 }
 
@@ -312,10 +317,11 @@ impl Ui {
         ));
     }
 
-    fn show_format_now(&self) {
+    pub(super) fn show_format_now(&self) {
         self.format_due.set(false);
-        let Some(o) = self.focus.borrow().clone() else { return };
-        let (s, l) = (o.style_here(), o.line_here());
+        // Without a page: how text on a new one starts.
+        let o = self.focus.borrow().clone().filter(|o| o.view.root().is_some());
+        let (s, l) = o.as_ref().map_or_else(Default::default, |o| (o.style_here(), o.line_here()));
         let set = |name: &str, v: glib::Variant| {
             if let Some(a) = self.win.lookup_action(name).and_downcast::<gio::SimpleAction>() {
                 a.set_state(&v);
@@ -335,9 +341,10 @@ impl Ui {
         }
         let align = opennote_core::html::css(&l.css).find(|d| d.0 == "text-align").map_or("left", |d| d.1);
         set("align", align.to_variant());
-        self.shown.font.set_text(font_of(&s));
-        self.shown.size.set_text(&size_of(&s).to_string());
-        self.shown.look.set_text(o.look_here());
+        let chosen = |key: &str| if o.is_none() { self.prefs.get(key) } else { None };
+        self.shown.font.set_text(&chosen("font").unwrap_or_else(|| font_of(&s).into()));
+        self.shown.size.set_text(&chosen("font-size").unwrap_or_else(|| size_of(&s).to_string()));
+        self.shown.look.set_text(o.map_or("Normal", |o| o.look_here()));
     }
 
     /// Take the look at the cursor along, or put the brush away.

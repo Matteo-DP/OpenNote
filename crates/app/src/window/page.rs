@@ -24,6 +24,7 @@ impl Ui {
         self.notice.set_visible(false);
         self.past_bar.set_visible(false);
         self.scroll.set_child(Some(&gtk::Label::builder().label(text).wrap(true).css_classes(["empty"]).build()));
+        self.show_format_now();
     }
 
     pub(super) fn open_id(&self) -> Option<String> {

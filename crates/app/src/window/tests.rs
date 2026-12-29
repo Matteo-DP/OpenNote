@@ -1350,6 +1350,7 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     // Removed on another device: while it is open, and while it is written on.
     pass_on(&mut ui.store.borrow_mut(), &mut other, &mut rev);
     ui.open_page(&id);
+    ui.shown.look.set_text("Heading 1");
     write(ui, 400.0);
     other.delete_page(&id).unwrap();
     pass_on(&mut other, &mut ui.store.borrow_mut(), &mut rev);
@@ -1361,6 +1362,15 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     pass_on(&mut other, &mut ui.store.borrow_mut(), &mut rev);
     ui.event(Event::Tree);
     check!("another one is closed", open_id(ui), "");
+    // The boxes for font, size and style are never blank, nor from that page.
+    let boxes = |ui: &Ui| ui.shown.texts();
+    check!("without a page the tools show how a new one starts", boxes(ui), ["Calibri", "11", "Normal"]);
+    ui.prefs.set("font", "Georgia");
+    ui.show_format_now();
+    check!("also in a font of your choice", boxes(ui), ["Georgia", "11", "Normal"]);
+    ui.prefs.set("font", "");
+    let fresh = format::Shown::new();
+    check!("and so they do from the start", fresh.texts(), ["Calibri", "11", "Normal"]);
     ui.delete_node(&book);
     let left = ui.store.borrow().nodes().unwrap().into_iter().filter(|n| is_own(&n.id)).count();
     check!("a notebook is deleted with its sections", (left, *ui.section.borrow() == first), (0, false));

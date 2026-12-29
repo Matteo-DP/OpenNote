@@ -397,6 +397,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
         }
     ));
 
+    ui.show_format_now();
     if demo {
         ui.status.set_text("Sample notebook. Nothing is sent anywhere");
     } else if let Some(id) = client_id() {
