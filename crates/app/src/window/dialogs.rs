@@ -135,8 +135,16 @@ impl Ui {
         let title = if title.is_empty() { "this page".into() } else { format!("“{title}”") };
         self.ask(
             &format!("Delete {title}?"),
-            "It is also deleted from your Microsoft account. Quire keeps a copy on this computer for 60 days, \
-             under Deleted pages in the notebook menu.",
+            match is_own(id) {
+                true => {
+                    "It is deleted on all your devices. Quire keeps a copy on this computer for 60 days, \
+                         under Deleted pages in the notebook menu."
+                }
+                false => {
+                    "It is also deleted from your Microsoft account. Quire keeps a copy on this computer for \
+                          60 days, under Deleted pages in the notebook menu."
+                }
+            },
             "Delete",
             |ui| {
                 let id = ui.pointed.borrow().clone();
@@ -149,7 +157,8 @@ impl Ui {
         self.save();
         let n = self.store.borrow().pending_count().unwrap_or(0);
         let detail = match n {
-            0 => "Notes stored on this computer are removed. Your account keeps them.".to_string(),
+            0 => "Notes from OneNote are removed from this computer. Your account keeps them. Notebooks in Quire stay."
+                .to_string(),
             n => format!("{n} page(s) have changes that were not sent yet. Signing out loses those changes."),
         };
         self.ask("Sign out?", &detail, "Sign out", |ui| {
@@ -157,15 +166,17 @@ impl Ui {
             ui.page.take();
             ui.section.borrow_mut().clear();
             // Choices about notes go with the notes.
-            ui.prefs.clear("note:");
+            ui.prefs.clear_but("note:", quire_core::store::OWN);
             // The keyring holds the real account; sample notebooks have none.
             let sample = ui.opts.demo || ui.opts.bulk > 0;
             let tokens = if sample { Tokens::file_only(ui.dir.clone()) } else { Tokens::system(ui.dir.clone()) };
             let r = sync::sign_out(&tokens, &ui.cache, &mut ui.store.borrow_mut());
             ui.status.set_text(&r.map_or_else(|e| e.to_string(), |_| "Signed out".into()));
+            ui.focus.take();
             ui.load_tree();
             ui.load_pages();
-            ui.empty("Connect a Microsoft account from the menu to see your notebooks.");
+            ui.empty("Select a page.");
+            ui.no_account();
         });
     }
 
@@ -175,7 +186,7 @@ impl Ui {
             return;
         }
         let w = gtk::Window::builder()
-            .title("Connect account")
+            .title("Connect Microsoft account")
             .transient_for(&self.win)
             .modal(true)
             .default_width(460)

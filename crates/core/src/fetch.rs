@@ -11,6 +11,7 @@ use std::{
 };
 
 /// The service allows 5 requests at once; two other threads need one each.
+#[cfg(feature = "desktop")]
 pub const THREADS: usize = 3;
 
 #[derive(Default)]

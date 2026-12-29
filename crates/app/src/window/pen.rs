@@ -246,7 +246,7 @@ impl Ui {
             |ui| {
                 ui.save();
                 let Some(id) = ui.page.borrow().as_ref().map(|p| p.id.clone()) else { return };
-                let made = ui.store.borrow_mut().copy_page(&id, None);
+                let made = ui.store.borrow_mut().copy_page(&id, None, |_| None);
                 match made {
                     Ok(Some(new)) => {
                         ui.open_page(&new);

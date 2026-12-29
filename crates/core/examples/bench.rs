@@ -1,5 +1,13 @@
 //! Core timings: `cargo run --release -p quire-core --example bench -- 5000`
-use quire_core::{demo, doc::Doc, html, merge, store::Store};
+use quire_core::{
+    demo,
+    doc::{Doc, fresh_id},
+    html,
+    ink::Stroke,
+    merge,
+    records::Record,
+    store::{NodeKind, Store},
+};
 use std::{hint::black_box, time::Instant};
 
 fn time(name: &str, n: usize, mut f: impl FnMut(usize)) {
@@ -68,5 +76,41 @@ fn main() {
     time("parse page", 1000, |_| {
         black_box(html::parse(&h));
     });
+
+    // The same page in a notebook of our own.
+    let book = s.add_own_node(NodeKind::Notebook, "", "Own").unwrap().id;
+    let sec = s.add_own_node(NodeKind::Section, &book, "Own").unwrap().id;
+    let own = s.create_page(&sec, "Slides").unwrap();
+    let mut full = s.page(&own).unwrap().unwrap();
+    let blank = full.clone();
+    full.ink = (0..84).flat_map(|k| demo::scribble(12, k)).take(5000).collect();
+    full.ink.iter_mut().for_each(|s| s.id = fresh_id(""));
+    println!("a page of our own with {} strokes", full.ink.len());
+    let t = Instant::now();
+    s.save_local(&own, &blank, &full).unwrap();
+    println!("  first save {:.1?}", t.elapsed());
+    while let v @ [_, ..] = &s.outgoing(5000, 1 << 30).unwrap()[..] {
+        let v: Vec<_> = v.iter().map(|c| Record { rev: 1, ..c.0.clone() }).collect();
+        s.received(&v, None).unwrap();
+    }
+    time("  open", 20, |_| {
+        black_box(s.page(&own).unwrap());
+    });
+    let (mut most, mut bytes, mut times) = (0, 0, vec![]);
+    time("  save one more stroke", 100, |i| {
+        let prev = full.clone();
+        full.ink.push(Stroke { id: fresh_id(""), ..prev.ink[i].clone() });
+        let t = Instant::now();
+        s.save_local(&own, &prev, &full).unwrap();
+        times.push(t.elapsed());
+        let out = s.outgoing(5000, 1 << 30).unwrap();
+        most = most.max(out.len());
+        bytes = bytes.max(out.iter().map(|c| c.0.value.len()).sum());
+        let v: Vec<_> = out.into_iter().map(|c| Record { rev: 9, ..c.0 }).collect();
+        s.received(&v, None).unwrap();
+    });
+    times.sort();
+    println!("  of that, saving: median {:.1?}, worst {:.1?}", times[50], times[99]);
+    println!("  each sends {most} record of at most {bytes} bytes");
     let _ = std::fs::remove_dir_all(dir);
 }

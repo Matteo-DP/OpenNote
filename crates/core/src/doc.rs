@@ -12,6 +12,13 @@ use serde::{Deserialize, Serialize};
 /// Prefix of the address of a file kept by `Store::keep_file`.
 pub const LOCAL_FILE: &str = "quire:";
 
+/// An id that no other computer comes up with, after `start`.
+pub fn fresh_id(start: &str) -> String {
+    let mut b = [0u8; 10];
+    getrandom::fill(&mut b).expect("the system has random numbers");
+    b.iter().fold(start.to_string(), |s, b| s + &format!("{b:02x}"))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Doc {
     pub title: String,

@@ -44,7 +44,7 @@ impl Store {
 
     /// Keep pictures and files that `find` has on this computer, because the
     /// originals go away with their page.
-    fn keep_attachments(&self, d: &mut Doc, find: impl Fn(&str) -> Option<PathBuf>) {
+    pub(crate) fn keep_attachments(&self, d: &mut Doc, find: impl Fn(&str) -> Option<PathBuf>) {
         d.map_attachments(|a| {
             if a.starts_with(LOCAL_FILE) {
                 return None;

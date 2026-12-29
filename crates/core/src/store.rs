@@ -100,6 +100,8 @@ pub(crate) fn local_id() -> Result<String> {
     Ok(format!("{LOCAL}{}", b.iter().map(|b| format!("{b:02x}")).collect::<String>()))
 }
 
+mod own;
+pub use own::{OWN, Touched, files_in, is_own};
 mod past;
 pub use past::{PAST, Past};
 
@@ -150,6 +152,7 @@ impl Store {
         )?;
         db.execute_batch(SCHEMA)?;
         db.execute_batch(past::SCHEMA)?;
+        db.execute_batch(own::SCHEMA)?;
         // owned: the server's timestamp when Quire last wrote the whole page.
         // supersedes: older version to delete once this one is verified.
         for col in [
@@ -170,6 +173,10 @@ impl Store {
         for col in ["retry_at INTEGER NOT NULL DEFAULT 0", "error TEXT NOT NULL DEFAULT ''"] {
             let _ = db.execute(&format!("ALTER TABLE nodes ADD COLUMN {col}"), []);
         }
+        // Where our own come among their like; empty for all others.
+        for table in ["nodes", "pages"] {
+            let _ = db.execute(&format!("ALTER TABLE {table} ADD COLUMN place TEXT NOT NULL DEFAULT ''"), []);
+        }
         // Where those went, for whoever still knows the old id.
         db.execute_batch("CREATE TABLE IF NOT EXISTS moved(old TEXT PRIMARY KEY, new TEXT NOT NULL) WITHOUT ROWID;")?;
         db.set_prepared_statement_cache_capacity(64);
@@ -182,7 +189,7 @@ impl Store {
     // ---- notebooks and sections ----
 
     pub fn nodes(&self) -> Result<Vec<Node>> {
-        let mut st = self.db.prepare_cached("SELECT id,kind,parent,name,modified FROM nodes ORDER BY ord")?;
+        let mut st = self.db.prepare_cached("SELECT id,kind,parent,name,modified FROM nodes ORDER BY ord,place,id")?;
         let rows = st.query_map([], |r| {
             Ok(Node {
                 id: r.get(0)?,
@@ -201,7 +208,7 @@ impl Store {
         let shape = |v: &[Node]| v.iter().map(|n| (n.id.clone(), n.parent.clone(), n.name.clone())).collect::<Vec<_>>();
         let before = shape(&self.nodes()?);
         let tx = self.tx()?;
-        tx.execute("UPDATE nodes SET ord=-1 WHERE id NOT LIKE 'local:%'", [])?;
+        tx.execute("UPDATE nodes SET ord=-1 WHERE id NOT LIKE 'local:%' AND id NOT LIKE 'own:%'", [])?;
         for (i, n) in nodes.iter().enumerate() {
             tx.prepare_cached(
                 "INSERT INTO nodes(id,kind,parent,name,ord,modified) VALUES(?1,?2,?3,?4,?5,?6)
@@ -211,7 +218,7 @@ impl Store {
         }
         tx.execute("DELETE FROM nodes WHERE ord=-1", [])?;
         // Pages with unsent edits outlive their section so nothing is lost.
-        let gone = "section NOT IN (SELECT id FROM nodes) AND local IS NULL AND pushed IS NULL";
+        let gone = "id NOT LIKE 'own:%' AND section NOT IN (SELECT id FROM nodes) AND local IS NULL AND pushed IS NULL";
         tx.execute(&format!("DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE {gone})"), [])?;
         tx.execute(&format!("DELETE FROM pages WHERE {gone}"), [])?;
         tx.commit()?;
@@ -221,7 +228,7 @@ impl Store {
     /// Sections whose page list is out of date, or has not been checked lately.
     pub fn stale_sections(&self, max_age: i64) -> Result<Vec<(String, String)>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id,modified FROM nodes WHERE kind=2 AND id NOT LIKE 'local:%' AND (listed<>modified OR listed_at<?1)
+            "SELECT id,modified FROM nodes WHERE kind=2 AND id NOT LIKE 'local:%' AND id NOT LIKE 'own:%' AND (listed<>modified OR listed_at<?1)
              ORDER BY modified DESC",
         )?;
         let r = st.query_map([now() - max_age], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -234,7 +241,7 @@ impl Store {
         let mut st = self.db.prepare_cached(
             // Not those that were moved away and wait to be removed.
             "SELECT id,title,level,modified,created,web,client FROM pages WHERE section=?1 AND deleted=0
-             AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY ord,pk",
+             AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY ord,place,pk",
         )?;
         let r = st.query_map([section], |r| {
             Ok(PageMeta {
@@ -253,7 +260,10 @@ impl Store {
     pub fn set_pages(&mut self, section: &str, seen: &str, pages: &[PageMeta]) -> Result<bool> {
         let before = self.pages(section)?;
         let tx = self.tx()?;
-        tx.execute("UPDATE pages SET ord=-1 WHERE section=?1 AND id NOT LIKE 'local:%'", [section])?;
+        tx.execute(
+            "UPDATE pages SET ord=-1 WHERE section=?1 AND id NOT LIKE 'local:%' AND id NOT LIKE 'own:%'",
+            [section],
+        )?;
         for (i, p) in pages.iter().enumerate() {
             // An old version that is about to be deleted.
             if tx.prepare_cached("SELECT 1 FROM pages WHERE supersedes=?1")?.exists([&p.id])? {
@@ -283,6 +293,9 @@ impl Store {
     pub fn page(&self, id: &str) -> Result<Option<Doc>> {
         if id.starts_with(PAST) {
             return self.past_doc(id);
+        }
+        if is_own(id) {
+            return self.own_page(id);
         }
         let row: Option<(Option<String>, Option<String>, Option<String>)> = self
             .db
@@ -328,6 +341,9 @@ impl Store {
     /// Save an edit that started from `prev`. Returns false if the page is not
     /// (or no longer) known under this id.
     pub fn save_local(&mut self, id: &str, prev: &Doc, doc: &Doc) -> Result<bool> {
+        if is_own(id) {
+            return self.save_own(id, prev, doc);
+        }
         let tx = self.tx()?;
         let row: Option<(Option<String>, Option<String>, Option<String>)> = tx
             .prepare_cached("SELECT local,pushed,base FROM pages WHERE id=?1")?
@@ -362,8 +378,11 @@ impl Store {
     }
 
     pub fn create_page(&mut self, section: &str, title: &str) -> Result<String> {
-        let id = local_id()?;
         let d = Doc::blank(title);
+        if is_own(section) {
+            return self.create_own(section, &d);
+        }
+        let id = local_id()?;
         let tx = self.tx()?;
         tx.execute(
             "INSERT INTO pages(id,section,title,ord,local,created)
@@ -498,16 +517,18 @@ impl Store {
     /// an import may be about to use them.
     pub fn sweep_files(&self, min_age: std::time::Duration) -> Result<()> {
         let Ok(dir) = std::fs::read_dir(self.files_dir()) else { return Ok(()) };
+        let own = self.own_files()?;
         for e in dir.flatten() {
             let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a >= min_age));
             let name = e.file_name().to_string_lossy().into_owned();
-            let used = self
-                .db
-                .prepare_cached(
-                    "SELECT 1 FROM pages WHERE instr(local,?1) OR instr(pushed,?1) OR instr(base,?1)
+            let used = own.contains(&name)
+                || self
+                    .db
+                    .prepare_cached(
+                        "SELECT 1 FROM pages WHERE instr(local,?1) OR instr(pushed,?1) OR instr(base,?1)
                      UNION ALL SELECT 1 FROM past WHERE instr(files,?1)",
-                )?
-                .exists([&name])?;
+                    )?
+                    .exists([&name])?;
             if old && !used {
                 let _ =
                     if e.path().is_dir() { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
@@ -517,6 +538,9 @@ impl Store {
     }
 
     pub fn delete_page(&mut self, id: &str) -> Result<()> {
+        if is_own(id) {
+            return self.delete_own(id);
+        }
         self.keep_deleted(id)?;
         let tx = self.tx()?;
         // A page that was moved and not sent yet: the original goes too.
@@ -537,7 +561,7 @@ impl Store {
         let mut st = self.db.prepare_cached(
             "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at FROM pages
              WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND retry_at<=?1
-             AND section NOT LIKE 'local:%'
+             AND section NOT LIKE 'local:%' AND id NOT LIKE 'own:%'
              AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY pk",
         )?;
         let r = st.query_map([now()], |r| {
@@ -572,14 +596,14 @@ impl Store {
     pub fn pending_count(&self) -> Result<u32> {
         Ok(self
             .db
-            .prepare_cached("SELECT COUNT(*) FROM pages WHERE local IS NOT NULL OR pushed IS NOT NULL OR deleted=1")?
+            .prepare_cached("SELECT COUNT(*) FROM pages WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND id NOT LIKE 'own:%'")?
             .query_row([], |r| r.get(0))?)
     }
 
     /// Pages whose content should be downloaded, newest first.
     pub fn stale_pages(&self, limit: u32) -> Result<Vec<String>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id FROM pages WHERE fetched<>modified AND local IS NULL AND pushed IS NULL AND deleted=0
+            "SELECT id FROM pages WHERE fetched<>modified AND id NOT LIKE 'own:%' AND local IS NULL AND pushed IS NULL AND deleted=0
              AND retry_at<=?2 ORDER BY modified DESC LIMIT ?1",
         )?;
         let r = st.query_map(params![limit, now()], |r| r.get(0))?;
@@ -675,7 +699,8 @@ impl Store {
     /// Whether handwriting on this page can be changed: only pages that Quire
     /// wrote itself can be written again without losing anything.
     pub fn can_ink(&self, id: &str) -> Result<bool> {
-        Ok(id.starts_with("local:")
+        Ok(id.starts_with(LOCAL)
+            || is_own(id)
             || self
                 .db
                 .prepare_cached(
@@ -694,14 +719,30 @@ impl Store {
         Ok(())
     }
     /// A new page with the content of another. Blocks that cannot be copied
-    /// become text.
-    pub fn copy_page(&mut self, id: &str, section: Option<&str>) -> Result<Option<String>> {
+    /// become text. `find` tells where a downloaded file is.
+    pub fn copy_page(
+        &mut self,
+        id: &str,
+        section: Option<&str>,
+        find: impl Fn(&str) -> Option<PathBuf>,
+    ) -> Result<Option<String>> {
         let (Some(mut d), Some(sec)) = (self.page(id)?, self.section_of(id)?) else { return Ok(None) };
         let other = section.filter(|s| *s != sec);
         if other.is_none() {
             d.title = format!("{} (Quire)", d.title).trim().into();
         }
-        Ok(Some(self.add_copy(other.unwrap_or(&sec), d)?))
+        let to = other.unwrap_or(&sec);
+        if is_own(to) != is_own(id) {
+            // Neither side can get files from the other later.
+            self.keep_attachments(&mut d, find);
+            let here = |a: &&str| self.local_file(a).is_some_and(|p| p.exists());
+            if !d.attachments().iter().all(here) {
+                return Err(crate::Error::Other(
+                    "Not all pictures of this page are here yet. Open it, and try again when they show".into(),
+                ));
+            }
+        }
+        Ok(Some(self.add_copy(to, d)?))
     }
 
     fn add_copy(&mut self, section: &str, mut d: Doc) -> Result<String> {
@@ -731,6 +772,14 @@ impl Store {
         let waiting = "SELECT 1 FROM pages WHERE id=?1 AND (pushed IS NOT NULL OR supersedes<>'')";
         if self.section_of(id)?.as_deref() == Some(section) {
             return Ok(Some(id.into()));
+        }
+        if is_own(id) && is_own(section) {
+            self.move_own(id, section)?;
+            return Ok(Some(id.into()));
+        }
+        // Between OneNote and our own notebooks, pages are copied.
+        if is_own(id) || is_own(section) {
+            return Ok(None);
         }
         if !self.can_ink(id)? || !d.portable() || self.db.prepare_cached(waiting)?.exists([id])? {
             return Ok(None);
@@ -843,12 +892,15 @@ impl Store {
             .optional()?)
     }
 
+    /// Forget everything that belongs to the Microsoft account. Our own
+    /// notebooks stay.
     pub fn wipe(&mut self) -> Result<()> {
-        let _ = std::fs::remove_dir_all(self.files_dir());
         self.db.execute_batch(
-            "BEGIN; DELETE FROM past; DELETE FROM nodes; DELETE FROM pages; DELETE FROM search; COMMIT;",
+            "BEGIN; DELETE FROM past WHERE section NOT LIKE 'own:%'; DELETE FROM nodes WHERE id NOT LIKE 'own:%';
+             DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE id NOT LIKE 'own:%');
+             DELETE FROM pages WHERE id NOT LIKE 'own:%'; COMMIT;",
         )?;
-        Ok(())
+        self.sweep_files(std::time::Duration::ZERO)
     }
 
     // ---- search ----
@@ -858,7 +910,8 @@ impl Store {
         let mut st = self.db.prepare_cached(
             "WITH RECURSIVE w(id) AS (SELECT ?1 UNION SELECT n.id FROM nodes n JOIN w ON n.parent=w.id)
              SELECT id,section FROM pages WHERE deleted=0 AND (?1='' OR section IN w) AND (base LIKE '%data-tag%' OR
-               COALESCE(local,pushed,base) LIKE '%\"tag\":\"_%') ORDER BY MAX(modified,edited_at) DESC",
+               COALESCE(local,pushed,base) LIKE '%\"tag\":\"_%' OR EXISTS(SELECT 1 FROM records r
+                 WHERE r.page=pages.id AND r.kind=3 AND r.gone=0 AND r.value LIKE '%\"tag\":\"_%')) ORDER BY MAX(modified,edited_at) DESC",
         )?;
         let rows = st.query_map([within], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         let mut hits = vec![];

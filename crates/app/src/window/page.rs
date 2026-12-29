@@ -92,8 +92,10 @@ impl Ui {
             if ui.unsaved() || ui.ink().is_some_and(|i| i.busy()) {
                 return ui.event(Event::Page(id));
             }
-            if let Ok(Ok(Some(d))) = d {
-                ui.show_newer(&id, d);
+            match d {
+                Ok(Ok(Some(d))) => ui.show_newer(&id, d),
+                Ok(Ok(None)) if is_own(&id) => ui.close_page("This page was deleted on another device."),
+                _ => {}
             }
         });
     }
@@ -108,7 +110,22 @@ impl Ui {
         }) else {
             return;
         };
-        if d.same(&prev) {
+        if is_own(id) {
+            if d == *prev {
+                return;
+            }
+            // Handwriting from another device joins what is on screen, and
+            // leaves the cursor and the steps to undo alone.
+            if (&d.title, &d.items) == (&prev.title, &prev.items)
+                && let Some(ink) = self.ink()
+            {
+                ink.take_in(&prev.ink, &d.ink);
+                if let Some(p) = self.page.borrow_mut().as_mut() {
+                    p.prev = Arc::new(d);
+                }
+                return;
+            }
+        } else if d.same(&prev) {
             return; // only ids changed; saving translates them
         }
         let scroll = self.scroll.vadjustment().value();
@@ -293,7 +310,8 @@ impl Ui {
                 #[weak]
                 ui,
                 move || {
-                    ui.touch();
+                    // Ours are sent at once, so other devices can follow.
+                    ui.touch_after(if ui.on_own() { 30 } else { 400 });
                     ui.ink_edited();
                 }
             )),

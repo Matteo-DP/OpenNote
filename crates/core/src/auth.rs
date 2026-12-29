@@ -107,8 +107,6 @@ pub fn authorize(authority: &str, client_id: &str, open: impl FnOnce(&str)) -> R
     Err(Error::Other("sign-in timed out".into()))
 }
 
-const ATTRS: [&str; 4] = ["application", "quire", "kind", "refresh-token"];
-
 /// Where the refresh token is kept: the system keyring, or a private file when
 /// no keyring is running.
 ///
@@ -117,21 +115,33 @@ const ATTRS: [&str; 4] = ["application", "quire", "kind", "refresh-token"];
 pub struct Tokens {
     dir: PathBuf,
     keyring: bool,
+    /// What the token is for, in the keyring and as the name of the file.
+    kind: &'static str,
+    file: &'static str,
 }
 
 impl Tokens {
     pub fn system(dir: PathBuf) -> Tokens {
-        Tokens { dir, keyring: true }
+        Tokens { dir, keyring: true, kind: "refresh-token", file: "token" }
     }
 
     pub fn file_only(dir: PathBuf) -> Tokens {
-        Tokens { dir, keyring: false }
+        Tokens { keyring: false, ..Tokens::system(dir) }
     }
 
-    fn store_in_keyring(token: &str) -> std::io::Result<bool> {
+    /// The same places, for the token of our own server.
+    pub fn of_server(self) -> Tokens {
+        Tokens { kind: "server-token", file: "server-token", ..self }
+    }
+
+    fn attributes(&self) -> [&str; 4] {
+        ["application", "quire", "kind", self.kind]
+    }
+
+    fn store_in_keyring(&self, token: &str) -> std::io::Result<bool> {
         let mut c = Command::new("secret-tool")
             .args(["store", "--label=Quire sign-in"])
-            .args(ATTRS)
+            .args(self.attributes())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -141,12 +151,12 @@ impl Tokens {
     }
 
     pub fn save(&self, token: &str) -> Result<()> {
-        let file = self.dir.join("token");
-        if self.keyring && Self::store_in_keyring(token).unwrap_or(false) {
+        let file = self.dir.join(self.file);
+        if self.keyring && self.store_in_keyring(token).unwrap_or(false) {
             let _ = std::fs::remove_file(file);
             return Ok(());
         }
-        let tmp = self.dir.join("token.tmp");
+        let tmp = self.dir.join(format!("{}.tmp", self.file));
         let _ = std::fs::remove_file(&tmp);
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
         f.write_all(token.as_bytes())?;
@@ -155,18 +165,19 @@ impl Tokens {
 
     pub fn load(&self) -> Option<String> {
         // The file exists only when it is newer than whatever the keyring holds.
-        let file = std::fs::read_to_string(self.dir.join("token")).ok().filter(|t| !t.is_empty());
+        let file = std::fs::read_to_string(self.dir.join(self.file)).ok().filter(|t| !t.is_empty());
         if file.is_some() || !self.keyring {
             return file;
         }
-        let o = Command::new("secret-tool").arg("lookup").args(ATTRS).stderr(Stdio::null()).output().ok()?;
+        let o =
+            Command::new("secret-tool").arg("lookup").args(self.attributes()).stderr(Stdio::null()).output().ok()?;
         String::from_utf8(o.stdout).ok().filter(|t| o.status.success() && !t.is_empty())
     }
 
     pub fn clear(&self) {
-        let _ = std::fs::remove_file(self.dir.join("token"));
+        let _ = std::fs::remove_file(self.dir.join(self.file));
         if self.keyring {
-            let _ = Command::new("secret-tool").arg("clear").args(ATTRS).stderr(Stdio::null()).status();
+            let _ = Command::new("secret-tool").arg("clear").args(self.attributes()).stderr(Stdio::null()).status();
         }
     }
 }

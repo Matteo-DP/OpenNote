@@ -21,7 +21,10 @@ pub fn run() -> bool {
     line(true, 200.0);
     check!("pen strokes are recorded", ink.strokes().len(), 2);
     check!("pressure varies along the stroke", ink.strokes()[0].pts[0].2 < ink.strokes()[0].pts[49].2, true);
-    check!("strokes survive InkML", quire_core::ink::parse(&quire_core::ink::render(&ink.strokes())).0, ink.strokes());
+    let ids: std::collections::HashSet<_> = ink.strokes().into_iter().map(|s| s.id).collect();
+    check!("each stroke has a name", (ids.len(), ids.contains("")), (2, false));
+    let unnamed: Vec<_> = ink.strokes().into_iter().map(|s| Stroke { id: String::new(), ..s }).collect();
+    check!("strokes survive InkML", quire_core::ink::parse(&quire_core::ink::render(&ink.strokes())).0, unnamed);
     ink.begin(&Act::Erase, 150.0, 50.0, 0.5);
     ink.extend(150.0, 150.0, 0.5); // one fast swipe across the first line
     check!("eraser removes what it crosses", (ink.finish(), ink.strokes().len()), (true, 1));

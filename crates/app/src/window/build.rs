@@ -430,6 +430,7 @@ impl Ui {
         act_on("copy-page", Ui::copy_to);
         act_on("tint", |u, n| u.set_tint(n));
         act_on("make", Ui::make_dialog);
+        act_on("node", Ui::node_action);
         act("restore", &[], |u| {
             let id = u.open_id().unwrap_or_default();
             u.restore(&id);
@@ -465,7 +466,7 @@ impl Ui {
             ui.win.add_action(&a);
         }
         if ui.opts.demo {
-            act_on("import-notebook-file", |u, p| u.import_onenote(p.into()));
+            act_on("import-notebook-file", |u, p| u.import_onenote(p.into(), false));
             // For looking at the result: `--demo --do sample-pdf::30`.
             act_on("sample-pdf", |u, n| {
                 let file = u.dir.join("Glaciers.pdf");
@@ -538,7 +539,10 @@ impl Ui {
         });
         act("new", &["<Ctrl>n"], Ui::new_page);
         act("import", &["<Ctrl>o"], Ui::choose_pdf);
-        act("import-notebook", &[], Ui::choose_onenote);
+        act("import-notebook", &[], |u| u.choose_onenote(false));
+        act("import-own", &[], |u| u.choose_onenote(true));
+        act("server", &[], Ui::server_dialog);
+        act("server-off", &[], Ui::confirm_disconnect);
         act("delete", &[], Ui::confirm_delete);
         act("connect", &[], Ui::connect_dialog);
         act("signout", &[], Ui::confirm_sign_out);

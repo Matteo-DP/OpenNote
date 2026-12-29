@@ -233,6 +233,7 @@ impl Ui {
         new.append_submenu(Some("New from template"), &self.templates);
         new.append(Some("Import PDF…"), Some("win.import"));
         new.append(Some("Import notebook…"), Some("win.import-notebook"));
+        new.append(Some("Import notebook into Quire…"), Some("win.import-own"));
         m.append_section(None, &new);
         let rest = sections(&[
             &[
@@ -252,7 +253,8 @@ impl Ui {
                 ("Settings for new pages…", "win.settings"),
                 ("Commands and shortcuts (F1)", "win.commands"),
             ],
-            &[("Connect account…", "win.connect"), ("Sign out…", "win.signout")],
+            &[("Connect Quire server…", "win.server"), ("Disconnect server…", "win.server-off")],
+            &[("Connect Microsoft account…", "win.connect"), ("Sign out of Microsoft…", "win.signout")],
         ]);
         m.append_section(None, &rest);
         m

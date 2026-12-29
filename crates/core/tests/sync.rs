@@ -5,11 +5,11 @@ use quire_core::{
     graph::Client,
     html,
     ink::{self, Stroke},
-    store::{NodeKind, Store},
+    store::{NodeKind, OWN, Store, is_own},
     sync::*,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
     path::PathBuf,
@@ -39,6 +39,8 @@ struct Server {
     homes: HashMap<String, String>,
     nodes: Vec<(String, String)>,
     no_links: bool,
+    /// A page whose content it does not hand out.
+    locked: Option<String>,
 }
 
 impl Server {
@@ -179,6 +181,9 @@ impl Server {
                     Some(f) => (200, f.clone()),
                     None => (404, "{}".into()),
                 }
+            }
+            ("GET", ["pages", id, "content", ..]) if self.locked.as_deref() == Some(id) => {
+                (403, r#"{"error":{"message":"locked"}}"#.into())
             }
             ("GET", ["pages", id, "content", ..]) => match self.pages.get(*id) {
                 Some(p) if self.ink.contains_key(*id) => (
@@ -494,6 +499,7 @@ fn failures_keep_the_edit_and_do_not_hammer() {
 
 fn stroke(x: i32) -> Stroke {
     Stroke {
+        id: String::new(),
         pts: vec![(x, 5000, 9000), (x + 300, 5200, 20000)],
         width: 70,
         height: 70,
@@ -536,7 +542,7 @@ fn existing_handwriting_is_read() {
     r.sync();
     assert_eq!((r.server_ink("p"), r.server_ids()), (2, vec!["p".to_string()]));
     // Copying keeps the ink and leaves the original.
-    let c = r.w.store.copy_page("p", None).unwrap().unwrap();
+    let c = r.w.store.copy_page("p", None, |_| None).unwrap().unwrap();
     assert!(r.w.store.can_ink(&c).unwrap());
 }
 
@@ -968,7 +974,7 @@ fn pictures_and_files_survive_copying_and_every_new_version() {
         res("b")
     );
     r.w.store.set_base("p", &html, "1").unwrap();
-    let id = r.w.store.copy_page("p", None).unwrap().unwrap();
+    let id = r.w.store.copy_page("p", None, |_| None).unwrap().unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
     r.sync();
     assert_eq!(r.texts("made1"), ["text"]);
@@ -1060,4 +1066,120 @@ fn moving_a_block_writes_a_new_version_or_explains() {
     assert_eq!(now.words(), ["hello", "more"]);
     let s = r.srv.lock().unwrap();
     assert!(!s.pages.contains_key("made1") && s.pages.contains_key("p"));
+}
+
+#[test]
+fn a_onenote_notebook_is_copied_to_our_own() {
+    let mut r = rig("adopt", BODY);
+    let pic = format!("{}/v1.0/me/onenote/resources/pic/$value", r.url);
+    let lost = format!("{}/v1.0/me/onenote/resources/lost/$value", r.url);
+    {
+        let mut s = r.srv.lock().unwrap();
+        s.files.insert("pic".into(), "PICTURE".into());
+        let body = format!(
+            "<html><head><title>Second</title></head><body><div id=\"d\"><p id=\"a\">text</p>\
+             <img id=\"i\" width=\"10\" height=\"10\" src=\"{pic}\" />\
+             <img id=\"j\" width=\"10\" height=\"10\" src=\"{lost}\" /></div></body></html>"
+        );
+        s.pages.insert("q".into(), (body, 1));
+        s.ink.insert("p".into(), ink::render(&[stroke(100), stroke(900)]));
+        s.pages.get_mut("p").unwrap().1 += 1;
+    }
+    let done = Arc::new(Mutex::new(vec![]));
+    let d = done.clone();
+    r.w.notify = Arc::new(move |e| {
+        if let Event::Copied(i) = e {
+            d.lock().unwrap().push(i);
+        }
+    });
+    r.w.store.want_copy("n").unwrap();
+    // The service has trouble halfway; what was done stays done.
+    r.srv.lock().unwrap().fail_once = Some(500);
+    assert!(r.w.copy_waiting().is_err());
+    r.w.copy_waiting().unwrap();
+    let made = done.lock().unwrap().remove(0);
+    assert_eq!((made.pages, made.sections, made.node.name.as_str()), (2, 2, "N"));
+    assert_eq!((made.strokes, made.files), (2, 1));
+    assert_eq!(made.notes, ["Second: a picture is not on the server any more"]);
+
+    let nodes = r.w.store.nodes().unwrap();
+    let own: Vec<_> = nodes.iter().filter(|n| is_own(&n.id)).collect();
+    assert_eq!(own.iter().map(|n| &*n.name).collect::<HashSet<_>>(), HashSet::from(["N", "G", "S", "G2", "S2"]));
+    let sec = own.iter().find(|n| n.name == "S").unwrap().id.clone();
+    let pages = r.w.store.pages(&sec).unwrap();
+    assert_eq!(pages.len(), 2);
+    let find = |t: &str| r.doc(&pages.iter().find(|p| p.title == t).unwrap().id);
+    assert_eq!(find("T").ink.len(), 2);
+    let second = find("Second");
+    let files = second.attachments();
+    assert_eq!(files.len(), 1);
+    assert_eq!(std::fs::read(r.w.store.local_file(files[0]).unwrap()).unwrap(), b"PICTURE");
+    assert_eq!(r.srv.lock().unwrap().pages.len(), 2, "OneNote has what it had");
+
+    // From here on the two have nothing to do with each other.
+    let id = pages[0].id.clone();
+    let before = r.doc(&id);
+    let mut after = before.clone();
+    after.ink.push(Stroke { id: "mine".into(), ..stroke(5000) });
+    r.w.store.save_local(&id, &before, &after).unwrap();
+    let requests = {
+        let s = r.srv.lock().unwrap();
+        (s.patches.len(), s.pages.len(), s.nodes.len())
+    };
+    r.sync();
+    r.fetch_again();
+    let s = r.srv.lock().unwrap();
+    assert_eq!((s.patches.len(), s.pages.len(), s.nodes.len()), requests, "nothing of ours was sent");
+    drop(s);
+    assert_eq!(r.doc(&id), after);
+    let tokens = Tokens::file_only(r.dir.clone());
+    let cache = r.dir.join("cache");
+    sign_out(&tokens, &cache, &mut r.w.store).unwrap();
+    assert_eq!((r.doc(&id), r.w.store.nodes().unwrap().len()), (after, 5));
+    // Asking again makes another copy; asking for something gone does nothing.
+    r.w.store.want_copy("n").unwrap();
+    r.w.copy_waiting().unwrap();
+    assert!(done.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_copy_says_which_pages_are_missing() {
+    let mut r = rig("adopt-locked", BODY);
+    {
+        let mut s = r.srv.lock().unwrap();
+        let page = s.pages["p"].clone();
+        s.pages.insert("q".into(), page);
+        s.locked = Some("q".into());
+    }
+    let done = Arc::new(Mutex::new(vec![]));
+    let d = done.clone();
+    r.w.notify = Arc::new(move |e| {
+        if let Event::Copied(i) = e {
+            d.lock().unwrap().push(i);
+        }
+    });
+    r.w.store.want_copy("s").unwrap();
+    r.w.copy_waiting().unwrap();
+    let made = done.lock().unwrap().remove(0);
+    assert_eq!((made.pages, made.notes.len()), (1, 1), "only what is really there counts: {:?}", made.notes);
+}
+
+#[test]
+fn files_can_be_imported_into_our_own() {
+    let mut r = rig("import-own", BODY);
+    let i = quire_core::onenote::import(&mut r.w.store, OWN, &sample()).unwrap();
+    assert!(is_own(&i.node.id) && i.node.kind == NodeKind::Notebook && i.pages > 0);
+    let sec = r.w.store.nodes().unwrap().into_iter().find(|n| n.parent == i.node.id).unwrap();
+    let pages = r.w.store.pages(&sec.id).unwrap();
+    assert!(pages.iter().any(|p| !r.doc(&p.id).ink.is_empty()));
+    r.sync();
+    assert!(r.srv.lock().unwrap().nodes.is_empty());
+    // Another section goes into the notebook that is open.
+    let again = quire_core::onenote::import(&mut r.w.store, &i.node.id, &sample()).unwrap();
+    assert_eq!((again.node.kind, again.node.parent.as_str()), (NodeKind::Section, i.node.id.as_str()));
+    // One page to the other side and back.
+    let copy = r.w.store.copy_page("p", Some(&sec.id), |_| None).unwrap().unwrap();
+    assert!(is_own(&copy) && r.doc(&copy).same_text(&r.doc("p")));
+    let back = r.w.store.copy_page(&copy, Some("s"), |_| None).unwrap().unwrap();
+    assert!(!is_own(&back));
 }

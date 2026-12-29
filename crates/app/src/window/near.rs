@@ -89,7 +89,7 @@ impl Ui {
     /// what was asked for before. `resource_ready` tells of each.
     fn download(&self, mut want: Vec<String>) {
         let mut seen = HashSet::new();
-        want.retain(|s| s.starts_with("http") && seen.insert(s.clone()) && self.file_here(s).is_none());
+        want.retain(|s| own::from_afar(s) && seen.insert(s.clone()) && self.file_here(s).is_none());
         if *self.asked.borrow() != want {
             *self.asked.borrow_mut() = want.clone();
             self.send(Cmd::Pictures(want));
@@ -100,7 +100,7 @@ impl Ui {
     /// pictures and `files`.
     pub(super) fn not_here(&self, files: bool) -> usize {
         let Some(d) = self.current() else { return 0 };
-        let far = |a: &&str| a.starts_with("http") && (files || d.is_picture(a)) && self.file_here(a).is_none();
+        let far = |a: &&str| own::from_afar(a) && (files || d.is_picture(a)) && self.file_here(a).is_none();
         d.attachments().into_iter().filter(far).count()
     }
 
@@ -111,11 +111,12 @@ impl Ui {
         let Some(d) = self.current() else { return 0 };
         let all = d.attachments().into_iter().filter(|a| files || d.is_picture(a)).map(String::from).collect();
         let missing = |ui: &Ui, v: Vec<String>| -> Vec<String> {
-            v.into_iter().filter(|a| a.starts_with("http") && ui.file_here(a).is_none()).collect()
+            v.into_iter().filter(|a| own::from_afar(a) && ui.file_here(a).is_none()).collect()
         };
         let mut left = missing(self, all);
         let (all, mut since) = (left.len(), Instant::now());
-        while !left.is_empty() && self.engine.borrow().is_some() && self.open_id().as_ref() == Some(&id) {
+        let online = || self.engine.borrow().is_some() || self.own.borrow().is_some();
+        while !left.is_empty() && online() && self.open_id().as_ref() == Some(&id) {
             // Nothing for this long means that it will not come.
             if since.elapsed() > Duration::from_secs(30) {
                 break;

@@ -10,6 +10,7 @@ use quire_core::{
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
+    collections::{HashMap, HashSet},
     rc::Rc,
     time::Instant,
 };
@@ -27,6 +28,7 @@ pub struct Pen {
 impl Pen {
     fn stroke(&self) -> Stroke {
         Stroke {
+            id: quire_core::doc::fresh_id(""),
             pts: vec![],
             width: self.width,
             height: self.width,
@@ -353,6 +355,42 @@ impl InkLayer {
         self.queue_resize();
         self.queue_draw();
     }
+    /// The page changed from `was` to `now` on another device. What can be
+    /// undone here changes along, so undoing never takes that away.
+    pub fn take_in(&self, was: &[Stroke], now: &[Stroke]) {
+        let i = self.imp();
+        let old: HashMap<&str, &Stroke> = was.iter().map(|s| (s.id.as_str(), s)).collect();
+        let kept: HashSet<&str> = now.iter().map(|s| s.id.as_str()).collect();
+        let news: Vec<Rc<Held>> =
+            now.iter().filter(|s| old.get(s.id.as_str()) != Some(s)).map(|s| Held::new(s.clone())).collect();
+        let new: HashMap<&str, &Rc<Held>> = news.iter().map(|s| (s.id.as_str(), s)).collect();
+        for step in i.undo.borrow_mut().iter_mut().chain(i.redo.borrow_mut().iter_mut()) {
+            step.retain(|s| kept.contains(s.id.as_str()) || !old.contains_key(s.id.as_str()));
+            for s in step.iter_mut() {
+                if let Some(n) = new.get(s.id.as_str()) {
+                    *s = (*n).clone();
+                }
+            }
+            step.extend(news.iter().filter(|s| !old.contains_key(s.id.as_str())).cloned());
+        }
+        // Drawings of strokes that stay as they were are used again.
+        let mut drawn: HashMap<String, (Rc<Held>, Option<gsk::RenderNode>)> =
+            i.strokes.take().into_iter().zip(i.nodes.take()).map(|(s, n)| (s.id.clone(), (s, n))).collect();
+        let (mut strokes, mut nodes) = (vec![], vec![]);
+        for s in now {
+            let same = drawn.remove(&s.id).filter(|d| **d.0 == *s);
+            let (s, n) = same.unwrap_or_else(|| {
+                (new.get(s.id.as_str()).map_or_else(|| Held::new(s.clone()), |n| (*n).clone()), None)
+            });
+            strokes.push(s);
+            nodes.push(n);
+        }
+        i.picked.borrow_mut().clear();
+        *i.strokes.borrow_mut() = strokes;
+        *i.nodes.borrow_mut() = nodes;
+        self.queue_resize();
+        self.queue_draw();
+    }
     pub fn set_pictures(&self, r: Vec<graphene::Rect>) {
         if *self.imp().pictures.borrow() != r {
             *self.imp().pictures.borrow_mut() = r;
@@ -638,7 +676,11 @@ impl InkLayer {
     /// Add strokes with their top left corner at a place, and select them.
     pub fn insert(&self, mut v: Vec<Stroke>, x: f32, y: f32) {
         let Some(b) = draw::bounds(v.iter()) else { return };
-        v.iter_mut().for_each(|s| draw::transform(s, (0.0, 0.0), (1.0, 1.0), (x / PX - b.0, y / PX - b.1)));
+        for s in &mut v {
+            // A copy, not the stroke it was made from.
+            s.id = quire_core::doc::fresh_id("");
+            draw::transform(s, (0.0, 0.0), (1.0, 1.0), (x / PX - b.0, y / PX - b.1));
+        }
         let before = self.imp().strokes.borrow().clone();
         let n = before.len();
         self.add(v);

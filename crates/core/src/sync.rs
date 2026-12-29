@@ -1,5 +1,6 @@
 //! Sync engine. Two worker threads share one client and one request budget:
 //! one serves the user (open, send, images), one keeps the store up to date.
+pub use crate::event::{Event, Notify};
 use crate::{
     Error, Result,
     auth::Tokens,
@@ -23,26 +24,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Event {
-    Tree,
-    Pages(String),
-    Page(String),
-    /// A section or notebook was made.
-    Made(Node),
-    Renamed(String, String),
-    /// A section or notebook got its id on the server: old, new.
-    Moved(String, String),
-    Resource {
-        url: String,
-        path: PathBuf,
-    },
-    Status(String),
-    SignedOut,
-    /// Open this address in a browser.
-    Browse(String),
-}
-
 pub enum Cmd {
     Open(String),
     Section(String),
@@ -54,11 +35,11 @@ pub enum Cmd {
     Make(Option<Node>, NodeKind, String),
     /// Local edits are waiting.
     Push,
+    /// Copies are waiting, see `adopt`.
+    Copy,
     SignIn,
     Refresh,
 }
-
-pub type Notify = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// Largest request to make, in bytes. The service refuses about 4 MB.
 const UPLOAD: usize = 3_600_000;
@@ -80,6 +61,7 @@ const RELIST: i64 = 30 * 60;
 pub struct Engine {
     front: Sender<Cmd>,
     back: Sender<()>,
+    copy: Sender<()>,
     live: Arc<AtomicBool>,
     queue: Arc<Queue>,
 }
@@ -112,6 +94,10 @@ impl Engine {
         let wake = back.clone();
         std::thread::Builder::new().name("sync-user".into()).spawn(move || a.serve(rx, wake))?;
         std::thread::Builder::new().name("sync-back".into()).spawn(move || b.background(brx))?;
+        let mut c = mk(store.sibling()?);
+        let (copy, crx) = channel();
+        std::thread::Builder::new().name("copy".into()).spawn(move || c.copying(crx))?;
+        let _ = copy.send(());
         let queue = Arc::new(Queue::default());
         for n in 0..fetch::THREADS {
             let (q, w) = (queue.clone(), mk(store.sibling()?));
@@ -126,13 +112,17 @@ impl Engine {
             };
             std::thread::Builder::new().name(format!("fetch-{n}")).spawn(work)?;
         }
-        Ok(Engine { front, back, live: ready, queue })
+        Ok(Engine { front, back, copy, live: ready, queue })
     }
     pub fn send(&self, c: Cmd) {
         // Not behind a page that is being sent.
         let c = match c {
             Cmd::Resource(url) => return self.queue.file(url),
             Cmd::Pictures(urls) => return self.queue.pictures(urls),
+            Cmd::Copy => {
+                let _ = self.copy.send(());
+                return;
+            }
             c => c,
         };
         if matches!(c, Cmd::Refresh) {
@@ -231,7 +221,7 @@ impl Worker {
                 Some(Cmd::Section(id)) if id.starts_with(LOCAL) => continue,
                 Some(Cmd::Section(id)) => self.list(Priority::Interactive, &id, ""),
                 Some(Cmd::Make(parent, kind, name)) => self.make(parent.as_ref(), kind, &name),
-                Some(Cmd::Push | Cmd::Refresh | Cmd::Resource(_) | Cmd::Pictures(_)) => continue,
+                Some(Cmd::Push | Cmd::Refresh | Cmd::Resource(_) | Cmd::Pictures(_) | Cmd::Copy) => continue,
                 None if last_push.elapsed() >= PUSH_EVERY => {
                     let r = self.push_all();
                     last_push = Instant::now();
@@ -240,6 +230,21 @@ impl Worker {
                 None => continue,
             };
             self.report(r);
+        }
+    }
+
+    /// Makes copies when asked, and goes on with those that had to wait.
+    fn copying(&mut self, rx: Receiver<()>) {
+        let mut pause = REFRESH;
+        while !matches!(rx.recv_timeout(pause), Err(RecvTimeoutError::Disconnected)) {
+            pause = REFRESH;
+            if self.signed_in.load(Ordering::Relaxed)
+                && let Err(e) = self.copy_waiting()
+            {
+                // Not at once again when a page has trouble of its own.
+                pause = if matches!(e, Error::Budget | Error::Offline(_)) { REFRESH } else { REFRESH * 5 };
+                self.report(Err(e));
+            }
         }
     }
 
@@ -292,7 +297,7 @@ impl Worker {
         }
     }
 
-    fn list(&mut self, p: Priority, section: &str, seen: &str) -> Result<()> {
+    pub(crate) fn list(&mut self, p: Priority, section: &str, seen: &str) -> Result<()> {
         let pages = self.client.pages(p, section)?;
         self.check_live()?;
         if self.store.set_pages(section, seen, &pages)? {
@@ -301,7 +306,7 @@ impl Worker {
         Ok(())
     }
 
-    fn fetch(&mut self, p: Priority, id: &str) -> Result<()> {
+    pub(crate) fn fetch(&mut self, p: Priority, id: &str) -> Result<()> {
         // Read the stamp first: a change during the download triggers another.
         let modified = self.store.modified(id)?;
         let html = self.client.content(p, id)?;
@@ -440,7 +445,7 @@ impl Worker {
     }
 
     /// The local copy of a resource, downloaded if needed.
-    fn download(&self, url: &str) -> Result<PathBuf> {
+    pub(crate) fn download(&self, url: &str) -> Result<PathBuf> {
         if let Some(p) = self.store.local_file(url) {
             return Ok(p);
         }

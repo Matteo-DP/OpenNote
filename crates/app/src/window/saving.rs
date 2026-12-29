@@ -17,12 +17,16 @@ pub(super) struct Saving {
 impl Ui {
     /// The open page was edited; save after a short pause.
     pub(super) fn touch(self: &Rc<Self>) {
+        self.touch_after(400);
+    }
+
+    pub(super) fn touch_after(self: &Rc<Self>, ms: u64) {
         if let Some(p) = self.page.borrow_mut().as_mut() {
             p.dirty = true;
         }
         if self.timer.borrow().is_none() {
             let id = glib::timeout_add_local_once(
-                Duration::from_millis(400),
+                Duration::from_millis(ms),
                 glib::clone!(
                     #[weak(rename_to = ui)]
                     self,
@@ -30,7 +34,7 @@ impl Ui {
                         ui.timer.take();
                         // Never in the middle of a stroke.
                         if ui.ink().is_some_and(|i| i.busy()) || ui.saving.borrow().is_some() {
-                            return ui.touch();
+                            return ui.touch_after(ms);
                         }
                         ui.pause();
                         ui.check_spelling();

@@ -114,6 +114,11 @@ impl Ui {
                 None,
                 &ribbon::menu(&[("Recent pages", "win.recent"), ("Deleted pages", "win.deleted")]),
             );
+            if !open.is_empty() {
+                let this = gio::Menu::new();
+                this.append_submenu(Some("This notebook"), &Self::own_items(open, "here:"));
+                all.append_section(None, &this);
+            }
             all.append_section(
                 None,
                 &ribbon::menu(&[

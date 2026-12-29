@@ -19,6 +19,7 @@ mod media;
 mod near;
 mod notes;
 mod overview;
+mod own;
 mod page;
 mod paths;
 mod pen;
@@ -52,7 +53,7 @@ use quire_core::{
     doc::*,
     draw::Form,
     graph::Client,
-    store::{Hit, Node, NodeKind, Store},
+    store::{Hit, Node, NodeKind, Store, is_own},
     sync::{self, Cmd, Engine, Event},
 };
 use std::{
@@ -113,6 +114,10 @@ pub struct Ui {
     win: gtk::ApplicationWindow,
     store: RefCell<Store>,
     engine: RefCell<Option<Engine>>,
+    /// Keeps our own notebooks the same as on the server.
+    own: RefCell<Option<quire_core::own_sync::OwnEngine>>,
+    /// The server said that something is wrong.
+    own_trouble: Cell<bool>,
     dir: PathBuf,
     config: PathBuf,
     cache: PathBuf,
@@ -267,6 +272,8 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
             .build(),
         store: RefCell::new(store),
         engine: RefCell::default(),
+        own: RefCell::default(),
+        own_trouble: Cell::new(false),
         dir,
         cache,
         events,
@@ -386,8 +393,10 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
     } else if let Some(id) = client_id() {
         ui.start_engine(&id);
     } else {
-        ui.status.set_text("Not connected");
-        ui.empty("Connect a Microsoft account from the menu to see your notebooks.");
+        ui.no_account();
+    }
+    if !demo {
+        ui.start_own();
     }
 
     if ui.prefs.get("dictionary").is_some() {
@@ -435,7 +444,30 @@ impl Ui {
         }
     }
 
+    /// There may still be notebooks of our own.
+    fn no_account(&self) {
+        if self.store.borrow().nodes().is_ok_and(|n| n.is_empty()) {
+            self.empty("Make a notebook from the menu above the sections, or connect a Microsoft account to see those in OneNote.");
+        }
+    }
+
     fn send(&self, c: Cmd) {
+        let ours = |a: &String| a.starts_with(LOCAL_FILE);
+        // Files of our own pages come from our own server.
+        let c = match (c, &*self.own.borrow()) {
+            (Cmd::Resource(a), own) if ours(&a) => return own.iter().for_each(|o| o.file(a.clone())),
+            (Cmd::Pictures(v), own) => {
+                let (here, there): (Vec<_>, Vec<_>) = v.into_iter().partition(ours);
+                own.iter().for_each(|o| o.pictures(here.clone()));
+                Cmd::Pictures(there)
+            }
+            (Cmd::Open(id) | Cmd::Section(id), _) if is_own(&id) => return,
+            (c @ (Cmd::Push | Cmd::Refresh), Some(own)) => {
+                own.push();
+                c
+            }
+            (c, _) => c,
+        };
         if let Some(e) = &*self.engine.borrow() {
             e.send(c);
         }
@@ -445,6 +477,7 @@ impl Ui {
         match e {
             Event::Tree => {
                 self.load_tree();
+                self.leave_what_is_gone();
                 if self.section.borrow().is_empty() {
                     self.first_section();
                 }
@@ -460,7 +493,7 @@ impl Ui {
                 if open && (self.unsaved() || self.ink().is_some_and(|i| i.busy())) {
                     // Do not swap the page out from under the pen.
                     glib::timeout_add_local_once(
-                        Duration::from_millis(700),
+                        Duration::from_millis(if is_own(&id) { 80 } else { 700 }),
                         glib::clone!(
                             #[weak(rename_to = ui)]
                             self,
@@ -495,6 +528,8 @@ impl Ui {
             }
             Event::Resource { url, path } => self.resource_ready(&url, path),
             Event::Status(s) => self.status.set_text(&s),
+            Event::Server(s) => self.server_says(&s),
+            Event::Copied(i) => self.copied(&i),
             Event::SignedOut => {
                 self.status.set_text("Signed out. Connect your account from the menu");
             }
