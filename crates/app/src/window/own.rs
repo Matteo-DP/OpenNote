@@ -12,19 +12,56 @@ use opennote_core::{
 /// Longest name of a notebook or section of our own.
 const LONGEST: usize = 200;
 
-/// Which of the two an id belongs to, as shown to the user.
-pub(super) fn place(id: &str) -> &'static str {
-    if is_own(id) { "OpenNote" } else { "OneNote" }
+/// Where a notebook or page is kept.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Home {
+    OneNote,
+    /// Ours, without a server.
+    Local,
+    /// Ours, and on the server. The normal case, so it has no mark.
+    Synced,
+}
+
+impl Home {
+    pub fn tip(self) -> &'static str {
+        match self {
+            Home::OneNote => "Only on OneNote",
+            Home::Local => "OpenNote, only local",
+            Home::Synced => "Synced with OpenNote",
+        }
+    }
+}
+
+/// A small sign for a place, with an explanation when the pointer rests on it.
+pub(super) fn sign() -> gtk::Box {
+    let b = gtk::Box::builder().visible(false).valign(gtk::Align::Center).css_classes(["place"]).build();
+    b.append(&crate::icons::onenote());
+    b.append(&crate::icons::icon("laptop"));
+    b
+}
+
+pub(super) fn show_sign(b: &gtk::Box, at: Option<Home>) {
+    b.set_visible(matches!(at, Some(Home::OneNote | Home::Local)));
+    b.set_tooltip_text(at.map(Home::tip));
+    for (w, p) in [(b.first_child(), Home::OneNote), (b.last_child(), Home::Local)] {
+        w.inspect(|w| w.set_visible(at == Some(p)));
+    }
 }
 
 /// A menu of notebooks under a heading for each place, ours first.
-pub(super) fn by_place(books: &[&Node], add: impl Fn(&gio::Menu, &Node)) -> gio::Menu {
+/// `synced`: ours have a server to go to.
+pub(super) fn by_place(books: &[&Node], synced: bool, add: impl Fn(&gio::Menu, &Node)) -> gio::Menu {
     let all = gio::Menu::new();
     for ours in [true, false] {
         let part = gio::Menu::new();
         books.iter().filter(|b| is_own(&b.id) == ours).for_each(|b| add(&part, b));
         if part.n_items() > 0 {
-            all.append_section(Some(if ours { "In OpenNote" } else { "In OneNote" }), &part);
+            let head = match (ours, synced) {
+                (true, true) => "In OpenNote",
+                (true, false) => "In OpenNote, on this computer only",
+                (false, _) => "In OneNote",
+            };
+            all.append_section(Some(head), &part);
         }
     }
     all
@@ -41,6 +78,19 @@ impl Ui {
     fn server_address(&self) -> Option<String> {
         let s = std::fs::read_to_string(self.config.join("server")).ok()?;
         Some(s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    pub(super) fn home_of(&self, id: &str) -> Home {
+        match is_own(id) {
+            false => Home::OneNote,
+            true if self.has_server() => Home::Synced,
+            true => Home::Local,
+        }
+    }
+
+    /// Whether our own notebooks have a server, also while it is out of reach.
+    pub(super) fn has_server(&self) -> bool {
+        self.server_address().is_some()
     }
 
     /// Start talking to the server, if there is one.
@@ -100,6 +150,8 @@ impl Ui {
                         .save(&token)
                         .and_then(|_| Ok(std::fs::write(ui.config.join("server"), &address)?))
                         .and_then(|_| ui.run_own(&address, &token));
+                    // The notebooks are no longer here only.
+                    ui.load_tree();
                     ui.say(&kept.map_or_else(|e| e.to_string(), |_| "Connected to your server".into()));
                 }
                 Ok(Err(opennote_core::Error::SignedOut)) => ui.say("The server does not know this token"),
@@ -122,6 +174,7 @@ impl Ui {
                 ui.own.take();
                 ui.server_token().clear();
                 let _ = std::fs::remove_file(ui.config.join("server"));
+                ui.load_tree();
                 ui.say("Disconnected");
             },
         );

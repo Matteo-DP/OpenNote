@@ -7,7 +7,8 @@
 - `opennote-server`, to sync them between your devices through your own machine. Strokes from another device appear while
   you write.
 - Copy notebooks and sections from OneNote to OpenNote, or import exported files there. The originals stay.
-- A label beside the notebook's name says whether it is in OpenNote or OneNote; so do menus and search results.
+- A sign beside a notebook's name and in search results: the logo of OneNote, or a laptop for what is on this computer
+  only. Notebooks synced with your own server have none.
 - A logo of its own, in the menu, the README and on the first screen.
 - The boxes for font, size and style are no longer blank when no page is open.
 - Browse, search and edit notebooks offline; edits are merged and sent in the background.

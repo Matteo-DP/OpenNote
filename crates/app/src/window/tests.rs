@@ -1247,18 +1247,28 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     let book = ui.notebook.borrow().clone();
     let first = ui.section.borrow().clone();
     check!("it opens with a section", (is_own(&book), sections(ui)), (true, vec!["Notes".to_string()]));
-    let badge =
-        |ui: &Ui| (ui.book_place.text().to_string(), ui.book_place.get_visible(), ui.book_place.has_css_class("own"));
-    check!("the switcher says it is in OpenNote", badge(ui), ("OpenNote".to_string(), true, true));
+    let badge = |ui: &Ui| {
+        let b = &ui.book_place;
+        let icon = |w: Option<gtk::Widget>| b.get_visible() && w.unwrap().get_visible();
+        (icon(b.first_child()), icon(b.last_child()), ui.books.tooltip_text().unwrap().to_string())
+    };
+    check!("without a server it is here only", badge(ui), (false, true, "OpenNote, only local".to_string()));
     let theirs = ui.store.borrow().nodes().unwrap().into_iter().find(|n| n.name == "Home").unwrap().id;
     ui.choose_notebook(&theirs);
-    check!("or in OneNote", badge(ui), ("OneNote".to_string(), true, false));
+    check!("or in OneNote", badge(ui), (true, false, "Only on OneNote".to_string()));
     ui.choose_notebook(&book);
     let heads = |m: gio::MenuModel| {
         (0..m.n_items()).filter_map(|i| m.item_attribute_value(i, "label", None)?.get::<String>()).collect::<Vec<_>>()
     };
+    let here = "In OpenNote, on this computer only";
+    check!("the list says so too", heads(ui.books.menu_model().unwrap()), [here, "In OneNote"]);
+    std::fs::write(ui.config.join("server"), "https://notes.example.org").unwrap();
+    ui.load_tree();
+    check!("with a server there is no sign", badge(ui), (false, false, "Synced with OpenNote".to_string()));
     check!("notebooks are listed by place", heads(ui.books.menu_model().unwrap()), ["In OpenNote", "In OneNote"]);
     check!("also to copy a page to", heads(ui.section_choice("win.copy-page").upcast()), ["In OpenNote", "In OneNote"]);
+    std::fs::remove_file(ui.config.join("server")).unwrap();
+    ui.load_tree();
     ui.pointed.take();
     ui.make_node(NodeKind::Section, "What? More: this");
     check!("sections go into it, by any name", sections(ui), ["Notes", "What? More: this"]);
@@ -1325,13 +1335,17 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     ui.set_scope("section");
     ui.search.set_text("recent:");
     ui.search_now();
-    until(|| found(ui).get("p1") == Some(&"OneNote"));
-    check!("pages in mixed lists say where they are", (found(ui)["p1"], found(ui)[&id]), ("OneNote", "OpenNote"));
+    until(|| found(ui).get("p1") == Some(&Some(own::Home::OneNote)));
+    check!(
+        "pages in mixed lists say where they are",
+        (found(ui)["p1"], found(ui)[&id]),
+        (Some(own::Home::OneNote), Some(own::Home::Local))
+    );
     ui.set_scope("all");
     ui.search.set_text("");
     ui.search_now();
-    until(|| found(ui).values().all(|p| p.is_empty()));
-    check!("those of one section do not", found(ui).values().all(|p| p.is_empty()), true);
+    until(|| found(ui).values().all(|p| p.is_none()));
+    check!("those of one section do not", found(ui).values().all(|p| p.is_none()), true);
 
     // Pages can be arranged, and copied from and to OneNote.
     ui.new_page();

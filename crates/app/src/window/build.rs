@@ -13,7 +13,7 @@ impl Ui {
         // Lists
         let tree = list(
             &ui.tree_sel,
-            |o, a, _| {
+            |o, a, _, _| {
                 let r: TreeRow = row(Some(o.clone())).unwrap();
                 a.set_margin_start(r.depth * 14);
                 if r.node.kind == NodeKind::Section {
@@ -41,13 +41,13 @@ impl Ui {
         );
         let pages = list(
             &ui.pages_sel,
-            |o, a, b| {
+            |o, a, b, sign| {
                 let r: PageRow = row(Some(o.clone())).unwrap();
                 a.set_margin_start(r.level as i32 * 16);
                 a.set_text(if r.title.is_empty() { "Untitled page" } else { &r.title });
-                let parts = [r.place, &r.snippet].into_iter().filter(|s| !s.is_empty());
-                b.set_text(&parts.collect::<Vec<_>>().join(" · "));
-                b.set_visible(!b.text().is_empty());
+                b.set_visible(!r.snippet.is_empty());
+                b.set_text(&r.snippet);
+                own::show_sign(sign, r.place);
             },
             {
                 let ui = Rc::downgrade(ui);

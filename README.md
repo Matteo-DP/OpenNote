@@ -24,16 +24,19 @@ connecting. There is no client secret. A work or school tenant may require an ad
 
 ## Notebooks in OpenNote
 
-When you make a notebook, choose where it lives: in OneNote, or in OpenNote. The name above the sections has a label that says
-which it is, the list of notebooks has a group for each, and results of a search in all notes say it too. A notebook in
-OpenNote needs no Microsoft account, and Microsoft's limits do not apply to it:
+When you make a notebook, choose where it lives: in OneNote, or in OpenNote. Beside its name above the sections, a
+notebook in OneNote has the logo of OneNote. One in OpenNote has a laptop while it is on this computer only, and
+nothing once it is synced with your server. Rest the pointer on it for an explanation. Results of a search in all
+notes have the same signs, and the list of notebooks has a group for each. A notebook in OpenNote needs no Microsoft
+account, and Microsoft's limits do not apply to it:
 
 - Each pen stroke and paragraph is saved and sent by itself, at once. There is no waiting for a new version of the page.
 - Any page can be written on, whatever its size, and there is no limit on requests.
 - Notebooks and sections can be renamed, moved and deleted; pages can be reordered and made subpages.
 
 To have these notebooks on several devices, run [your own server](docs/server.md) and choose **Connect OpenNote server…** in the
-menu. Without one they work on this computer. OneNote's own apps cannot show them.
+menu. Without one they work on this computer, and have a laptop beside their name: there is no other copy, so make
+backups of `~/.local/share/opennote` while OpenNote is closed. OneNote's own apps cannot show them.
 
 **Copy to OpenNote**, when you right-click a notebook or section of OneNote, makes a copy that you can write on. The original is
 not touched, and later changes to either do not reach the other. Pages that are not on this computer yet come through

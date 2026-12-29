@@ -45,8 +45,8 @@ menubutton.tab { padding: 0; }
 .books > button:hover { background: alpha(#fff, 0.09); }
 .books > button:disabled { color: inherit; opacity: 1; }
 .books > button:disabled arrow { opacity: 0; }
-.place { font-size: 0.8em; font-weight: 400; padding: 0 5px; border-radius: 4px; border: 1px solid @edge; opacity: 0.75; }
-.place.own { border-color: @accent; opacity: 1; }
+.place { color: #fff; }
+.place icon { min-width: 17px; min-height: 17px; }
 .sidebar { background: none; }
 .sidebar listview, .pages listview { background: none; }
 .sidebar row, .pages row { border-radius: 4px; margin: 0 4px; padding: var(--row-space) 7px; }

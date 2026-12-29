@@ -81,7 +81,7 @@ struct PageRow {
     snippet: String,
     level: u8,
     /// Where it is kept, in a list that mixes the two.
-    place: &'static str,
+    place: Option<own::Home>,
 }
 
 /// What the mouse does on the page. A pen always writes.
@@ -135,7 +135,7 @@ pub struct Ui {
     books: gtk::MenuButton,
     book_name: gtk::Label,
     /// Says where the open notebook is kept.
-    book_place: gtk::Label,
+    book_place: gtk::Box,
     section: RefCell<String>,
     listed: RefCell<HashMap<String, Instant>>,
     search: gtk::SearchEntry,
@@ -267,7 +267,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
         s.set_gtk_interface_color_scheme(gtk::InterfaceColorScheme::Dark);
     }
     let book_name = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
-    let book_place = gtk::Label::builder().visible(false).valign(gtk::Align::Center).css_classes(["place"]).build();
+    let book_place = own::sign();
     let book_title = gtk::Box::builder().spacing(6).build();
     book_title.append(&book_name);
     book_title.append(&book_place);

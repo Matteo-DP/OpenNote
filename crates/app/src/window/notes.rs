@@ -55,7 +55,7 @@ impl Ui {
     pub(super) fn section_choice(&self, action: &str) -> gio::Menu {
         let nodes = self.store.borrow().nodes().unwrap_or_default();
         let books: Vec<_> = nodes.iter().filter(|n| n.kind == NodeKind::Notebook).collect();
-        own::by_place(&books, |all, b| {
+        own::by_place(&books, self.has_server(), |all, b| {
             let m = gio::Menu::new();
             let mut stack = vec![(b, String::new())];
             while let Some((n, path)) = stack.pop() {
