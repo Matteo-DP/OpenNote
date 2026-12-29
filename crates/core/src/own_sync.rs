@@ -66,7 +66,7 @@ impl Link {
             // The token goes to this server only.
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(10)))
-            .user_agent("quire")
+            .user_agent("opennote")
             .build()
             .into();
         Ok(Link { http, address: good_address(address)?, token: token.trim().into() })
@@ -107,8 +107,8 @@ impl Link {
         let h: Hello = Self::read(self.get("hello", 20))?;
         match h.version {
             VERSION => Ok(h),
-            v if v > VERSION => Err(Error::Other("this version of Quire is too old for the server".into())),
-            _ => Err(Error::Other("the server is too old for this version of Quire".into())),
+            v if v > VERSION => Err(Error::Other("this version of OpenNote is too old for the server".into())),
+            _ => Err(Error::Other("the server is too old for this version of OpenNote".into())),
         }
     }
 
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn notes_go_only_where_nobody_can_read_along() {
         assert_eq!(good_address(" notes.example.org/ ").unwrap(), "https://notes.example.org");
-        for ok in ["https://a.b/quire", "http://localhost:7270", "http://127.0.0.1:1", "http://[::1]:7270"] {
+        for ok in ["https://a.b/opennote", "http://localhost:7270", "http://127.0.0.1:1", "http://[::1]:7270"] {
             assert_eq!(good_address(ok).unwrap(), ok);
         }
         for bad in [

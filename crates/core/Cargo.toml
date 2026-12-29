@@ -1,5 +1,5 @@
 [package]
-name = "quire-core"
+name = "opennote-core"
 version.workspace = true
 edition.workspace = true
 

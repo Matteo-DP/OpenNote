@@ -1,4 +1,4 @@
-//! Quire: a native Linux client for OneNote notebooks.
+//! OpenNote: a native Linux client for OneNote notebooks.
 mod check;
 mod drawer;
 mod editor;
@@ -47,9 +47,9 @@ impl Default for Options {
     }
 }
 
-const HELP: &str = "Quire, a fast native client for OneNote notebooks
+const HELP: &str = "OpenNote, a fast native client for OneNote notebooks
 
-Usage: quire [OPTIONS]
+Usage: opennote [OPTIONS]
   --demo               open a sample notebook in a temporary store, offline
   --bulk N             like --demo, with N generated pages
   --page N             open the Nth page of the first section (from 0)
@@ -79,7 +79,7 @@ fn main() -> glib::ExitCode {
                 return match if a == "--ink-check" { check::run() } else { check::pdf() } {
                     Ok(()) => glib::ExitCode::SUCCESS,
                     Err(e) => {
-                        eprintln!("quire: {e}");
+                        eprintln!("opennote: {e}");
                         glib::ExitCode::FAILURE
                     }
                 };
@@ -100,13 +100,13 @@ fn main() -> glib::ExitCode {
     }
     // One instance per store; demo windows stand alone.
     let flags = if o.demo || o.bulk > 0 { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
-    let app = gtk::Application::new(Some("io.github.nekros.Quire"), flags);
+    let app = gtk::Application::new(Some("io.github.nekros.OpenNote"), flags);
     let o = std::rc::Rc::new(o);
     app.connect_activate(move |app| match app.active_window() {
         Some(w) => w.present(),
         None => {
             if let Err(e) = window::open(app, o.clone()) {
-                eprintln!("quire: {e}");
+                eprintln!("opennote: {e}");
                 app.quit();
             }
         }

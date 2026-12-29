@@ -1,9 +1,9 @@
 [package]
-name = "quire"
+name = "opennote"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 async-channel = "2"
 gtk = { package = "gtk4", version = "0.11", features = ["v4_20"] }
-quire-core = { path = "../core" }
+opennote-core = { path = "../core" }

@@ -802,7 +802,7 @@ pub fn render_page(d: &Doc) -> String {
 
 /// Text that holds the place of a picture that is sent later. `n` is its
 /// place in `Doc::attachments`.
-const LATER: (&str, &str) = ("Picture ", " is on its way from Quire");
+const LATER: (&str, &str) = ("Picture ", " is on its way from OpenNote");
 
 /// Pictures that a page still waits for: paragraph, and number.
 pub fn waiting_pictures(d: &Doc) -> Vec<(String, usize)> {

@@ -45,7 +45,7 @@ mod imp {
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Drawer {
-        const NAME: &'static str = "QuireDrawer";
+        const NAME: &'static str = "OpenNoteDrawer";
         type Type = super::Drawer;
         type ParentType = gtk::Widget;
     }

@@ -1,6 +1,6 @@
 //! Confirmations and the account dialog.
 use super::*;
-use quire_core::auth::Tokens;
+use opennote_core::auth::Tokens;
 
 impl Ui {
     pub(super) fn ask(self: &Rc<Self>, title: &str, detail: &str, verb: &str, then: fn(&Rc<Ui>)) {
@@ -137,11 +137,11 @@ impl Ui {
             &format!("Delete {title}?"),
             match is_own(id) {
                 true => {
-                    "It is deleted on all your devices. Quire keeps a copy on this computer for 60 days, \
+                    "It is deleted on all your devices. OpenNote keeps a copy on this computer for 60 days, \
                          under Deleted pages in the notebook menu."
                 }
                 false => {
-                    "It is also deleted from your Microsoft account. Quire keeps a copy on this computer for \
+                    "It is also deleted from your Microsoft account. OpenNote keeps a copy on this computer for \
                           60 days, under Deleted pages in the notebook menu."
                 }
             },
@@ -157,7 +157,7 @@ impl Ui {
         self.save();
         let n = self.store.borrow().pending_count().unwrap_or(0);
         let detail = match n {
-            0 => "Notes from OneNote are removed from this computer. Your account keeps them. Notebooks in Quire stay."
+            0 => "Notes from OneNote are removed from this computer. Your account keeps them. Notebooks in OpenNote stay."
                 .to_string(),
             n => format!("{n} page(s) have changes that were not sent yet. Signing out loses those changes."),
         };
@@ -166,7 +166,7 @@ impl Ui {
             ui.page.take();
             ui.section.borrow_mut().clear();
             // Choices about notes go with the notes.
-            ui.prefs.clear_but("note:", quire_core::store::OWN);
+            ui.prefs.clear_but("note:", opennote_core::store::OWN);
             // The keyring holds the real account; sample notebooks have none.
             let sample = ui.opts.demo || ui.opts.bulk > 0;
             let tokens = if sample { Tokens::file_only(ui.dir.clone()) } else { Tokens::system(ui.dir.clone()) };
@@ -182,7 +182,7 @@ impl Ui {
 
     pub(super) fn connect_dialog(self: &Rc<Self>) {
         if self.opts.demo || self.opts.bulk > 0 {
-            self.status.set_text("Start Quire without --demo to connect an account");
+            self.status.set_text("Start OpenNote without --demo to connect an account");
             return;
         }
         let w = gtk::Window::builder()
@@ -201,7 +201,7 @@ impl Ui {
             m(b.upcast_ref(), 18);
         }
         b.append(&gtk::Label::builder()
-            .label("Quire signs in with an app registration that you own. The README lists the steps; it takes a few minutes and is free. Paste its Application (client) ID here.")
+            .label("OpenNote signs in with an app registration that you own. The README lists the steps; it takes a few minutes and is free. Paste its Application (client) ID here.")
             .wrap(true)
             .xalign(0.0)
             .build());

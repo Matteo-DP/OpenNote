@@ -1,4 +1,4 @@
-//! Where Quire keeps its files, and the settings stored there.
+//! Where OpenNote keeps its files, and the settings stored there.
 use gtk::glib;
 use std::path::PathBuf;
 
@@ -7,7 +7,7 @@ pub(super) fn env_dir(var: &str, fallback: &str) -> PathBuf {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| glib::home_dir().join(fallback))
-        .join("quire")
+        .join("opennote")
 }
 
 pub fn data_dir() -> PathBuf {
@@ -15,7 +15,7 @@ pub fn data_dir() -> PathBuf {
 }
 
 pub fn client_id() -> Option<String> {
-    std::env::var("QUIRE_CLIENT_ID")
+    std::env::var("OPENNOTE_CLIENT_ID")
         .ok()
         .or_else(|| std::fs::read_to_string(env_dir("XDG_CONFIG_HOME", ".config").join("client_id")).ok())
         .map(|s| s.trim().to_string())

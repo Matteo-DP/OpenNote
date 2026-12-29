@@ -8,7 +8,7 @@ use crate::{
     table::{TableView, WeakTable},
 };
 use gtk::{gdk, glib, graphene, pango, prelude::*, subclass::prelude::*};
-use quire_core::{
+use opennote_core::{
     doc::*,
     html,
     tags::{self, Tag},
@@ -92,7 +92,7 @@ impl Hooks {
 }
 
 fn new_id() -> String {
-    quire_core::doc::fresh_id("new:")
+    opennote_core::doc::fresh_id("new:")
 }
 
 mod imp {
@@ -107,7 +107,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for NoteView {
-        const NAME: &'static str = "QuireNoteView";
+        const NAME: &'static str = "OpenNoteNoteView";
         type Type = super::NoteView;
         type ParentType = gtk::TextView;
     }

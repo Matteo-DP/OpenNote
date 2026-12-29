@@ -120,7 +120,7 @@ impl InkStroke {
     }
 
     /// Pen pressure for each point of the path, as absolute values from 0 to
-    /// 32767. Empty when the stroke has none. (Added for Quire.)
+    /// 32767. Empty when the stroke has none. (Added for OpenNote.)
     pub fn pressure(&self) -> Vec<i64> {
         let mut at = 0_i64;
         self.pressure
@@ -133,7 +133,7 @@ impl InkStroke {
     }
 
     /// How the stroke is combined with what is below it: 9 (mask pen) for a
-    /// highlighter. (Added for Quire.)
+    /// highlighter. (Added for OpenNote.)
     pub fn raster_operation(&self) -> Option<u8> {
         self.raster_operation
     }

@@ -153,7 +153,7 @@ impl Store {
         db.execute_batch(SCHEMA)?;
         db.execute_batch(past::SCHEMA)?;
         db.execute_batch(own::SCHEMA)?;
-        // owned: the server's timestamp when Quire last wrote the whole page.
+        // owned: the server's timestamp when OpenNote last wrote the whole page.
         // supersedes: older version to delete once this one is verified.
         for col in [
             "owned TEXT NOT NULL DEFAULT ''",
@@ -696,7 +696,7 @@ impl Store {
         Ok(tx.commit()?)
     }
 
-    /// Whether handwriting on this page can be changed: only pages that Quire
+    /// Whether handwriting on this page can be changed: only pages that OpenNote
     /// wrote itself can be written again without losing anything.
     pub fn can_ink(&self, id: &str) -> Result<bool> {
         Ok(id.starts_with(LOCAL)
@@ -729,7 +729,7 @@ impl Store {
         let (Some(mut d), Some(sec)) = (self.page(id)?, self.section_of(id)?) else { return Ok(None) };
         let other = section.filter(|s| *s != sec);
         if other.is_none() {
-            d.title = format!("{} (Quire)", d.title).trim().into();
+            d.title = format!("{} (OpenNote)", d.title).trim().into();
         }
         let to = other.unwrap_or(&sec);
         if is_own(to) != is_own(id) {
@@ -797,7 +797,7 @@ impl Store {
         Ok(Some(new))
     }
 
-    /// The timestamp of a page that Quire wrote, to see if it changed since.
+    /// The timestamp of a page that OpenNote wrote, to see if it changed since.
     pub fn owned(&self, id: &str) -> Result<String> {
         let r = self.db.prepare_cached("SELECT owned FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0));
         Ok(r.optional()?.unwrap_or_default())
@@ -1007,7 +1007,7 @@ mod tests {
         }
     }
     fn temp(name: &str) -> Temp {
-        let dir = std::env::temp_dir().join(format!("quire-store-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opennote-store-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = Store::open(&dir.join("db")).unwrap();
         demo::seed(&mut s).unwrap();
@@ -1203,7 +1203,7 @@ mod tests {
         t.0.db.execute("DELETE FROM past", []).unwrap();
         t.0.sweep_files(std::time::Duration::ZERO).unwrap();
         assert!(!t.0.local_file(&a).unwrap().exists());
-        assert_eq!(t.0.local_file("quire:../../etc/passwd"), None);
+        assert_eq!(t.0.local_file("opennote:../../etc/passwd"), None);
     }
 
     #[test]

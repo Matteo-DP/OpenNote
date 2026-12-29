@@ -659,10 +659,10 @@ impl Worker {
             return self.store.defer(&p.id, wait - quiet, "");
         }
         let current = self.client.stamp(&p.id)? == p.owned;
-        if !current && !local.title.ends_with("(Quire)") {
+        if !current && !local.title.ends_with("(OpenNote)") {
             // Changed elsewhere: leave that version alone and keep both.
             let was = local.clone();
-            local.title = format!("{} (Quire)", local.title).trim().into();
+            local.title = format!("{} (OpenNote)", local.title).trim().into();
             self.store.save_local(&p.id, &was, &local)?;
         }
         let local = self.shorten(p, local)?;

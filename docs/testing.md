@@ -9,12 +9,12 @@
 | Records, places in a list, conflicts, own notebooks in the store | unit tests in `crates/core/src` |
 | Own notebooks and OneNote stay apart; copying between them | `crates/core/tests/sync.rs` |
 | Several devices with the real server: random edits, lost replies, tokens, files, backup, delay | `crates/server/tests/devices.rs` |
-| Editor, handwriting layer, window | `quire --self-test`, run headless by `crates/app/tests/ui.rs` |
-| Speed | `cargo run --release -p quire-core --example bench`, and `quire --bulk 5000 --timing` |
+| Editor, handwriting layer, window | `opennote --self-test`, run headless by `crates/app/tests/ui.rs` |
+| Speed | `cargo run --release -p opennote-core --example bench`, and `opennote --bulk 5000 --timing` |
 
 To see a change, run actions on the sample notebook and look at the result:
 
-    quire --demo --tab Insert --do insert-table::3x4 --do table::row-below --screenshot out.png
+    opennote --demo --tab Insert --do insert-table::3x4 --do table::row-below --screenshot out.png
 
 Two actions exist only for this: `sample-pdf::30` imports a PDF of 30 pages, and with `--timing`, `measure-slides`
 fills a slide with 6000 strokes and prints how long turning and saving take.

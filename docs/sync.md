@@ -1,7 +1,7 @@
-# How Quire's own notebooks are synced
+# How OpenNote's own notebooks are synced
 
 For whoever writes another client, such as one for a tablet. Setting up a server is in [server.md](server.md). The types
-are in `crates/core/src/wire.rs` and `records.rs`; a client in Rust can use `quire-core` without its feature `desktop`.
+are in `crates/core/src/wire.rs` and `records.rs`; a client in Rust can use `opennote-core` without its feature `desktop`.
 
 ## Records
 
@@ -23,7 +23,7 @@ A page is not sent as a whole. It is made of records:
 - `rev` is given by the server: the next number in one sequence for all records. Clocks of devices play no part.
 - What is removed stays as a record with `gone`, so that other devices learn about it.
 - A list is one `unit`. Two devices that change different lines of one list at the same time therefore conflict.
-- Pictures and files are kept apart, and are named `quire:<sha256>`.
+- Pictures and files are kept apart, and are named `opennote:<sha256>`.
 
 ## Requests
 

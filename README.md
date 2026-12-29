@@ -1,13 +1,13 @@
-# Quire
+# OpenNote
 
 A fast, native Linux client for OneNote notebooks, and for notebooks of your own that sync through your own server.
 Rust, GTK 4, SQLite; no web view.
 
-Quire is an independent project. It is not made or endorsed by Microsoft; OneNote is a Microsoft trademark.
+OpenNote is an independent project. It is not made or endorsed by Microsoft; OneNote is a Microsoft trademark.
 
 ## Try it
 
-    cargo run --release -p quire -- --demo     # sample notebook, fully offline
+    cargo run --release -p opennote -- --demo     # sample notebook, fully offline
 
 ## Connect your account
 
@@ -17,39 +17,39 @@ Microsoft only allows OneNote access through a registered app, so you need a fre
 2. Choose *Accounts in any organizational directory and personal Microsoft accounts*.
 3. Add a redirect URI of type **Mobile and desktop applications**: `http://localhost`.
 4. Under **API permissions**, add the delegated Microsoft Graph permission `Notes.ReadWrite`.
-5. Copy the **Application (client) ID**, start Quire, and choose **Connect Microsoft account…** in the menu.
+5. Copy the **Application (client) ID**, start OpenNote, and choose **Connect Microsoft account…** in the menu.
 
 If the app is registered for one organisation only, also fill in that organisation (its domain or tenant ID) when
 connecting. There is no client secret. A work or school tenant may require an administrator to approve the app.
 
-## Notebooks in Quire
+## Notebooks in OpenNote
 
-When you make a notebook, choose where it lives: in OneNote, or in Quire. The name above the sections has a label that says
+When you make a notebook, choose where it lives: in OneNote, or in OpenNote. The name above the sections has a label that says
 which it is, the list of notebooks has a group for each, and results of a search in all notes say it too. A notebook in
-Quire needs no Microsoft account, and Microsoft's limits do not apply to it:
+OpenNote needs no Microsoft account, and Microsoft's limits do not apply to it:
 
 - Each pen stroke and paragraph is saved and sent by itself, at once. There is no waiting for a new version of the page.
 - Any page can be written on, whatever its size, and there is no limit on requests.
 - Notebooks and sections can be renamed, moved and deleted; pages can be reordered and made subpages.
 
-To have these notebooks on several devices, run [your own server](docs/server.md) and choose **Connect Quire server…** in the
+To have these notebooks on several devices, run [your own server](docs/server.md) and choose **Connect OpenNote server…** in the
 menu. Without one they work on this computer. OneNote's own apps cannot show them.
 
-**Copy to Quire**, when you right-click a notebook or section of OneNote, makes a copy that you can write on. The original is
+**Copy to OpenNote**, when you right-click a notebook or section of OneNote, makes a copy that you can write on. The original is
 not touched, and later changes to either do not reach the other. Pages that are not on this computer yet come through
-Microsoft's request limit, so a large notebook can take hours; it goes on after a restart. At the end Quire tells how much
-it copied and what was missing. **Import notebook into Quire…** reads an exported file instead, without that limit.
+Microsoft's request limit, so a large notebook can take hours; it goes on after a restart. At the end OpenNote tells how much
+it copied and what was missing. **Import notebook into OpenNote…** reads an exported file instead, without that limit.
 
 There is no app for iPad yet.
 
 ## Install
 
     cargo build --release
-    install -Dm755 target/release/quire ~/.local/bin/quire
-    install -Dm644 quire.desktop ~/.local/share/applications/io.github.nekros.Quire.desktop
-    sed -i "s|^Exec=quire|Exec=$HOME/.local/bin/quire|" ~/.local/share/applications/io.github.nekros.Quire.desktop
+    install -Dm755 target/release/opennote ~/.local/bin/opennote
+    install -Dm644 opennote.desktop ~/.local/share/applications/io.github.nekros.OpenNote.desktop
+    sed -i "s|^Exec=opennote|Exec=$HOME/.local/bin/opennote|" ~/.local/share/applications/io.github.nekros.OpenNote.desktop
 
-The last line writes the full path into the menu entry. Without it, menus such as wofi leave Quire out when the desktop
+The last line writes the full path into the menu entry. Without it, menus such as wofi leave OpenNote out when the desktop
 session does not have `~/.local/bin` in its `PATH`, even if the terminal does.
 
 ## Shortcuts
@@ -97,7 +97,7 @@ session does not have `~/.local/bin` in its `PATH`, even if the terminal does.
 The arrangement follows OneNote for the web, in dark colours: tabs in the title bar, one row of tools, then the sections
 of one notebook, its pages, and the page. Click the open tab (or press Ctrl+F1) to hide the tools. Colours adapt to the
 dark page on screen only. Turn **View › Dark page** off for white paper with colours as they are stored; the rest of
-the window stays dark. Switch notebooks with the name above the sections. Section colours are Quire's own, because Microsoft does
+the window stays dark. Switch notebooks with the name above the sections. Section colours are OpenNote's own, because Microsoft does
 not share the ones chosen in OneNote.
 
 **File › Customise** sets sizes (also all at once: Small, Large, or Touch), hides tools you do not use, and decides what
@@ -122,24 +122,24 @@ on a touch screen move the page unless **Draw with touch** is on.
 Microsoft documents two calls, both as beta: reading a page's strokes, and creating a *new* page with strokes. There
 is no documented way to change the strokes on an existing page. So:
 
-- **Pages made in Quire** can be written on freely. After 45 seconds without edits Quire creates a new version, checks
+- **Pages made in OpenNote** can be written on freely. After 45 seconds without edits OpenNote creates a new version, checks
   that every stroke and word arrived, and only then deletes the old version. Links to the page and its version history
   do not survive this.
 - **Pages made in OneNote** show their handwriting, but to write on one or to rearrange it you make a
   copy. The copy has the pictures, files and handwriting. The original is not touched.
 - **Microsoft accepts about 4 MB at a time.** Pictures that do not fit are added to the page in further steps; until all
   have arrived, the old version stays. Handwriting cannot be added later, so a page with more than about 5000 strokes, or
-  more than 150 pictures, becomes two pages, cut between slides. Quire still shows those as one document.
-- **Every new version sends all pictures again.** For a large PDF Quire therefore waits longer for a pause in writing, up to
+  more than 150 pictures, becomes two pages, cut between slides. OpenNote still shows those as one document.
+- **Every new version sends all pictures again.** For a large PDF OpenNote therefore waits longer for a pause in writing, up to
   10 minutes. On this computer your writing is saved at once.
 - If a page also changed on another device, both versions are kept.
-- Microsoft notes that some ink from the Windows desktop app is not returned. Such strokes are missing in Quire, and
+- Microsoft notes that some ink from the Windows desktop app is not returned. Such strokes are missing in OpenNote, and
   the page may not say so.
 
 Run these once after connecting. Each makes one test page and reports what your account really supports:
 
-    quire --ink-check
-    quire --pdf-check
+    opennote --ink-check
+    opennote --pdf-check
 
 ### Slides and PDFs
 
@@ -160,7 +160,7 @@ an earlier version cut into pages of 12 slides are still shown as one document; 
 pictures, files and handwriting with its pressure are kept, and so is the date of each page. An archive (`.zip`) must be
 unpacked first.
 
-When an account is connected, an import is sent to OneNote by itself, like everything you make here. Quire cannot delete
+When an account is connected, an import is sent to OneNote by itself, like everything you make here. OpenNote cannot delete
 notebooks, so an import that was not meant has to be deleted in OneNote.
 
 - Files over about 4 MB, and tags you made yourself, become a line of text.

@@ -1,5 +1,5 @@
 //! End-to-end sync against an in-process imitation of the OneNote endpoints.
-use quire_core::{
+use opennote_core::{
     auth::Tokens,
     doc::*,
     graph::Client,
@@ -275,7 +275,7 @@ impl Drop for Rig {
 }
 
 fn rig(name: &str, body: &str) -> Rig {
-    let dir = std::env::temp_dir().join(format!("quire-test-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("opennote-test-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("token"), "refresh").unwrap();
     let srv = Arc::new(Mutex::new(Server::default()));
@@ -352,7 +352,7 @@ impl Rig {
     }
     /// The mock never says that a section changed, so list it here.
     fn fetch_again(&mut self) {
-        let list = self.w.client.pages(quire_core::graph::Priority::Interactive, "s").unwrap();
+        let list = self.w.client.pages(opennote_core::graph::Priority::Interactive, "s").unwrap();
         self.w.store.set_pages("s", "", &list).unwrap();
         self.w.refresh().unwrap();
     }
@@ -532,7 +532,7 @@ fn existing_handwriting_is_read() {
     let mut r = rig("inkread", BODY);
     r.srv.lock().unwrap().ink.insert("p".into(), ink::render(&[stroke(1), stroke(900)]));
     r.server_edit(">one<", ">ONE<");
-    let h = r.w.client.content(quire_core::graph::Priority::Interactive, "p").unwrap();
+    let h = r.w.client.content(opennote_core::graph::Priority::Interactive, "p").unwrap();
     r.w.store.set_base("p", &h, "2").unwrap();
     assert_eq!(r.doc("p").ink, [stroke(1), stroke(900)]);
     assert_eq!(r.texts("p"), ["ONE", "two"]);
@@ -588,7 +588,7 @@ fn a_page_changed_elsewhere_is_kept() {
     r.draw("made1", |i| i.push(stroke(2000)));
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
-    assert_eq!(r.doc("made2").title, "Lecture (Quire)");
+    assert_eq!(r.doc("made2").title, "Lecture (OpenNote)");
 }
 
 #[test]
@@ -605,7 +605,7 @@ fn long_page_lists_arrive_in_parts() {
     let p = r.srv.lock().unwrap().pages["p"].clone();
     r.srv.lock().unwrap().pages.extend([("q".to_string(), p.clone()), ("r".to_string(), p)]);
     r.srv.lock().unwrap().paged = true;
-    assert_eq!(r.w.client.pages(quire_core::graph::Priority::Interactive, "s").unwrap().len(), 3);
+    assert_eq!(r.w.client.pages(opennote_core::graph::Priority::Interactive, "s").unwrap().len(), 3);
 }
 
 #[test]
@@ -617,7 +617,7 @@ fn an_expired_token_is_renewed_and_a_revoked_one_signs_out() {
     assert_eq!(r.srv.lock().unwrap().tokens, before + 1);
     r.srv.lock().unwrap().revoked = true;
     r.w.client.forget_access();
-    assert!(matches!(r.w.refresh(), Err(quire_core::Error::SignedOut)));
+    assert!(matches!(r.w.refresh(), Err(opennote_core::Error::SignedOut)));
     assert!(!r.dir.join("token").exists());
 }
 
@@ -736,7 +736,7 @@ fn an_imported_notebook_is_made_on_the_server_with_its_pages() {
     let mut r = rig("import", BODY);
     // Somebody has a notebook of this name that was not listed yet.
     r.srv.lock().unwrap().nodes.push(("notebooks".into(), "sample".into()));
-    let i = quire_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
+    let i = opennote_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
     let section = r.w.store.nodes().unwrap().into_iter().find(|n| n.parent == i.node.id).unwrap();
     assert!(r.w.store.pending().unwrap().is_empty(), "pages wait for their section");
     // A refresh of the lists knows nothing of these, and leaves them alone.
@@ -771,7 +771,7 @@ fn an_imported_notebook_is_made_on_the_server_with_its_pages() {
 #[test]
 fn a_notebook_the_server_refuses_stays_here_and_says_why() {
     let mut r = rig("import-refused", BODY);
-    let i = quire_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
+    let i = opennote_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
     r.srv.lock().unwrap().fail = Some(403);
     let _ = r.w.push_all();
     assert!(r.w.store.errors().unwrap().unwrap().contains("nope"));
@@ -803,7 +803,7 @@ impl Rig {
     /// Data of the pictures on a page of the server, from top to bottom.
     fn server_pictures(&self, id: &str) -> Vec<String> {
         let s = self.srv.lock().unwrap();
-        let slides = quire_core::deck::slides(&html::parse(&s.pages[id].0));
+        let slides = opennote_core::deck::slides(&html::parse(&s.pages[id].0));
         let key = |src: &str| src.split("/resources/").nth(1).unwrap().split('/').next().unwrap().to_string();
         slides.iter().map(|p| s.files[&key(&p.src)].clone()).collect()
     }
@@ -823,7 +823,7 @@ fn a_long_pdf_is_one_page_that_is_sent_in_steps() {
     assert!(!r.srv.lock().unwrap().pages["made1"].0.contains("on its way"));
     assert_eq!((r.w.store.pending_count().unwrap(), r.server_ids().len()), (0, 2), "one page");
     let d = r.doc("made1");
-    let all = quire_core::deck::slides(&d);
+    let all = opennote_core::deck::slides(&d);
     assert_eq!(
         (all.len(), all[13].area.1, all[13].text.as_str(), d.ink.len()),
         (14, 120.0 + 13.0 * 524.0, "text 13", 14)
@@ -897,7 +897,7 @@ fn page_addresses_are_read_and_not_required() {
     assert_eq!(r.w.store.links("p").unwrap().0, "https://web/p");
     r.srv.lock().unwrap().no_links = true;
     r.server_edit("one", "1");
-    r.w.client.pages(quire_core::graph::Priority::Interactive, "s").unwrap();
+    r.w.client.pages(opennote_core::graph::Priority::Interactive, "s").unwrap();
 }
 
 #[test]
@@ -1167,7 +1167,7 @@ fn a_copy_says_which_pages_are_missing() {
 #[test]
 fn files_can_be_imported_into_our_own() {
     let mut r = rig("import-own", BODY);
-    let i = quire_core::onenote::import(&mut r.w.store, OWN, &sample()).unwrap();
+    let i = opennote_core::onenote::import(&mut r.w.store, OWN, &sample()).unwrap();
     assert!(is_own(&i.node.id) && i.node.kind == NodeKind::Notebook && i.pages > 0);
     let sec = r.w.store.nodes().unwrap().into_iter().find(|n| n.parent == i.node.id).unwrap();
     let pages = r.w.store.pages(&sec.id).unwrap();
@@ -1175,7 +1175,7 @@ fn files_can_be_imported_into_our_own() {
     r.sync();
     assert!(r.srv.lock().unwrap().nodes.is_empty());
     // Another section goes into the notebook that is open.
-    let again = quire_core::onenote::import(&mut r.w.store, &i.node.id, &sample()).unwrap();
+    let again = opennote_core::onenote::import(&mut r.w.store, &i.node.id, &sample()).unwrap();
     assert_eq!((again.node.kind, again.node.parent.as_str()), (NodeKind::Section, i.node.id.as_str()));
     // One page to the other side and back.
     let copy = r.w.store.copy_page("p", Some(&sec.id), |_| None).unwrap().unwrap();

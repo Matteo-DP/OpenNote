@@ -1,13 +1,13 @@
 //! Importing notebooks and sections from OneNote's own files.
 use super::*;
-use quire_core::onenote::{self, Imported};
+use opennote_core::onenote::{self, Imported};
 
 fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 impl Ui {
-    /// `own` is for a notebook in Quire, whatever is open.
+    /// `own` is for a notebook in OpenNote, whatever is open.
     pub(super) fn choose_onenote(self: &Rc<Self>, own: bool) {
         let kinds = gtk::FileFilter::new();
         kinds.set_name(Some("OneNote notebooks and sections"));

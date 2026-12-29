@@ -1,6 +1,6 @@
 //! Showing, editing and saving the open page.
 use super::*;
-use quire_core::store::PAST;
+use opennote_core::store::PAST;
 
 /// Where the pictures on the page are.
 pub(super) fn picture_areas(canvas: &impl IsA<gtk::Widget>) -> Vec<gtk::graphene::Rect> {
@@ -234,7 +234,7 @@ impl Ui {
                 }
             }),
         });
-        let slides = if self.slides_on() { quire_core::deck::slides(&doc) } else { vec![] };
+        let slides = if self.slides_on() { opennote_core::deck::slides(&doc) } else { vec![] };
         let table = gtk::TextTagTable::new();
         let mut parts = vec![];
         for item in &doc.items {
@@ -389,7 +389,7 @@ impl Ui {
                 .wrap(true)
                 .selectable(true)
                 .css_classes(["locked"])
-                .tooltip_text("Quire shows this block but cannot edit it")
+                .tooltip_text("OpenNote shows this block but cannot edit it")
                 .build()
                 .upcast(),
         }
@@ -439,7 +439,7 @@ impl Ui {
             async move {
                 let to = section.clone();
                 let mut store = store;
-                let r = gio::spawn_blocking(move || quire_core::pdf::import(&mut store, &to, &pdf)).await;
+                let r = gio::spawn_blocking(move || opennote_core::pdf::import(&mut store, &to, &pdf)).await;
                 match r {
                     Ok(Ok(id)) => {
                         ui.status.set_text("Imported the PDF");

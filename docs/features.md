@@ -1,4 +1,4 @@
-# Features of OneNote for the web, and where Quire stands
+# Features of OneNote for the web, and where OpenNote stands
 
 The list the interface work goes through, area by area. Sources: Microsoft's help pages for the web version (shortcuts,
 tables, pictures, tags, search, differences from the desktop version), and general knowledge of the current web app for
@@ -12,9 +12,9 @@ the parts those pages do not describe, mainly the Draw and View tabs. The second
 | ⛔ | Not possible for other apps, or deliberately left out; the reason is given |
 
 "New version" means the page is written again and checked before the old one goes (see `architecture.md`). It works for
-pages made in Quire; for pages made in OneNote, Quire offers a copy first.
+pages made in OpenNote; for pages made in OneNote, OpenNote offers a copy first.
 
-This list is about notebooks in OneNote. In notebooks of Quire's own, nothing needs a new version, and what is marked
+This list is about notebooks in OneNote. In notebooks of OpenNote's own, nothing needs a new version, and what is marked
 "own ✅" works too.
 
 ## 1. Window
@@ -25,7 +25,7 @@ This list is about notebooks in OneNote. In notebooks of Quire's own, nothing ne
 | 1.2 | Tabs: File, Home, Insert, Draw, View | ✅ | In the title bar, to save a row |
 | 1.3 | Single-line toolbar° | ✅ | |
 | 1.4 | Hide the toolbar° | ✅ | Click the open tab, or Ctrl+F1 |
-| 1.5 | Outline icons in one style° | ✅ | Drawn for Quire |
+| 1.5 | Outline icons in one style° | ✅ | Drawn for OpenNote |
 | 1.6 | Full page | ✅ | F11 |
 | 1.7 | Status without a bar | ✅ | A note in the corner that goes away |
 | 1.8 | Keyboard shortcut overview | ✅ | F1, together with the command search |
@@ -46,7 +46,7 @@ This list is about notebooks in OneNote. In notebooks of Quire's own, nothing ne
 | 2.6 | Rename, delete or move a section or notebook | own ✅ | The service has no such call |
 | 2.7 | Delete a page | ✅ | |
 | 2.8 | Menus on pages and sections (right click) | ✅ | |
-| 2.9 | Copy or move a page to another section | ✅ | Moving works for pages made in Quire; pages from OneNote can be copied |
+| 2.9 | Copy or move a page to another section | ✅ | Moving works for pages made in OpenNote; pages from OneNote can be copied |
 | 2.10 | Copy a link to a page | ✅ | The address that OneNote gives a page. Such links open here too |
 | 2.11 | Open the page in OneNote or the browser | ✅ | In the browser |
 | 2.12 | Sort pages by name or date° | 🏠 ✅ | Subpages stay with their page |
@@ -160,6 +160,6 @@ This list is about notebooks in OneNote. In notebooks of Quire's own, nothing ne
 | 8.6 | Settings: default font | 🏠 ✅ | Font and size for new pages; lines for all pages are 7.3 |
 | 8.7 | Import notebooks from files | ✅ | `.onepkg`, `.onetoc2` and `.one` |
 | 8.8 | Notebooks of your own, synced through your own server | ✅ | Not in OneNote. See `server.md` |
-| 8.9 | Copy a notebook or section from OneNote to Quire | ✅ | The original stays as it is |
+| 8.9 | Copy a notebook or section from OneNote to OpenNote | ✅ | The original stays as it is |
 | 8.10 | App for iPad | 🔲 | Needs a plan of its own; `sync.md` describes what it has to speak |
-| 8.11 | See whether a notebook is in Quire or OneNote | ✅ | Beside its name, in the menus, and in results from all notes |
+| 8.11 | See whether a notebook is in OpenNote or OneNote | ✅ | Beside its name, in the menus, and in results from all notes |

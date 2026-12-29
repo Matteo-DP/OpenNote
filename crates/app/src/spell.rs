@@ -144,7 +144,7 @@ mod tests {
         if Command::new("hunspell").arg("-v").output().is_err() {
             return eprintln!("skipped: hunspell is not installed");
         }
-        let dir = std::env::temp_dir().join(format!("quire-spell-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opennote-spell-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("t.aff"), "SET UTF-8\nTRY abcdefghijklmnoprstuvwyz\n").unwrap();
         std::fs::write(dir.join("t.dic"), "3\nridge\nhut\néén\n").unwrap();

@@ -1,5 +1,5 @@
 //! Several devices and a real server, over the network of this computer.
-use quire_core::{
+use opennote_core::{
     Error,
     doc::{Body, Doc, Line, Style, Unit, View, fresh_id},
     event::Event,
@@ -7,7 +7,7 @@ use quire_core::{
     own_sync::{Link, OwnEngine, Worker},
     store::{NodeKind, Store, is_own},
 };
-use quire_server::db::Db;
+use opennote_server::db::Db;
 use std::{
     collections::HashSet,
     path::PathBuf,
@@ -22,7 +22,7 @@ impl Drop for Folder {
     }
 }
 fn folder(name: &str) -> Folder {
-    let d = std::env::temp_dir().join(format!("quire-server-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("opennote-server-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     Folder(d)
@@ -53,7 +53,7 @@ impl Server {
         };
         self.port = l.local_addr().unwrap().port();
         let dir = self.dir.clone();
-        run.spawn(async move { quire_server::serve(l, &dir).await });
+        run.spawn(async move { opennote_server::serve(l, &dir).await });
         self.run = Some(run);
     }
     fn down(&mut self) {
@@ -207,7 +207,7 @@ fn files_come_before_what_needs_them() {
     let name = "ab".repeat(32);
     assert!(matches!(a.link.send_file(&name, &wrong), Err(Error::Http(400, _))));
     assert!(matches!(a.link.file(&name), Err(Error::Http(404, _))));
-    assert!(matches!(a.link.file("..%2f..%2fquire.db"), Err(Error::Http(404, _))));
+    assert!(matches!(a.link.file("..%2f..%2fopennote.db"), Err(Error::Http(404, _))));
     let left = std::fs::read_dir(dir.0.join("files/ab")).unwrap().count();
     assert_eq!(left, 0, "no pieces stay behind");
 }
@@ -227,7 +227,7 @@ fn only_known_devices_get_in() {
     let db = Db::open(&s.dir).unwrap();
     assert!(db.add_device("a").is_err() && db.remove_device("a").unwrap() && !db.remove_device("a").unwrap());
     assert!(matches!(a.w.pull(0), Err(Error::SignedOut)));
-    let raw = std::fs::read(s.dir.join("quire.db")).unwrap();
+    let raw = std::fs::read(s.dir.join("opennote.db")).unwrap();
     let token = s.device("c");
     assert!(!raw.windows(64).any(|w| w == token.as_bytes()), "tokens are not kept");
 }
@@ -320,8 +320,9 @@ fn storm(seed: u64) {
             // Sent, but the answer does not arrive.
             9 => {
                 let v = d.w.store.outgoing(7, 1 << 20).unwrap();
-                let _ =
-                    d.link.push(v.into_iter().map(|(record, base)| quire_core::wire::Put { record, base }).collect());
+                let _ = d
+                    .link
+                    .push(v.into_iter().map(|(record, base)| opennote_core::wire::Put { record, base }).collect());
             }
             10 => d.sync(),
             _ => d.w.pull(0).unwrap(),

@@ -1,8 +1,8 @@
 //! Pages, sections and notebooks as things to act on: their right-click
 //! menus, moving and copying, sorting, colours, versions and deleted pages.
 use super::*;
-use quire_core::onenote::{BAD_IN_NAMES, LONGEST_NAME};
-use quire_core::store::{PAST, PageMeta};
+use opennote_core::onenote::{BAD_IN_NAMES, LONGEST_NAME};
+use opennote_core::store::{PAST, PageMeta};
 
 /// Names of the section colours, in the order of the `tint` styles.
 const TINT_NAMES: [&str; 8] = ["Blue", "Red", "Orange", "Green", "Purple", "Pink", "Teal", "Sand"];
@@ -195,10 +195,10 @@ impl Ui {
                 self.say("Page moved");
             }
             Ok(None) if is_own(&id) != is_own(section) => {
-                self.say("Pages are copied between OneNote and Quire, not moved: choose Copy to")
+                self.say("Pages are copied between OneNote and OpenNote, not moved: choose Copy to")
             }
             Ok(None) => self.say(
-                "Pages made in OneNote, or still being sent, can only be copied: parts that Quire cannot see would be lost",
+                "Pages made in OneNote, or still being sent, can only be copied: parts that OpenNote cannot see would be lost",
             ),
             Err(e) => self.say(&e.to_string()),
         }

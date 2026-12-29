@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn slides_become_one_searchable_page() {
-        let dir = std::env::temp_dir().join(format!("quire-pdf-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opennote-pdf-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = Store::open(&dir.join("db")).unwrap();
         demo::seed(&mut s).unwrap();

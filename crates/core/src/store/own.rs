@@ -718,7 +718,7 @@ impl Store {
     /// Names of the files that our own pages need.
     pub(super) fn own_files(&self) -> Result<HashSet<String>> {
         let mut st =
-            self.db.prepare_cached("SELECT value FROM records WHERE kind=3 AND gone=0 AND instr(value,'quire:')")?;
+            self.db.prepare_cached("SELECT value FROM records WHERE kind=3 AND gone=0 AND instr(value,'opennote:')")?;
         let mut out = HashSet::new();
         for v in st.query_map([], |r| r.get::<_, String>(0))? {
             out.extend(files_in(&v?).map(String::from));
@@ -747,7 +747,7 @@ mod tests {
         }
     }
     fn temp(name: &str) -> Temp {
-        let dir = std::env::temp_dir().join(format!("quire-own-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opennote-own-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         Temp(Store::open(&dir.join("db")).unwrap(), dir)
     }

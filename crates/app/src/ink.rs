@@ -4,7 +4,7 @@
 //! point only redraws the stroke being written.
 use crate::paper;
 use gtk::{gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
-use quire_core::{
+use opennote_core::{
     draw::{self, Form, P},
     ink::{FULL, PX, Stroke},
 };
@@ -28,7 +28,7 @@ pub struct Pen {
 impl Pen {
     fn stroke(&self) -> Stroke {
         Stroke {
-            id: quire_core::doc::fresh_id(""),
+            id: opennote_core::doc::fresh_id(""),
             pts: vec![],
             width: self.width,
             height: self.width,
@@ -140,7 +140,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for InkLayer {
-        const NAME: &'static str = "QuireInkLayer";
+        const NAME: &'static str = "OpenNoteInkLayer";
         type Type = super::InkLayer;
         type ParentType = gtk::Widget;
     }
@@ -678,7 +678,7 @@ impl InkLayer {
         let Some(b) = draw::bounds(v.iter()) else { return };
         for s in &mut v {
             // A copy, not the stroke it was made from.
-            s.id = quire_core::doc::fresh_id("");
+            s.id = opennote_core::doc::fresh_id("");
             draw::transform(s, (0.0, 0.0), (1.0, 1.0), (x / PX - b.0, y / PX - b.1));
         }
         let before = self.imp().strokes.borrow().clone();

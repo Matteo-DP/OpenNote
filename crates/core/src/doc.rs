@@ -10,7 +10,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 /// Prefix of the address of a file kept by `Store::keep_file`.
-pub const LOCAL_FILE: &str = "quire:";
+pub const LOCAL_FILE: &str = "opennote:";
 
 /// An id that no other computer comes up with, after `start`.
 pub fn fresh_id(start: &str) -> String {

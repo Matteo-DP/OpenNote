@@ -1,6 +1,6 @@
 //! Pictures: resizing, turning, cropping, describing, saving.
 use super::*;
-use quire_core::picture::{self, Change};
+use opennote_core::picture::{self, Change};
 
 fn menu() -> gio::Menu {
     let m = ribbon::sections(&[

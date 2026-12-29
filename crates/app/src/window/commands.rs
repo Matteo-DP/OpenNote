@@ -1,4 +1,4 @@
-//! One searchable list of everything Quire can do, with the shortcuts.
+//! One searchable list of everything OpenNote can do, with the shortcuts.
 use super::*;
 
 /// Group, name, and action.
@@ -7,7 +7,7 @@ pub(super) const COMMANDS: &[(&str, &str, &str)] = &[
     ("File", "New page", "win.new"),
     ("File", "Import PDF", "win.import"),
     ("File", "Import notebook or section from OneNote files", "win.import-notebook"),
-    ("File", "Import notebook or section into a Quire notebook", "win.import-own"),
+    ("File", "Import notebook or section into an OpenNote notebook", "win.import-own"),
     ("File", "New from template: lined paper", "win.template::Lined paper"),
     ("File", "New from template: graph paper", "win.template::Graph paper"),
     ("File", "New from template: lecture notes", "win.template::Lecture notes"),
@@ -27,12 +27,12 @@ pub(super) const COMMANDS: &[(&str, &str, &str)] = &[
     ("File", "New section", "win.make::here:section"),
     ("File", "New section group", "win.make::here:group"),
     ("File", "New notebook", "win.make::here:notebook"),
-    ("File", "Copy this notebook from OneNote to Quire", "win.node::here:copy"),
+    ("File", "Copy this notebook from OneNote to OpenNote", "win.node::here:copy"),
     ("File", "Rename this notebook", "win.node::here:rename"),
     ("File", "Delete this notebook", "win.node::here:delete"),
     ("File", "Connect Microsoft account", "win.connect"),
-    ("File", "Connect Quire server", "win.server"),
-    ("File", "Disconnect Quire server", "win.server-off"),
+    ("File", "Connect OpenNote server", "win.server"),
+    ("File", "Disconnect OpenNote server", "win.server-off"),
     ("File", "Close", "win.close"),
     ("Edit", "Undo", "win.undo"),
     ("Edit", "Redo", "win.redo"),
@@ -121,7 +121,7 @@ pub(super) const COMMANDS: &[(&str, &str, &str)] = &[
     ("View", "Show or hide the toolbar", "win.ribbon"),
     ("View", "Customise sizes, tools and animations", "win.customise"),
     ("View", "Colours of the window", "win.colours"),
-    ("View", "Colours: Quire", "win.scheme::Quire"),
+    ("View", "Colours: OpenNote", "win.scheme::OpenNote"),
     ("View", "Colours: Black", "win.scheme::Black"),
     ("View", "Colours: Graphite", "win.scheme::Graphite"),
     ("View", "Colours: Midnight", "win.scheme::Midnight"),

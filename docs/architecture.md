@@ -55,7 +55,7 @@ date. Background work may use 240 of the 400 requests allowed per hour, so openi
 | `local` | edits not sent yet |
 | `pushed` | what we sent and have not seen come back |
 | `sent_over` | the server copy just before an update; when it differs, the update has landed |
-| `owned` | server timestamp of a page Quire wrote completely; empty if anyone else changed it |
+| `owned` | server timestamp of a page OpenNote wrote completely; empty if anyone else changed it |
 | `supersedes` | older version to delete once this one is verified |
 
 The table `past` keeps earlier versions and deleted pages (`store/past.rs`), compressed, for 60 days. Before a page is
@@ -67,7 +67,7 @@ complete, and is kept when another device changed it in the meantime.
 
 A request may hold about 4 MB, and one that makes a page only a few pictures. A page is therefore made with its text, all
 its handwriting (thinned by `ink::light`), its files, and the first pictures. In place of every other picture it has a box
-with the text `Picture 7 is on its way from Quire`. `Worker::confirm` reads the page back, and as long as it finds such texts,
+with the text `Picture 7 is on its way from OpenNote`. `Worker::confirm` reads the page back, and as long as it finds such texts,
 `Worker::fill` replaces the next ones by their pictures. The page on the server is the only record of how far it is, so it
 continues after a crash. The version before is deleted when nothing is missing. If the service takes fewer pictures at a
 time than were sent, the next steps are smaller.
@@ -94,13 +94,13 @@ changes load the page again, but never during a stroke.
 `adopt.rs` copies from OneNote. It remembers what every section and page became, so it goes on after a restart. Whatever
 cannot be copied is named in the report, and leaves a line of text in its place.
 
-Without its feature `desktop`, `quire-core` has no sign-in, Graph or PDF import, because these start other programs. The
+Without its feature `desktop`, `opennote-core` has no sign-in, Graph or PDF import, because these start other programs. The
 server uses it that way, and an app on a tablet can.
 
 ## Documents, one slide at a time
 
 An imported PDF is stored as an ordinary page: slides below each other, writing on top. Other clients see a printout.
-Quire shows such a page through a frame of one slide (`Zoom::set_frame`). The page underneath is complete, so tools,
+OpenNote shows such a page through a frame of one slide (`Zoom::set_frame`). The page underneath is complete, so tools,
 undo, search, saving and sending do not know about it. Nothing about this view is stored in the notebook:
 
 - `core/deck.rs` recognises slides by their size and place, and the other pages of a PDF that had to be cut by their
@@ -114,7 +114,7 @@ undo, search, saving and sending do not know about it. Nothing about this view i
 
 `core/onenote.rs` turns OneNote's own files into pages. It reads the whole file first and stores all of it in one step, so
 a damaged file leaves nothing behind. The parsing is done by a copy of `onenote_parser` in `vendor/`, which also passes on
-pen pressure; see `QUIRE.md` there.
+pen pressure; see `OPENNOTE.md` there.
 
 Notebooks and sections that are not on the server have ids that begin with `local:`. Listings from the server leave them
 alone, and their pages wait. The sync thread makes them first, parents before children, and gives them their real id
@@ -138,7 +138,7 @@ The service has no place for page colours, lines, section colours and sort order
 and follow a page when it gets another id.
 
 Pictures that exist only here (imported slides) are kept in `files/` next to the store, not in the cache, and are
-referred to as `quire:<sha256>`. They are removed an hour after no unsent page needs them.
+referred to as `opennote:<sha256>`. They are removed an hour after no unsent page needs them.
 
 ## Two ways to send an edit
 

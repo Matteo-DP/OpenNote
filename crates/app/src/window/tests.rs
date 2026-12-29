@@ -2,7 +2,7 @@
 use super::{lists::row, *};
 use crate::check;
 use crate::ink::Act;
-use quire_core::ink::Stroke;
+use opennote_core::ink::Stroke;
 
 /// Let the interface work for a while.
 fn run_for(ms: u64) {
@@ -318,7 +318,7 @@ pub fn run() -> bool {
         check!("and turned", size(), Some((40.0, 80.0)));
         pick();
         let id = ui.pointed.borrow().clone();
-        ui.change_picture(&id, quire_core::picture::Change::Crop(0.0, 0.0, 1.0, 0.5));
+        ui.change_picture(&id, opennote_core::picture::Change::Crop(0.0, 0.0, 1.0, 0.5));
         until(|| size() == Some((40.0, 40.0)));
         check!("and cropped", size(), Some((40.0, 40.0)));
         pick();
@@ -681,10 +681,14 @@ pub fn run() -> bool {
         check!("unknown schemes are ignored", ui.scheme(), "Sun day");
         ui.customise("colours");
         ui.reset_custom();
-        check!("a reset keeps own schemes", (ui.scheme(), ui.prefs.names("scheme:").len()), ("Quire".to_string(), 1));
+        check!(
+            "a reset keeps own schemes",
+            (ui.scheme(), ui.prefs.names("scheme:").len()),
+            ("OpenNote".to_string(), 1)
+        );
         ui.use_scheme("Sun day");
         ui.delete_scheme();
-        check!("until deleted", (ui.scheme(), ui.prefs.names("scheme:").len()), ("Quire".to_string(), 0));
+        check!("until deleted", (ui.scheme(), ui.prefs.names("scheme:").len()), ("OpenNote".to_string(), 0));
         ui.reset_custom();
         check!(
             "resetting brings everything back",
@@ -1108,11 +1112,11 @@ fn slides(ui: &Rc<Ui>) -> bool {
     write(ui, 700.0);
     // Past the edge of the slide, where nobody could see it
     write(ui, 5000.0);
-    let low = ui.ink().unwrap().strokes().last().unwrap().bounds().3 as f32 * quire_core::ink::PX;
+    let low = ui.ink().unwrap().strokes().last().unwrap().bounds().3 as f32 * opennote_core::ink::PX;
     check!("the pen stays on the slide", low <= 594.0 + 450.5, true);
     ui.step_history(true);
     until(|| !ui.unsaved());
-    let y = stored(ui, &first).ink.last().unwrap().bounds().1 as f32 * quire_core::ink::PX;
+    let y = stored(ui, &first).ink.last().unwrap().bounds().1 as f32 * opennote_core::ink::PX;
     check!("ink is stored at its place on the page", (y - 700.0).abs() < 1.0, true);
     ui.go_to_slide(9);
     ui.step_history(true);
@@ -1202,7 +1206,7 @@ fn slides(ui: &Rc<Ui>) -> bool {
     ui.go_to_slide(3);
     ui.switch_slides(false);
     check!("slides can be turned off", (ui.in_slides(), ui.desk.frame().is_none()), (false, true));
-    let html = quire_core::html::render_page(&stored(ui, &first));
+    let html = opennote_core::html::render_page(&stored(ui, &first));
     check!("other clients get every slide", html.matches("<img").count(), 30);
     ui.open_page("p1");
     ui.open_page(&first);
@@ -1222,13 +1226,13 @@ fn slides(ui: &Rc<Ui>) -> bool {
 }
 
 /// Take over what is waiting to be sent, as if a server passed it on.
-fn pass_on(from: &mut Store, to: &mut Store, rev: &mut u64) -> quire_core::store::Touched {
+fn pass_on(from: &mut Store, to: &mut Store, rev: &mut u64) -> opennote_core::store::Touched {
     let v: Vec<_> = from.outgoing(9999, 1 << 30).unwrap().into_iter().map(|c| c.0).collect();
     let v: Vec<_> = v
         .into_iter()
         .map(|r| {
             *rev += 1;
-            quire_core::records::Record { rev: *rev, ..r }
+            opennote_core::records::Record { rev: *rev, ..r }
         })
         .collect();
     from.received(&v, None).unwrap();
@@ -1245,7 +1249,7 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     check!("it opens with a section", (is_own(&book), sections(ui)), (true, vec!["Notes".to_string()]));
     let badge =
         |ui: &Ui| (ui.book_place.text().to_string(), ui.book_place.get_visible(), ui.book_place.has_css_class("own"));
-    check!("the switcher says it is in Quire", badge(ui), ("Quire".to_string(), true, true));
+    check!("the switcher says it is in OpenNote", badge(ui), ("OpenNote".to_string(), true, true));
     let theirs = ui.store.borrow().nodes().unwrap().into_iter().find(|n| n.name == "Home").unwrap().id;
     ui.choose_notebook(&theirs);
     check!("or in OneNote", badge(ui), ("OneNote".to_string(), true, false));
@@ -1253,8 +1257,8 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     let heads = |m: gio::MenuModel| {
         (0..m.n_items()).filter_map(|i| m.item_attribute_value(i, "label", None)?.get::<String>()).collect::<Vec<_>>()
     };
-    check!("notebooks are listed by place", heads(ui.books.menu_model().unwrap()), ["In Quire", "In OneNote"]);
-    check!("also to copy a page to", heads(ui.section_choice("win.copy-page").upcast()), ["In Quire", "In OneNote"]);
+    check!("notebooks are listed by place", heads(ui.books.menu_model().unwrap()), ["In OpenNote", "In OneNote"]);
+    check!("also to copy a page to", heads(ui.section_choice("win.copy-page").upcast()), ["In OpenNote", "In OneNote"]);
     ui.pointed.take();
     ui.make_node(NodeKind::Section, "What? More: this");
     check!("sections go into it, by any name", sections(ui), ["Notes", "What? More: this"]);
@@ -1322,7 +1326,7 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     ui.search.set_text("recent:");
     ui.search_now();
     until(|| found(ui).get("p1") == Some(&"OneNote"));
-    check!("pages in mixed lists say where they are", (found(ui)["p1"], found(ui)[&id]), ("OneNote", "Quire"));
+    check!("pages in mixed lists say where they are", (found(ui)["p1"], found(ui)[&id]), ("OneNote", "OpenNote"));
     ui.set_scope("all");
     ui.search.set_text("");
     ui.search_now();

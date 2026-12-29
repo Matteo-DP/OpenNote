@@ -11,7 +11,7 @@ use std::sync::{
 pub(super) struct Saving {
     id: String,
     doc: Arc<Doc>,
-    done: Receiver<quire_core::Result<bool>>,
+    done: Receiver<opennote_core::Result<bool>>,
 }
 
 impl Ui {
@@ -101,7 +101,7 @@ impl Ui {
         self.saved(&s.id, s.doc, r);
     }
 
-    fn saved(&self, id: &str, doc: Arc<Doc>, r: quire_core::Result<bool>) {
+    fn saved(&self, id: &str, doc: Arc<Doc>, r: opennote_core::Result<bool>) {
         let mut renamed = false;
         // The id may have changed on the way; only one page is ever open.
         if let Some(p) = self.page.borrow_mut().as_mut() {

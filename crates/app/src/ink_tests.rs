@@ -4,7 +4,7 @@ use crate::{
     ink::{Act, InkLayer, Pen},
 };
 use gtk::{prelude::*, subclass::prelude::*};
-use quire_core::{draw::Form, ink::Stroke};
+use opennote_core::{draw::Form, ink::Stroke};
 use std::rc::Rc;
 
 pub fn run() -> bool {
@@ -24,7 +24,7 @@ pub fn run() -> bool {
     let ids: std::collections::HashSet<_> = ink.strokes().into_iter().map(|s| s.id).collect();
     check!("each stroke has a name", (ids.len(), ids.contains("")), (2, false));
     let unnamed: Vec<_> = ink.strokes().into_iter().map(|s| Stroke { id: String::new(), ..s }).collect();
-    check!("strokes survive InkML", quire_core::ink::parse(&quire_core::ink::render(&ink.strokes())).0, unnamed);
+    check!("strokes survive InkML", opennote_core::ink::parse(&opennote_core::ink::render(&ink.strokes())).0, unnamed);
     ink.begin(&Act::Erase, 150.0, 50.0, 0.5);
     ink.extend(150.0, 150.0, 0.5); // one fast swipe across the first line
     check!("eraser removes what it crosses", (ink.finish(), ink.strokes().len()), (true, 1));
@@ -89,7 +89,8 @@ pub fn run() -> bool {
     ink.undo();
     go(Act::Lasso, (150.0, 100.0), (150.0, 100.0));
     check!("a tap selects one stroke", ink.picked(), vec![ink.strokes()[0].clone()]);
-    let tops = || ink.strokes().iter().map(|s| (s.bounds().1 as f32 * quire_core::ink::PX).round()).collect::<Vec<_>>();
+    let tops =
+        || ink.strokes().iter().map(|s| (s.bounds().1 as f32 * opennote_core::ink::PX).round()).collect::<Vec<_>>();
     let was = tops();
     go(Act::Space, (10.0, 150.0), (10.0, 250.0));
     check!(
@@ -112,7 +113,7 @@ pub fn run() -> bool {
     check!("a replay starts", ink.playing(), true);
     line(false, 500.0);
     check!("and stops when writing", ink.playing(), false);
-    let many = quire_core::demo::scribble(500, 1);
+    let many = opennote_core::demo::scribble(500, 1);
     let (n, points) = (many.len(), many.iter().map(|s| s.pts.len()).sum::<usize>());
     let big = InkLayer::new(many, Rc::new(|| {}));
     let frame = || {

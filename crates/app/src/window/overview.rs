@@ -1,6 +1,6 @@
 //! All slides of a document as small pictures, with what is written on them.
 use super::*;
-use quire_core::{
+use opennote_core::{
     deck::{self, Part, Slide},
     ink::PX,
 };

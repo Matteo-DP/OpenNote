@@ -1,6 +1,6 @@
 //! What the server keeps: the latest state of every record, numbered in the
 //! order of arrival, and the devices that may connect.
-use quire_core::{
+use opennote_core::{
     Error, Result,
     records::{Kind, Record},
     wire::{Done, Hello, News, Put, VERSION},
@@ -38,7 +38,7 @@ fn random() -> Result<String> {
     Ok(hex(&b))
 }
 fn now() -> i64 {
-    quire_core::store::now()
+    opennote_core::store::now()
 }
 
 fn record(r: &Row) -> rusqlite::Result<Record> {
@@ -76,7 +76,7 @@ impl Db {
         std::fs::create_dir_all(dir)?;
         #[cfg(unix)]
         std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-        let db = Connection::open(dir.join("quire.db"))?;
+        let db = Connection::open(dir.join("opennote.db"))?;
         db.busy_timeout(std::time::Duration::from_secs(10))?;
         // FULL: what a client was told to be safe has to survive a power cut.
         // SQLite does not wait for others when it changes the mode of a new
@@ -231,7 +231,7 @@ impl Db {
         std::fs::create_dir_all(to)?;
         #[cfg(unix)]
         std::fs::set_permissions(to, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-        let (new, done) = (to.join("quire.db.new"), to.join("quire.db"));
+        let (new, done) = (to.join("opennote.db.new"), to.join("opennote.db"));
         let _ = std::fs::remove_file(&new);
         self.db.execute("VACUUM INTO ?1", [new.to_string_lossy()])?;
         // Another name, so that clients compare everything if this is ever

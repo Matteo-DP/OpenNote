@@ -8,7 +8,7 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 | Paragraphs, headings, lists and tables can be replaced; nothing can be deleted | doc |
 | Text keeps font, size, colour, background, bold, italic, underline, strike, sub- and superscript, and alignment | doc |
 | Colours can come back as names (`red`), and properties in another order | doc |
-| Indentation of text outside lists is not in the documentation, so Quire does not offer it | doc |
+| Indentation of text outside lists is not in the documentation, so OpenNote does not offer it | doc |
 | 38 kinds of note tags; custom ones are not supported; `definition` comes back as `remember-for-later` | doc |
 | Generated ids may change after an update | doc |
 | `$expand` works two levels deep; three gives error 400 | live |
@@ -26,8 +26,8 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 
 InkML coordinates are in himetric (0.01 mm) from the top left of the page: 96 / 2540 pixels each.
 
-To check again, run `quire --ink-check` or `quire --pdf-check` (each creates one test page) or
-`cargo run -p quire-core --example diagnose` (read only; prints counts, never content).
+To check again, run `opennote --ink-check` or `opennote --pdf-check` (each creates one test page) or
+`cargo run -p opennote-core --example diagnose` (read only; prints counts, never content).
 
 Sources: [update a page](https://learn.microsoft.com/graph/onenote-update-page),
 [limits](https://learn.microsoft.com/graph/throttling-limits),

@@ -2,7 +2,7 @@
 //! The service has no place for these, so they stay on this computer.
 use super::*;
 use crate::sheet::{LINES, Sheet};
-use quire_core::templates::TEMPLATES;
+use opennote_core::templates::TEMPLATES;
 
 pub(super) const PAPERS: [(&str, &str); 7] = [
     ("", "None"),
@@ -230,7 +230,7 @@ impl Ui {
 
     pub(super) fn new_from_template(self: &Rc<Self>, name: &str) {
         let (doc, lines) = match TEMPLATES.iter().find(|t| t.0 == name) {
-            Some((_, lines, content)) => (Some(quire_core::templates::page(content)), lines.to_string()),
+            Some((_, lines, content)) => (Some(opennote_core::templates::page(content)), lines.to_string()),
             None => (self.store.borrow().page(name).ok().flatten(), String::new()),
         };
         let section = self.section_here();

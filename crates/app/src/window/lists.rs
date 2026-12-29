@@ -134,7 +134,7 @@ impl Ui {
         self.book_place.set_css_classes(if is_own(open) { &["place", "own"] } else { &["place"] });
         self.books.set_tooltip_text(Some(match (open.is_empty(), is_own(open)) {
             (true, _) => "Switch notebook",
-            (_, true) => "This notebook is in Quire: on this computer, and on your own server if you use one",
+            (_, true) => "This notebook is in OpenNote: on this computer, and on your own server if you use one",
             (_, false) => "This notebook is in OneNote, with your Microsoft account",
         }));
         self.books.set_menu_model(Some(&menu));
@@ -257,7 +257,7 @@ impl Ui {
         });
         let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
         // On a slide, its text is all there is to go by.
-        let on = |s: &quire_core::deck::Slide| {
+        let on = |s: &opennote_core::deck::Slide| {
             let t = s.text.to_lowercase();
             words.iter().any(|w| t.contains(&w.to_lowercase()))
         };
@@ -302,7 +302,7 @@ impl Ui {
             hits.into_iter()
                 .map(|h| {
                     let place = if mixed { own::place(&h.section) } else { "" };
-                    let past = h.id.starts_with(quire_core::store::PAST);
+                    let past = h.id.starts_with(opennote_core::store::PAST);
                     let snippet = if past { notes::day(h.snippet.parse().unwrap_or(0)) } else { h.snippet };
                     PageRow { id: h.id, title: h.title, snippet, level: 0, place }
                 })

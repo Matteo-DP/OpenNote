@@ -599,7 +599,7 @@ impl Ui {
         self.show_pens();
     }
 
-    /// Everything as it was when Quire was new.
+    /// Everything as it was when OpenNote was new.
     pub(super) fn reset_custom(self: &Rc<Self>) {
         self.prefs.clear("ui:");
         self.prefs.clear("hide:");

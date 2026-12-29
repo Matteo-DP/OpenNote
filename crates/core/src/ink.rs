@@ -7,7 +7,7 @@ use std::{collections::HashMap, fmt::Write};
 pub const PX: f32 = 96.0 / 2540.0;
 pub const FULL: u16 = 32767;
 /// Separates page HTML from InkML where both are stored as one string.
-pub const MARK: &str = "\n<!--quire:inkml-->\n";
+pub const MARK: &str = "\n<!--opennote:inkml-->\n";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {

@@ -1,7 +1,7 @@
 //! Notebooks of our own, which are kept here and on the user's own server, and
 //! not in OneNote: making, renaming, moving and deleting them, and connecting.
 use super::*;
-use quire_core::{
+use opennote_core::{
     auth::Tokens,
     doc::LOCAL_FILE,
     onenote::Imported,
@@ -14,7 +14,7 @@ const LONGEST: usize = 200;
 
 /// Which of the two an id belongs to, as shown to the user.
 pub(super) fn place(id: &str) -> &'static str {
-    if is_own(id) { "Quire" } else { "OneNote" }
+    if is_own(id) { "OpenNote" } else { "OneNote" }
 }
 
 /// A menu of notebooks under a heading for each place, ours first.
@@ -24,7 +24,7 @@ pub(super) fn by_place(books: &[&Node], add: impl Fn(&gio::Menu, &Node)) -> gio:
         let part = gio::Menu::new();
         books.iter().filter(|b| is_own(&b.id) == ours).for_each(|b| add(&part, b));
         if part.n_items() > 0 {
-            all.append_section(Some(if ours { "In Quire" } else { "In OneNote" }), &part);
+            all.append_section(Some(if ours { "In OpenNote" } else { "In OneNote" }), &part);
         }
     }
     all
@@ -47,14 +47,14 @@ impl Ui {
     pub(super) fn start_own(&self) {
         let Some(address) = self.server_address() else { return };
         let Some(token) = self.server_token().load() else {
-            return self.say("Connect your Quire server again from the menu");
+            return self.say("Connect your OpenNote server again from the menu");
         };
         if let Err(e) = self.run_own(&address, &token) {
             self.say(&e.to_string());
         }
     }
 
-    pub(super) fn run_own(&self, address: &str, token: &str) -> quire_core::Result<()> {
+    pub(super) fn run_own(&self, address: &str, token: &str) -> opennote_core::Result<()> {
         let tx = self.events.clone();
         let notify = Arc::new(move |e| drop(tx.send_blocking(e)));
         // The one before stops first.
@@ -66,11 +66,11 @@ impl Ui {
 
     pub(super) fn server_dialog(self: &Rc<Self>) {
         if self.opts.demo || self.opts.bulk > 0 {
-            return self.say("Start Quire without --demo to connect a server");
+            return self.say("Start OpenNote without --demo to connect a server");
         }
         let address = self.server_address().unwrap_or_default();
-        let fields = [("Address of your Quire server", address.as_str()), ("Token of this device", "")];
-        self.form("Connect Quire server", &fields, "Connect", |ui, v| ui.connect_server(&v[0], &v[1]));
+        let fields = [("Address of your OpenNote server", address.as_str()), ("Token of this device", "")];
+        self.form("Connect OpenNote server", &fields, "Connect", |ui, v| ui.connect_server(&v[0], &v[1]));
     }
 
     /// Returns false when the dialog has to stay.
@@ -78,7 +78,7 @@ impl Ui {
         let link = match good_address(address).and_then(|a| Ok((Link::new(&a, token)?, a))) {
             Ok(l) if !token.trim().is_empty() => l,
             Ok(_) => {
-                self.say("Make a token on the server: quire-server device add NAME");
+                self.say("Make a token on the server: opennote-server device add NAME");
                 return false;
             }
             Err(e) => {
@@ -102,7 +102,7 @@ impl Ui {
                         .and_then(|_| ui.run_own(&address, &token));
                     ui.say(&kept.map_or_else(|e| e.to_string(), |_| "Connected to your server".into()));
                 }
-                Ok(Err(quire_core::Error::SignedOut)) => ui.say("The server does not know this token"),
+                Ok(Err(opennote_core::Error::SignedOut)) => ui.say("The server does not know this token"),
                 Ok(Err(e)) => ui.say(&format!("Not connected: {e}")),
                 Err(_) => ui.say("Not connected"),
             }
@@ -149,7 +149,7 @@ impl Ui {
         let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
         let label = |t: &str| gtk::Label::builder().label(t).xalign(0.0).css_classes(["dim-label"]).build();
         let name = gtk::Entry::builder().activates_default(true).hexpand(true).build();
-        let place = gtk::DropDown::from_strings(&["Quire: this computer and your own server", "OneNote"]);
+        let place = gtk::DropDown::from_strings(&["OpenNote: this computer and your own server", "OneNote"]);
         col.append(&label("Name"));
         col.append(&name);
         col.append(&label("Keep it in"));
@@ -206,7 +206,7 @@ impl Ui {
         let m = gio::Menu::new();
         let put = |label: &str, what: &str| m.append(Some(label), Some(&format!("win.node::{start}{what}")));
         if !is_own(id) {
-            put("Copy to Quire", "copy");
+            put("Copy to OpenNote", "copy");
             return m;
         }
         put("Rename…", "rename");
@@ -252,7 +252,7 @@ impl Ui {
             }
             "delete" => self.ask(
                 &format!("Delete “{}” and everything in it?", node.name),
-                "It is deleted on all your devices. Quire keeps the pages on this computer for 60 days, \
+                "It is deleted on all your devices. OpenNote keeps the pages on this computer for 60 days, \
                  under Deleted pages in the notebook menu.",
                 "Delete",
                 |ui| {
@@ -340,7 +340,7 @@ impl Ui {
         let r = self.store.borrow().want_copy(&n.id);
         match r {
             Ok(()) => {
-                self.say(&format!("Copying “{}” to a notebook in Quire…", n.name));
+                self.say(&format!("Copying “{}” to a notebook in OpenNote…", n.name));
                 self.send(Cmd::Copy);
             }
             Err(e) => self.say(&e.to_string()),

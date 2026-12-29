@@ -14,7 +14,7 @@ use axum::{
 };
 use db::{Db, file_path, hex};
 use futures_util::StreamExt;
-use quire_core::{Error, wire};
+use opennote_core::{Error, wire};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -45,7 +45,7 @@ impl From<Error> for Failed {
         match e {
             Error::Http(code, m) => Failed(StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_REQUEST), m),
             e => {
-                eprintln!("quire-server: {e}");
+                eprintln!("opennote-server: {e}");
                 Failed(StatusCode::INTERNAL_SERVER_ERROR, "the server could not do this".into())
             }
         }
@@ -62,7 +62,7 @@ impl App {
     /// Use the database, away from the threads that serve connections.
     async fn with<T: Send + 'static>(
         &self,
-        f: impl FnOnce(&mut Db) -> quire_core::Result<T> + Send + 'static,
+        f: impl FnOnce(&mut Db) -> opennote_core::Result<T> + Send + 'static,
     ) -> Reply<T> {
         let db = self.db.clone();
         let r = tokio::task::spawn_blocking(move || f(&mut db.lock().unwrap_or_else(|e| e.into_inner()))).await;
@@ -142,7 +142,7 @@ async fn keep_file(State(app): State<App>, At(name): At<String>, mut r: Request)
         return Ok(StatusCode::OK);
     }
     tokio::fs::create_dir_all(path.parent().unwrap()).await?;
-    let part = Part(path.with_extension(format!("{}.part", quire_core::doc::fresh_id(""))));
+    let part = Part(path.with_extension(format!("{}.part", opennote_core::doc::fresh_id(""))));
     let mut f = tokio::fs::File::create(&part.0).await?;
     let (mut hash, mut size) = (Sha256::new(), 0);
     let mut body = std::mem::take(r.body_mut()).into_data_stream();
@@ -164,7 +164,7 @@ async fn keep_file(State(app): State<App>, At(name): At<String>, mut r: Request)
 }
 
 /// Everything the server answers, for the data in `dir`.
-pub fn router(dir: &Path) -> quire_core::Result<Router> {
+pub fn router(dir: &Path) -> opennote_core::Result<Router> {
     let db = Db::open(dir)?;
     let last = Arc::new(watch::channel(db.last()?).0);
     let app = App { db: Arc::new(Mutex::new(db)), dir: dir.into(), last };
@@ -182,6 +182,6 @@ pub fn router(dir: &Path) -> quire_core::Result<Router> {
 }
 
 /// Serve until the process ends.
-pub async fn serve(listener: tokio::net::TcpListener, dir: &Path) -> quire_core::Result<()> {
+pub async fn serve(listener: tokio::net::TcpListener, dir: &Path) -> opennote_core::Result<()> {
     Ok(axum::serve(listener, router(dir)?).await?)
 }

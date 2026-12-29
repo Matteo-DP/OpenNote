@@ -64,7 +64,7 @@ fn marks(line: &str) -> String {
 impl Ui {
     pub(super) fn open_reader(self: &Rc<Self>) -> Option<gtk::Window> {
         let d = self.current()?;
-        let text = quire_core::export::to_text(&Doc { ink: vec![], ..d.clone() });
+        let text = opennote_core::export::to_text(&Doc { ink: vec![], ..d.clone() });
         if d.plain().trim().is_empty() {
             self.say("This page has no typed text to read");
             return None;
