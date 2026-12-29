@@ -13,11 +13,7 @@ pub(super) enum Part {
 }
 
 pub(super) fn new_id() -> String {
-    thread_local!(static N: Cell<u64> = Cell::new(glib::real_time() as u64));
-    N.with(|n| {
-        n.set(n.get() + 1);
-        format!("new:b{:x}", n.get())
-    })
+    opennote_core::doc::fresh_id("new:b")
 }
 
 pub(super) fn text_unit(l: Line) -> Unit {

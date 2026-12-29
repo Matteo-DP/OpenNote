@@ -6,6 +6,9 @@
 |---|---|
 | HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
 | Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service |
+| Records, places in a list, conflicts, own notebooks in the store | unit tests in `crates/core/src` |
+| Own notebooks and OneNote stay apart; copying between them | `crates/core/tests/sync.rs` |
+| Several devices with the real server: random edits, lost replies, tokens, files, backup, delay | `crates/server/tests/devices.rs` |
 | Editor, handwriting layer, window | `opennote --self-test`, run headless by `crates/app/tests/ui.rs` |
 | Speed | `cargo run --release -p opennote-core --example bench`, and `opennote --bulk 5000 --timing` |
 

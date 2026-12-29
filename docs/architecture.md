@@ -14,9 +14,16 @@
       deck.rs     finding slides, and the pages of one document
       onenote.rs  importing notebooks from OneNote files
       pdf.rs      importing PDFs, with poppler in separate processes
-      sync.rs     the two background threads
+      sync.rs     the background threads for OneNote
       fetch.rs    the queue of downloads
+      records.rs  pages of our own as small records: comparing, composing, conflicts
+      order.rs    places in a list that several devices change
+      store/own.rs  those records in the store
+      own_sync.rs the threads for our own server; wire.rs is what is sent
+      adopt.rs    copying notebooks from OneNote to our own
+      event.rs    what the threads tell the interface
       demo.rs     sample notebook and generated data
+    crates/server the server for our own notebooks; db.rs is what it stores
     crates/app    the GTK 4 interface
       editor.rs   one text outline; table.rs is a table in it, with an outline per cell
       ink.rs      the handwriting layer
@@ -67,6 +74,28 @@ time than were sent, the next steps are smaller.
 
 What cannot follow in steps is handwriting. Only if that is too much, or with over 150 pictures, a page is cut between its
 blocks into several (`split.rs`); handwriting stays with the slide it is on.
+
+## Notebooks of our own
+
+Their ids start with `own:`. They share the tables `nodes`, `pages` and `search` with the notebooks in OneNote, so lists and
+search need not know the difference, but their pages are kept in `records`: one row for each box, paragraph and stroke.
+Saving compares the page with what it was before (`records::diff`) and writes only the rows that differ. Each row has
+the state the server last had, and whether ours still has to be sent.
+
+**The two kinds never mix.** Every query that serves Graph leaves out `own:`, and signing out of Microsoft keeps them;
+a test in `tests/sync.rs` runs all of it and looks for requests that should not be there. The interface sends each
+command to the right side (`Ui::send`).
+
+One thread sends changes, one has a request open for news, and others fetch files. What arrives is merged row by row
+in `Store::received`; the rules are in [sync.md](sync.md). If only handwriting on the open page changed, it joins what is
+on screen (`InkLayer::take_in`), also in the steps to undo, so undoing takes back only what was written here. Other
+changes load the page again, but never during a stroke.
+
+`adopt.rs` copies from OneNote. It remembers what every section and page became, so it goes on after a restart. Whatever
+cannot be copied is named in the report, and leaves a line of text in its place.
+
+Without its feature `desktop`, `opennote-core` has no sign-in, Graph or PDF import, because these start other programs. The
+server uses it that way, and an app on a tablet can.
 
 ## Documents, one slide at a time
 

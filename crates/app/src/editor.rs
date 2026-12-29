@@ -92,11 +92,7 @@ impl Hooks {
 }
 
 fn new_id() -> String {
-    thread_local!(static N: Cell<u64> = Cell::new(glib::real_time() as u64));
-    N.with(|n| {
-        n.set(n.get() + 1);
-        format!("new:{:x}", n.get())
-    })
+    opennote_core::doc::fresh_id("new:")
 }
 
 mod imp {

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Notebooks of your own, beside those in OneNote: no request limit, every stroke saved and sent at once, and sections
+  and pages that can be renamed, reordered and deleted.
+- `opennote-server`, to sync them between your devices through your own machine. Strokes from another device appear while
+  you write.
+- Copy notebooks and sections from OneNote to OpenNote, or import exported files there. The originals stay.
+- A sign beside a notebook's name and in search results: the logo of OneNote, or a laptop for what is on this computer
+  only. Notebooks synced with your own server have none.
+- A logo of its own, in the menu, the README and on the first screen.
+- The boxes for font, size and style are no longer blank when no page is open.
 - Browse, search and edit notebooks offline; edits are merged and sent in the background.
 - Read handwriting, and write it with a pen or the mouse on pages made in OpenNote.
 - Create, copy and delete pages; view pictures and tables; save attachments.

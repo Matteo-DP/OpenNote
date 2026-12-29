@@ -19,6 +19,7 @@ mod media;
 mod near;
 mod notes;
 mod overview;
+mod own;
 mod page;
 mod paths;
 mod pen;
@@ -50,7 +51,7 @@ use opennote_core::{
     doc::*,
     draw::Form,
     graph::Client,
-    store::{Hit, Node, NodeKind, Store},
+    store::{Hit, Node, NodeKind, Store, is_own},
     sync::{self, Cmd, Engine, Event},
 };
 pub use paths::{client_id, data_dir, tenant};
@@ -79,6 +80,8 @@ struct PageRow {
     title: String,
     snippet: String,
     level: u8,
+    /// Where it is kept, in a list that mixes the two.
+    place: Option<own::Home>,
 }
 
 /// What the mouse does on the page. A pen always writes.
@@ -113,6 +116,10 @@ pub struct Ui {
     win: gtk::ApplicationWindow,
     store: RefCell<Store>,
     engine: RefCell<Option<Engine>>,
+    /// Keeps our own notebooks the same as on the server.
+    own: RefCell<Option<opennote_core::own_sync::OwnEngine>>,
+    /// The server said that something is wrong.
+    own_trouble: Cell<bool>,
     dir: PathBuf,
     config: PathBuf,
     cache: PathBuf,
@@ -127,6 +134,8 @@ pub struct Ui {
     notebook: RefCell<String>,
     books: gtk::MenuButton,
     book_name: gtk::Label,
+    /// Says where the open notebook is kept.
+    book_place: gtk::Box,
     section: RefCell<String>,
     listed: RefCell<HashMap<String, Instant>>,
     search: gtk::SearchEntry,
@@ -258,6 +267,10 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
         s.set_gtk_interface_color_scheme(gtk::InterfaceColorScheme::Dark);
     }
     let book_name = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    let book_place = own::sign();
+    let book_title = gtk::Box::builder().spacing(6).build();
+    book_title.append(&book_name);
+    book_title.append(&book_place);
     let ui = Rc::new(Ui {
         win: gtk::ApplicationWindow::builder()
             .application(app)
@@ -267,6 +280,8 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
             .build(),
         store: RefCell::new(store),
         engine: RefCell::default(),
+        own: RefCell::default(),
+        own_trouble: Cell::new(false),
         dir,
         cache,
         events,
@@ -278,12 +293,13 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
         collapsed: RefCell::default(),
         notebook: RefCell::default(),
         books: gtk::MenuButton::builder()
-            .child(&book_name)
+            .child(&book_title)
             .always_show_arrow(true)
             .tooltip_text("Switch notebook")
             .css_classes(["books", "flat"])
             .build(),
         book_name,
+        book_place,
         section: RefCell::default(),
         listed: RefCell::default(),
         search: gtk::SearchEntry::builder().placeholder_text("Search all notes").build(),
@@ -381,13 +397,16 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
         }
     ));
 
+    ui.show_format_now();
     if demo {
         ui.status.set_text("Sample notebook. Nothing is sent anywhere");
     } else if let Some(id) = client_id() {
         ui.start_engine(&id);
     } else {
-        ui.status.set_text("Not connected");
-        ui.empty("Connect a Microsoft account from the menu to see your notebooks.");
+        ui.no_account();
+    }
+    if !demo {
+        ui.start_own();
     }
 
     if ui.prefs.get("dictionary").is_some() {
@@ -435,7 +454,30 @@ impl Ui {
         }
     }
 
+    /// There may still be notebooks of our own.
+    fn no_account(&self) {
+        if self.store.borrow().nodes().is_ok_and(|n| n.is_empty()) {
+            self.welcome("Make a notebook from the menu above the sections, or connect a Microsoft account to see those in OneNote.");
+        }
+    }
+
     fn send(&self, c: Cmd) {
+        let ours = |a: &String| a.starts_with(LOCAL_FILE);
+        // Files of our own pages come from our own server.
+        let c = match (c, &*self.own.borrow()) {
+            (Cmd::Resource(a), own) if ours(&a) => return own.iter().for_each(|o| o.file(a.clone())),
+            (Cmd::Pictures(v), own) => {
+                let (here, there): (Vec<_>, Vec<_>) = v.into_iter().partition(ours);
+                own.iter().for_each(|o| o.pictures(here.clone()));
+                Cmd::Pictures(there)
+            }
+            (Cmd::Open(id) | Cmd::Section(id), _) if is_own(&id) => return,
+            (c @ (Cmd::Push | Cmd::Refresh), Some(own)) => {
+                own.push();
+                c
+            }
+            (c, _) => c,
+        };
         if let Some(e) = &*self.engine.borrow() {
             e.send(c);
         }
@@ -445,6 +487,7 @@ impl Ui {
         match e {
             Event::Tree => {
                 self.load_tree();
+                self.leave_what_is_gone();
                 if self.section.borrow().is_empty() {
                     self.first_section();
                 }
@@ -460,7 +503,7 @@ impl Ui {
                 if open && (self.unsaved() || self.ink().is_some_and(|i| i.busy())) {
                     // Do not swap the page out from under the pen.
                     glib::timeout_add_local_once(
-                        Duration::from_millis(700),
+                        Duration::from_millis(if is_own(&id) { 80 } else { 700 }),
                         glib::clone!(
                             #[weak(rename_to = ui)]
                             self,
@@ -495,6 +538,8 @@ impl Ui {
             }
             Event::Resource { url, path } => self.resource_ready(&url, path),
             Event::Status(s) => self.status.set_text(&s),
+            Event::Server(s) => self.server_says(&s),
+            Event::Copied(i) => self.copied(&i),
             Event::SignedOut => {
                 self.status.set_text("Signed out. Connect your account from the menu");
             }

@@ -9,7 +9,7 @@ use crate::{
     doc::*,
     ink::{FULL, PX, Stroke},
     picture,
-    store::{NewPage, Node, NodeKind, Store, local_id},
+    store::{NewPage, Node, NodeKind, Store, is_own, local_id},
     tags::TAGS,
 };
 use onenote_parser::{
@@ -40,12 +40,15 @@ const NUMBERED: char = '\u{fffd}';
 /// The value for a highlighter in the way a stroke covers others.
 const MASK_PEN: u8 = 9;
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Imported {
     /// The notebook or section that was made.
     pub node: Node,
     pub sections: usize,
     pub pages: usize,
+    pub strokes: usize,
+    /// Pictures and attached files.
+    pub files: usize,
     /// What could not be taken over, for the user to read.
     pub notes: Vec<String>,
 }
@@ -81,7 +84,8 @@ pub fn good_name(name: &str, taken: &[String]) -> String {
 }
 
 /// Import a file. A single section goes into the notebook or group `into`, or
-/// into a notebook of its own when that does not exist.
+/// into a notebook of its own when that does not exist. If `into` starts with
+/// `OWN`, a new notebook is one of our own.
 pub fn import(store: &mut Store, into: &str, file: &Path) -> Result<Imported> {
     let file = std::path::absolute(file)?;
     let mut start = [0u8; 4];
@@ -122,8 +126,16 @@ pub fn import(store: &mut Store, into: &str, file: &Path) -> Result<Imported> {
         return Err(Error::Other(format!("no sections could be read from this notebook{why}")));
     }
     notes.dedup();
-    store.add_tree(&nodes, &pages)?;
-    Ok(Imported { node: nodes[0].clone(), sections, pages: pages.len(), notes })
+    let strokes = pages.iter().map(|p| p.doc.ink.len()).sum();
+    let files = pages.iter().map(|p| p.doc.attachments().len()).sum();
+    let mut node = nodes[0].clone();
+    if is_own(into) {
+        let ids = store.add_own_tree(&nodes, &pages)?;
+        node.id.clone_from(&ids[&node.id]);
+    } else {
+        store.add_tree(&nodes, &pages)?;
+    }
+    Ok(Imported { node, sections, pages: pages.len(), strokes, files, notes })
 }
 
 struct Builder<'a> {
@@ -368,6 +380,7 @@ fn strokes(i: &Ink, (x, y): (f32, f32), out: &mut Vec<Stroke>) {
         let [r, g, b, _] = s.color().unwrap_or(0).to_le_bytes();
         let size = |v: f32| v.round().clamp(1.0, 5000.0) as u32;
         out.push(Stroke {
+            id: String::new(),
             pts,
             width: size(s.width()),
             height: size(s.height()),

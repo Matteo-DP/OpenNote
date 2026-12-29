@@ -52,10 +52,10 @@ impl Ui {
     // ---- menus ----
 
     /// Every section, by notebook, as targets of an action.
-    fn section_choice(&self, action: &str) -> gio::Menu {
+    pub(super) fn section_choice(&self, action: &str) -> gio::Menu {
         let nodes = self.store.borrow().nodes().unwrap_or_default();
-        let all = gio::Menu::new();
-        for b in nodes.iter().filter(|n| n.kind == NodeKind::Notebook) {
+        let books: Vec<_> = nodes.iter().filter(|n| n.kind == NodeKind::Notebook).collect();
+        own::by_place(&books, self.has_server(), |all, b| {
             let m = gio::Menu::new();
             let mut stack = vec![(b, String::new())];
             while let Some((n, path)) = stack.pop() {
@@ -66,19 +66,29 @@ impl Ui {
                 stack.extend(nodes.iter().rev().filter(|k| k.parent == n.id).map(|k| (k, path.clone())));
             }
             all.append_submenu(Some(&b.name.replace('_', "__")), &m);
-        }
-        all
+        })
     }
 
     pub(super) fn page_menu(&self, id: &str) -> gio::Menu {
         if id.starts_with(PAST) {
             return ribbon::menu(&[("Restore", "win.page::restore")]);
         }
-        let m = ribbon::sections(&[&[
-            ("Copy link to page", "win.page::link"),
-            ("Open in the browser", "win.page::browse"),
-            ("Versions", "win.page::versions"),
-        ]]);
+        let m = match is_own(id) {
+            true => ribbon::sections(&[
+                &[("Versions", "win.page::versions")],
+                &[
+                    ("Move up", "win.page::up"),
+                    ("Move down", "win.page::down"),
+                    ("Make subpage", "win.page::sub"),
+                    ("Make a page of its own", "win.page::top"),
+                ],
+            ]),
+            false => ribbon::sections(&[&[
+                ("Copy link to page", "win.page::link"),
+                ("Open in the browser", "win.page::browse"),
+                ("Versions", "win.page::versions"),
+            ]]),
+        };
         let put = gio::Menu::new();
         put.append_submenu(Some("Move to"), &self.section_choice("win.move-page"));
         put.append_submenu(Some("Copy to"), &self.section_choice("win.copy-page"));
@@ -99,6 +109,7 @@ impl Ui {
             look.append_submenu(Some("Colour"), &c);
             m.append_section(None, &look);
         }
+        m.append_section(None, &Self::own_items(&n.id, ""));
         m.append_section(None, &Self::make_menu());
         m
     }
@@ -122,6 +133,8 @@ impl Ui {
             "versions" => self.show_versions(&id),
             "delete" => self.confirm_delete_of(&id),
             "restore" => self.restore(&id),
+            "up" | "down" | "sub" | "top" => self.arrange_page(&id, what),
+            _ if is_own(&id) => self.say("Only pages in OneNote have an address"),
             _ if web().is_empty() => self.say("A page gets its address after it was sent to OneNote. Try again later"),
             "link" => {
                 self.win.clipboard().set_text(&web());
@@ -154,7 +167,8 @@ impl Ui {
     pub(super) fn copy_to(self: &Rc<Self>, section: &str) {
         self.save();
         let id = self.pointed.borrow().clone();
-        let made = self.store.borrow_mut().copy_page(&id, Some(section));
+        let here = |a: &str| Some(sync::cache_path(&self.cache, a)).filter(|p| p.exists());
+        let made = self.store.borrow_mut().copy_page(&id, Some(section), here);
         match made {
             Ok(Some(_)) => {
                 self.load_pages();
@@ -179,6 +193,9 @@ impl Ui {
                 self.load_pages();
                 self.send(Cmd::Push);
                 self.say("Page moved");
+            }
+            Ok(None) if is_own(&id) != is_own(section) => {
+                self.say("Pages are copied between OneNote and OpenNote, not moved: choose Copy to")
             }
             Ok(None) => self.say(
                 "Pages made in OneNote, or still being sent, can only be copied: parts that OpenNote cannot see would be lost",
@@ -215,7 +232,7 @@ impl Ui {
     pub(super) fn make_dialog(self: &Rc<Self>, what: &str) {
         let what = what.strip_prefix("here:").inspect(|_| _ = self.pointed.take()).unwrap_or(what);
         let (kind, title) = match what {
-            "notebook" => (NodeKind::Notebook, "New notebook"),
+            "notebook" => return self.notebook_dialog(),
             "group" => (NodeKind::Group, "New section group"),
             _ => (NodeKind::Section, "New section"),
         };
@@ -224,10 +241,6 @@ impl Ui {
 
     /// Returns false for a name that the service refuses.
     pub(super) fn make_node(self: &Rc<Self>, kind: NodeKind, name: &str) -> bool {
-        if !good_name(name) {
-            self.say("Names have at most 50 characters, without ? * \\ / : < > | & # ' % ~");
-            return false;
-        }
         let nodes = self.store.borrow().nodes().unwrap_or_default();
         let find = |id: &str| nodes.iter().find(|n| n.id == id).cloned();
         // In the group that was right-clicked, or beside the section.
@@ -236,6 +249,13 @@ impl Ui {
             _ => Some(n),
         });
         let parent = near.or_else(|| find(&self.notebook.borrow())).filter(|_| kind != NodeKind::Notebook);
+        if let Some(p) = parent.as_ref().filter(|p| is_own(&p.id)) {
+            return self.make_own(kind, &p.id, name);
+        }
+        if !good_name(name) {
+            self.say("Names have at most 50 characters, without ? * \\ / : < > | & # ' % ~");
+            return false;
+        }
         if parent.is_none() && kind != NodeKind::Notebook {
             self.say("Make a notebook first");
         } else if self.opts.demo || self.opts.bulk > 0 {

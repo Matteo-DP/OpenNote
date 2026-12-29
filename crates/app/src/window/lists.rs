@@ -10,20 +10,24 @@ pub(super) fn fill<T: 'static>(store: &gio::ListStore, rows: Vec<T>) {
     store.splice(0, store.n_items(), &v);
 }
 
-/// A virtualised list whose rows are a title and an optional second line.
+/// A virtualised list whose rows are a title, an optional second line, and
+/// a sign for where it is kept.
 pub(super) fn list(
     sel: &gtk::SingleSelection,
-    bind: impl Fn(&glib::Object, &gtk::Label, &gtk::Label) + 'static,
+    bind: impl Fn(&glib::Object, &gtk::Label, &gtk::Label, &gtk::Box) + 'static,
     menu: impl Fn(glib::Object) -> gio::Menu + 'static,
 ) -> gtk::ListView {
     let f = gtk::SignalListItemFactory::new();
     let menu = Rc::new(menu);
     f.connect_setup(move |_, li| {
         let b = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        for _ in 0..2 {
-            let l = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
-            b.append(&l);
-        }
+        let line = || gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+        let (top, title) = (gtk::Box::builder().spacing(6).build(), line());
+        title.set_hexpand(true);
+        top.append(&title);
+        top.append(&own::sign());
+        b.append(&top);
+        b.append(&line());
         let li = li.downcast_ref::<gtk::ListItem>().unwrap();
         let ask = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
         ask.connect_pressed(glib::clone!(
@@ -45,11 +49,13 @@ pub(super) fn list(
     });
     f.connect_bind(move |_, li| {
         let li = li.downcast_ref::<gtk::ListItem>().unwrap();
-        let a = li.child().and_then(|c| c.first_child()).and_downcast::<gtk::Label>().unwrap();
-        let b = a.next_sibling().and_downcast::<gtk::Label>().unwrap();
+        let top = li.child().and_then(|c| c.first_child()).unwrap();
+        let a = top.first_child().and_downcast::<gtk::Label>().unwrap();
+        let sign = top.last_child().and_downcast::<gtk::Box>().unwrap();
+        let b = top.next_sibling().and_downcast::<gtk::Label>().unwrap();
         b.set_visible(false);
         b.set_css_classes(&["snippet"]);
-        bind(&li.item().unwrap(), &a, &b);
+        bind(&li.item().unwrap(), &a, &b, &sign);
     });
     gtk::ListView::new(Some(sel.clone()), Some(f))
 }
@@ -101,19 +107,22 @@ impl Ui {
 
     /// The switcher above the sections.
     fn show_notebooks(&self, books: &[&Node], open: &str) {
-        let menu = gio::Menu::new();
-        for b in books {
-            let i = gio::MenuItem::new(Some(&b.name.replace('_', "__")), None);
-            i.set_action_and_target_value(Some("win.notebook"), Some(&b.id.to_variant()));
-            menu.append_item(&i);
-        }
+        let synced = self.has_server();
         let menu = {
-            let all = gio::Menu::new();
-            all.append_section(Some("Notebooks"), &menu);
+            let all = own::by_place(books, synced, |m, b| {
+                let i = gio::MenuItem::new(Some(&b.name.replace('_', "__")), None);
+                i.set_action_and_target_value(Some("win.notebook"), Some(&b.id.to_variant()));
+                m.append_item(&i);
+            });
             all.append_section(
                 None,
                 &ribbon::menu(&[("Recent pages", "win.recent"), ("Deleted pages", "win.deleted")]),
             );
+            if !open.is_empty() {
+                let this = gio::Menu::new();
+                this.append_submenu(Some("This notebook"), &Self::own_items(open, "here:"));
+                all.append_section(None, &this);
+            }
             all.append_section(
                 None,
                 &ribbon::menu(&[
@@ -127,6 +136,9 @@ impl Ui {
         };
         let name = books.iter().find(|b| b.id == open).map_or("No notebooks", |b| &b.name);
         self.book_name.set_text(name);
+        let at = (!open.is_empty()).then(|| self.home_of(open));
+        own::show_sign(&self.book_place, at);
+        self.books.set_tooltip_text(Some(at.map_or("Switch notebook", own::Home::tip)));
         self.books.set_menu_model(Some(&menu));
         if let Some(a) = self.win.lookup_action("notebook").and_downcast::<gio::SimpleAction>() {
             a.set_state(&open.to_variant());
@@ -175,7 +187,7 @@ impl Ui {
         let v = notes::sorted(v, &self.prefs.get("sort").unwrap_or_default());
         self.set_pages(
             v.into_iter()
-                .map(|p| PageRow { id: p.id, title: p.title, snippet: String::new(), level: p.level })
+                .map(|p| PageRow { id: p.id, title: p.title, snippet: String::new(), level: p.level, place: None })
                 .collect(),
         );
     }
@@ -284,12 +296,17 @@ impl Ui {
         if hits.is_empty() && self.search.text() == "deleted:" {
             self.say("No pages were deleted here in the last 60 days");
         }
+        // These two lists cover everything, whatever the scope is.
+        let text = self.search.text();
+        let mixed = !text.starts_with("versions:")
+            && (self.query().1.is_empty() || text.starts_with("recent:") || text.starts_with("deleted:"));
         self.set_pages(
             hits.into_iter()
                 .map(|h| {
+                    let place = mixed.then(|| self.home_of(&h.section));
                     let past = h.id.starts_with(opennote_core::store::PAST);
                     let snippet = if past { notes::day(h.snippet.parse().unwrap_or(0)) } else { h.snippet };
-                    PageRow { id: h.id, title: h.title, snippet, level: 0 }
+                    PageRow { id: h.id, title: h.title, snippet, level: 0, place }
                 })
                 .collect(),
         );

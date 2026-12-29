@@ -45,6 +45,8 @@ menubutton.tab { padding: 0; }
 .books > button:hover { background: alpha(#fff, 0.09); }
 .books > button:disabled { color: inherit; opacity: 1; }
 .books > button:disabled arrow { opacity: 0; }
+.place { color: #fff; }
+.place icon { min-width: 17px; min-height: 17px; }
 .sidebar { background: none; }
 .sidebar listview, .pages listview { background: none; }
 .sidebar row, .pages row { border-radius: 4px; margin: 0 4px; padding: var(--row-space) 7px; }

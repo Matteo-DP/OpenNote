@@ -44,7 +44,13 @@ impl Prefs {
     }
     /// Forget everything stored under a prefix, such as `colour:`.
     pub fn clear(&self, prefix: &str) {
-        let keys: Vec<_> = self.map.borrow().keys().filter(|k| k.starts_with(prefix)).cloned().collect();
+        self.clear_but(prefix, "\n");
+    }
+    /// The same, except choices that have to do with `keep`.
+    pub fn clear_but(&self, prefix: &str, keep: &str) {
+        let m = self.map.borrow().clone();
+        let keys = m.iter().filter(|(k, v)| k.starts_with(prefix) && !k.contains(keep) && !v.contains(keep));
+        let keys: Vec<_> = keys.map(|k| k.0.clone()).collect();
         keys.iter().for_each(|k| self.set(k, ""));
     }
 }

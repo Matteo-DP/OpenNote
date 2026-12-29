@@ -43,7 +43,10 @@ impl Ui {
             let Some(id) = page else { return false };
             full = self.store.borrow().links(&id).unwrap_or_default().0;
             if full.is_empty() {
-                self.say("That page gets an address after it was sent to OneNote. Try again later");
+                self.say(match is_own(&id) {
+                    true => "Only pages in OneNote have an address to link to",
+                    false => "That page gets an address after it was sent to OneNote. Try again later",
+                });
                 return false;
             }
         }

@@ -2,6 +2,7 @@
 use super::{lists::row, *};
 use crate::check;
 use crate::ink::Act;
+use opennote_core::ink::Stroke;
 
 /// Let the interface work for a while.
 fn run_for(ms: u64) {
@@ -861,13 +862,18 @@ pub fn run() -> bool {
     // Notebooks from files
     {
         let (book, here, page) = (ui.notebook.borrow().clone(), ui.section.borrow().clone(), open_id(&ui));
-        ui.import_onenote("/nonexistent.one".into());
+        ui.import_onenote("/nonexistent.one".into(), false);
         until(|| ui.status.text().starts_with("Not imported"));
         check!("an import that fails says so", ui.status.text().starts_with("Not imported"), true);
         ui.notebook.borrow_mut().clear();
-        ui.import_onenote(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/files/sample.one").into());
+        ui.import_onenote(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/files/sample.one").into(), false);
         until(|| ui.status.text().starts_with("Imported"));
-        check!("a section file becomes a notebook", ui.status.text(), "Imported 2 pages in 1 section");
+        let said = ui.status.text();
+        check!(
+            "a section file becomes a notebook",
+            said.starts_with("Imported 2 pages in 1 section, 62 pen strokes"),
+            true
+        );
         let (old, section) = (ui.notebook.borrow().clone(), ui.section.borrow().clone());
         check!(
             "which opens",
@@ -906,6 +912,10 @@ pub fn run() -> bool {
         (titles(&ui).len(), ui.store.borrow().page(&id).unwrap().is_none()),
         (n - 1, true)
     );
+
+    if !own_notebooks(&ui) {
+        return false;
+    }
 
     let poppler = std::process::Command::new("pdftoppm").arg("-v").output().is_ok();
     if poppler && !(large_page(&ui) && slides(&ui)) {
@@ -1212,5 +1222,171 @@ fn slides(ui: &Rc<Ui>) -> bool {
     ui.set_size("zoom", 200);
     check!("the start zoom leaves slides fitted", (ui.desk.level(), ui.slides.fit.get()), (z, slides::Fit::Page));
     ui.set_size("zoom", 100);
+    true
+}
+
+/// Take over what is waiting to be sent, as if a server passed it on.
+fn pass_on(from: &mut Store, to: &mut Store, rev: &mut u64) -> opennote_core::store::Touched {
+    let v: Vec<_> = from.outgoing(9999, 1 << 30).unwrap().into_iter().map(|c| c.0).collect();
+    let v: Vec<_> = v
+        .into_iter()
+        .map(|r| {
+            *rev += 1;
+            opennote_core::records::Record { rev: *rev, ..r }
+        })
+        .collect();
+    from.received(&v, None).unwrap();
+    to.received(&v, None).unwrap()
+}
+
+/// Notebooks of our own, and another device that writes in them.
+fn own_notebooks(ui: &Rc<Ui>) -> bool {
+    ui.search.set_text("");
+    check!("a notebook needs a name", ui.make_own(NodeKind::Notebook, "", "  "), false);
+    ui.make_own(NodeKind::Notebook, "", "My notes / 100%");
+    let book = ui.notebook.borrow().clone();
+    let first = ui.section.borrow().clone();
+    check!("it opens with a section", (is_own(&book), sections(ui)), (true, vec!["Notes".to_string()]));
+    let badge = |ui: &Ui| {
+        let b = &ui.book_place;
+        let icon = |w: Option<gtk::Widget>| b.get_visible() && w.unwrap().get_visible();
+        (icon(b.first_child()), icon(b.last_child()), ui.books.tooltip_text().unwrap().to_string())
+    };
+    check!("without a server it is here only", badge(ui), (false, true, "OpenNote, only local".to_string()));
+    let theirs = ui.store.borrow().nodes().unwrap().into_iter().find(|n| n.name == "Home").unwrap().id;
+    ui.choose_notebook(&theirs);
+    check!("or in OneNote", badge(ui), (true, false, "Only on OneNote".to_string()));
+    ui.choose_notebook(&book);
+    let heads = |m: gio::MenuModel| {
+        (0..m.n_items()).filter_map(|i| m.item_attribute_value(i, "label", None)?.get::<String>()).collect::<Vec<_>>()
+    };
+    let here = "In OpenNote, on this computer only";
+    check!("the list says so too", heads(ui.books.menu_model().unwrap()), [here, "In OneNote"]);
+    std::fs::write(ui.config.join("server"), "https://notes.example.org").unwrap();
+    ui.load_tree();
+    check!("with a server there is no sign", badge(ui), (false, false, "Synced with OpenNote".to_string()));
+    check!("notebooks are listed by place", heads(ui.books.menu_model().unwrap()), ["In OpenNote", "In OneNote"]);
+    check!("also to copy a page to", heads(ui.section_choice("win.copy-page").upcast()), ["In OpenNote", "In OneNote"]);
+    std::fs::remove_file(ui.config.join("server")).unwrap();
+    ui.load_tree();
+    ui.pointed.take();
+    ui.make_node(NodeKind::Section, "What? More: this");
+    check!("sections go into it, by any name", sections(ui), ["Notes", "What? More: this"]);
+    ui.node_action("up");
+    *ui.pointed.borrow_mut() = ui.section.borrow().clone();
+    ui.node_action("up");
+    check!("and can be moved", sections(ui), ["What? More: this", "Notes"]);
+    ui.open_section(&first);
+    ui.new_page();
+    let id = open_id(ui);
+    check!("a page of our own takes handwriting", (is_own(&id), ui.may_ink()), (true, true));
+    write(ui, 200.0);
+    let t = Instant::now();
+    until(|| !ui.unsaved());
+    check!("which is saved at once", (stored(ui, &id).ink.len(), t.elapsed().as_millis() < 300), (1, true));
+
+    // The same notebook on another device.
+    let mut other = Store::open(&ui.dir.join("other.db")).unwrap();
+    let mut rev = 0;
+    pass_on(&mut ui.store.borrow_mut(), &mut other, &mut rev);
+    let there = |other: &mut Store, f: &dyn Fn(&mut Doc)| {
+        let was = other.page(&id).unwrap().unwrap();
+        let mut d = was.clone();
+        f(&mut d);
+        other.save_local(&id, &was, &d).unwrap();
+    };
+    let far = Stroke { id: "far".into(), ..stored(ui, &id).ink[0].clone() };
+    there(&mut other, &|d| d.ink.push(far.clone()));
+    pass_on(&mut other, &mut ui.store.borrow_mut(), &mut rev);
+    let layer = ui.ink().unwrap();
+    ui.event(Event::Page(id.clone()));
+    until(|| layer.strokes().len() == 2);
+    check!("a stroke from elsewhere appears", (layer.strokes().len(), ui.ink().as_ref() == Some(&layer)), (2, true));
+    ui.step_history(true);
+    let ids: Vec<_> = layer.strokes().into_iter().map(|s| s.id).collect();
+    check!("undo takes back only what was written here", ids, ["far"]);
+    ui.step_history(false);
+    check!("and redo brings it back", layer.strokes().len(), 2);
+    ui.save();
+    check!("nothing is stored twice", stored(ui, &id).ink.len(), 2);
+
+    // Text, while this page is written on.
+    pass_on(&mut ui.store.borrow_mut(), &mut other, &mut rev);
+    there(&mut other, &|d| {
+        d.title = "From afar".into();
+        d.ink.retain(|s| s.id != "far");
+    });
+    pass_on(&mut other, &mut ui.store.borrow_mut(), &mut rev);
+    write(ui, 300.0);
+    ui.event(Event::Page(id.clone()));
+    until(|| ui.page.borrow().as_ref().is_some_and(|p| p.title.text() == "From afar"));
+    let shown = ui.ink().unwrap().strokes().len();
+    check!("both sides end up on the page", (shown, stored(ui, &id).title.as_str()), (2, "From afar"));
+
+    // Results from both places say which is which.
+    let found = |ui: &Ui| {
+        (0..ui.pages.n_items())
+            .filter_map(|i| row::<PageRow>(ui.pages.item(i)))
+            .map(|r| (r.id, r.place))
+            .collect::<HashMap<_, _>>()
+    };
+    ui.open_page("p1");
+    ui.open_page(&id);
+    ui.set_scope("section");
+    ui.search.set_text("recent:");
+    ui.search_now();
+    until(|| found(ui).get("p1") == Some(&Some(own::Home::OneNote)));
+    check!(
+        "pages in mixed lists say where they are",
+        (found(ui)["p1"], found(ui)[&id]),
+        (Some(own::Home::OneNote), Some(own::Home::Local))
+    );
+    ui.set_scope("all");
+    ui.search.set_text("");
+    ui.search_now();
+    until(|| found(ui).values().all(|p| p.is_none()));
+    check!("those of one section do not", found(ui).values().all(|p| p.is_none()), true);
+
+    // Pages can be arranged, and copied from and to OneNote.
+    ui.new_page();
+    let second = open_id(ui);
+    ui.arrange_page(&second, "up");
+    let listed = |ui: &Ui| {
+        (0..ui.pages.n_items()).filter_map(|i| row::<PageRow>(ui.pages.item(i))).map(|r| r.id).collect::<Vec<_>>()
+    };
+    check!("a page moves up", listed(ui), [second.clone(), id.clone()]);
+    *ui.pointed.borrow_mut() = "p1".into();
+    ui.move_to(&first);
+    check!("pages are not moved out of OneNote", listed(ui).len(), 2);
+    ui.copy_to(&first);
+    check!("but copied", listed(ui).len(), 3);
+
+    // Removed on another device: while it is open, and while it is written on.
+    pass_on(&mut ui.store.borrow_mut(), &mut other, &mut rev);
+    ui.open_page(&id);
+    ui.shown.look.set_text("Heading 1");
+    write(ui, 400.0);
+    other.delete_page(&id).unwrap();
+    pass_on(&mut other, &mut ui.store.borrow_mut(), &mut rev);
+    ui.event(Event::Tree);
+    until(|| !ui.unsaved());
+    check!("a page that is written on stays", (open_id(ui) == id, stored(ui, &id).ink.len()), (true, 3));
+    pass_on(&mut ui.store.borrow_mut(), &mut other, &mut rev);
+    other.delete_page(&id).unwrap();
+    pass_on(&mut other, &mut ui.store.borrow_mut(), &mut rev);
+    ui.event(Event::Tree);
+    check!("another one is closed", open_id(ui), "");
+    // The boxes for font, size and style are never blank, nor from that page.
+    let boxes = |ui: &Ui| ui.shown.texts();
+    check!("without a page the tools show how a new one starts", boxes(ui), ["Calibri", "11", "Normal"]);
+    ui.prefs.set("font", "Georgia");
+    ui.show_format_now();
+    check!("also in a font of your choice", boxes(ui), ["Georgia", "11", "Normal"]);
+    ui.prefs.set("font", "");
+    let fresh = format::Shown::new();
+    check!("and so they do from the start", fresh.texts(), ["Calibri", "11", "Normal"]);
+    ui.delete_node(&book);
+    let left = ui.store.borrow().nodes().unwrap().into_iter().filter(|n| is_own(&n.id)).count();
+    check!("a notebook is deleted with its sections", (left, *ui.section.borrow() == first), (0, false));
     true
 }

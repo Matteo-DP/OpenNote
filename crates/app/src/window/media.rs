@@ -61,7 +61,7 @@ impl Ui {
         for p in paths {
             // These need no page to go on.
             if dropped && opennote_core::onenote::is_onenote(&p) {
-                self.import_onenote(p);
+                self.import_onenote(p, false);
                 continue;
             }
             if self.focus.borrow().is_none() {
@@ -76,7 +76,7 @@ impl Ui {
             }
             let image = mime.starts_with("image/");
             let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-            if !image && size > LIMIT {
+            if !image && size > LIMIT && !self.on_own() {
                 self.say(&format!("{name} is too large: OneNote accepts about 4 MB from other apps"));
                 continue;
             }
@@ -138,7 +138,7 @@ impl Ui {
 
     /// Do something with a file of the page, after downloading it if needed.
     pub(super) fn with_file(self: &Rc<Self>, url: &str, then: impl FnOnce(&Rc<Ui>, &Path) + 'static) {
-        let here = self.store.borrow().local_file(url);
+        let here = self.store.borrow().local_file(url).filter(|p| p.exists());
         match here {
             Some(p) => then(self, &p),
             None => {

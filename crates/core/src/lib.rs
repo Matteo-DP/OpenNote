@@ -1,25 +1,40 @@
 //! Toolkit-independent core: page model, local store, Graph client and sync.
+//!
+//! Without the feature `desktop` it is what an app on a tablet needs: pages,
+//! the store, and our own server. OneNote accounts and importing PDFs start
+//! other programs, which only a desktop has.
 #![forbid(unsafe_code)]
+#[cfg(feature = "desktop")]
+mod adopt;
+#[cfg(feature = "desktop")]
 pub mod auth;
 pub mod deck;
 pub mod demo;
 pub mod doc;
 pub mod draw;
+pub mod event;
 pub mod export;
 mod fetch;
+#[cfg(feature = "desktop")]
 pub mod graph;
 pub mod html;
 pub mod ink;
 pub mod merge;
 pub mod onenote;
+pub mod order;
+pub mod own_sync;
 pub mod paste;
+#[cfg(feature = "desktop")]
 pub mod pdf;
 pub mod picture;
+pub mod records;
 pub mod split;
 pub mod store;
+#[cfg(feature = "desktop")]
 pub mod sync;
 pub mod tags;
 pub mod templates;
+pub mod wire;
 
 pub type Result<T> = std::result::Result<T, Error>;
 

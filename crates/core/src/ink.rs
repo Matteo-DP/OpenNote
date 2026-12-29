@@ -11,6 +11,10 @@ pub const MARK: &str = "\n<!--opennote:inkml-->\n";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
+    /// Names the stroke while it is moved or recoloured. Only notebooks of our
+    /// own need it; the service does not keep it, so it can be empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
     /// x, y in himetric from the page's top left; pressure 0..=32767.
     pub pts: Vec<(i32, i32, u16)>,
     pub width: u32,
@@ -189,6 +193,7 @@ fn format(n: &Node) -> Format {
 
 fn brush(n: &Node) -> Stroke {
     let mut b = Stroke {
+        id: String::new(),
         pts: vec![],
         width: 53,
         height: 53,
@@ -348,6 +353,7 @@ pub(crate) mod tests {
 
     pub fn stroke(x: i32, y: i32) -> Stroke {
         Stroke {
+            id: String::new(),
             pts: vec![(x, y, 9000), (x + 300, y + 200, 20000), (x + 500, y, FULL)],
             width: 70,
             height: 70,

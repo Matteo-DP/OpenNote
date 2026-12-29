@@ -3,6 +3,6 @@ Type=Application
 Name=OpenNote
 Comment=Client for OneNote notebooks
 Exec=opennote
-Icon=accessories-text-editor
+Icon=io.github.nekros.OpenNote
 Categories=Office;
 Keywords=notes;notebook;onenote;

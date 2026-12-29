@@ -100,7 +100,9 @@ pub fn cut(s: &Stroke, a: P, b: P, r: f32) -> Option<Vec<Stroke>> {
         }
     }
     let keep = |v: &Vec<Pt>| !v.is_empty() && (v.len() > 1 || s.pts.len() == 1);
-    Some(out.into_iter().filter(keep).map(|pts| Stroke { pts, ..s.clone() }).collect())
+    // The first piece goes on as the same stroke, the others are new.
+    let id = |n: usize| if n == 0 || s.id.is_empty() { s.id.clone() } else { crate::doc::fresh_id("") };
+    Some(out.into_iter().filter(keep).enumerate().map(|(n, pts)| Stroke { id: id(n), pts, ..s.clone() }).collect())
 }
 
 /// Whether most of a stroke lies inside a loop.
@@ -279,6 +281,7 @@ mod tests {
 
     fn stroke(v: &[P]) -> Stroke {
         Stroke {
+            id: String::new(),
             pts: points(v),
             width: 50,
             height: 50,

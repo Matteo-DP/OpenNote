@@ -14,6 +14,9 @@ the parts those pages do not describe, mainly the Draw and View tabs. The second
 "New version" means the page is written again and checked before the old one goes (see `architecture.md`). It works for
 pages made in OpenNote; for pages made in OneNote, OpenNote offers a copy first.
 
+This list is about notebooks in OneNote. In notebooks of OpenNote's own, nothing needs a new version, and what is marked
+"own ✅" works too.
+
 ## 1. Window
 
 | # | Feature | State | Notes |
@@ -40,14 +43,14 @@ pages made in OpenNote; for pages made in OneNote, OpenNote offers a copy first.
 | 2.3 | New page | ✅ | |
 | 2.4 | New section, section group, notebook | ✅ | Needs a connection |
 | 2.5 | Rename a page | ✅ | By its title |
-| 2.6 | Rename, delete or move a section or notebook | ⛔ | The service has no such call |
+| 2.6 | Rename, delete or move a section or notebook | own ✅ | The service has no such call |
 | 2.7 | Delete a page | ✅ | |
 | 2.8 | Menus on pages and sections (right click) | ✅ | |
 | 2.9 | Copy or move a page to another section | ✅ | Moving works for pages made in OpenNote; pages from OneNote can be copied |
 | 2.10 | Copy a link to a page | ✅ | The address that OneNote gives a page. Such links open here too |
 | 2.11 | Open the page in OneNote or the browser | ✅ | In the browser |
 | 2.12 | Sort pages by name or date° | 🏠 ✅ | Subpages stay with their page |
-| 2.13 | Reorder pages, make a subpage | ⛔ | The service only reports order and level |
+| 2.13 | Reorder pages, make a subpage | own ✅ | The service only reports order and level |
 | 2.14 | Section colours | 🏠 ✅ | Choose your own; OneNote's are not shared |
 | 2.15 | Recent pages° | 🏠 ✅ | Ctrl+Shift+E |
 | 2.16 | Search in all notes, this notebook, this section, this page | ✅ | Choose with the arrow beside the search box |
@@ -156,3 +159,7 @@ pages made in OpenNote; for pages made in OneNote, OpenNote offers a copy first.
 | 8.5 | Sync now | ✅ | |
 | 8.6 | Settings: default font | 🏠 ✅ | Font and size for new pages; lines for all pages are 7.3 |
 | 8.7 | Import notebooks from files | ✅ | `.onepkg`, `.onetoc2` and `.one` |
+| 8.8 | Notebooks of your own, synced through your own server | ✅ | Not in OneNote. See `server.md` |
+| 8.9 | Copy a notebook or section from OneNote to OpenNote | ✅ | The original stays as it is |
+| 8.10 | App for iPad | 🔲 | Needs a plan of its own; `sync.md` describes what it has to speak |
+| 8.11 | See whether a notebook is in OpenNote or OneNote | ✅ | A sign beside its name and in results from all notes: OneNote, only on this computer, or none when synced |

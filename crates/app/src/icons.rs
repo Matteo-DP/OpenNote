@@ -1,6 +1,6 @@
 //! OpenNote's own icons: thin outlines on a 20 by 20 grid, drawn in the text
 //! colour. Kept as SVG path data, so they need no icon theme and stay sharp.
-use gtk::{glib, graphene, gsk, prelude::*, subclass::prelude::*};
+use gtk::{gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
 use std::cell::{Cell, RefCell};
 
 #[rustfmt::skip]
@@ -85,7 +85,20 @@ const ICONS: &[(&str, &str)] = &[
     ("history", "M4 6.5 A6.5 6.5 0 1 1 3.6 11 M4 3 V6.7 H7.7 M10 6.5 V10 L12.5 11.5"),
     ("trash", "M4 5.5 H16 M8 5.5 V3.5 H12 V5.5 M5.5 5.5 L6.3 16.5 H13.7 L14.5 5.5 M8.5 8.5 V13.5 M11.5 8.5 V13.5"),
     ("sync", "M4 9 A6.2 6.2 0 0 1 15.2 6.5 M15.8 3.5 V6.8 H12.5 M16 11 A6.2 6.2 0 0 1 4.8 13.5 M4.2 16.5 V13.2 H7.5"),
+    ("laptop", "M5.5 4.5 H14.5 A1 1 0 0 1 15.5 5.5 V12.5 H4.5 V5.5 A1 1 0 0 1 5.5 4.5 Z M2.8 15.5 H17.2"),
     ("keyboard", "M2.5 5.5 H17.5 V14.5 H2.5 Z M5.5 8.5 H5.6 M8.5 8.5 H8.6 M11.5 8.5 H11.6 M14.5 8.5 H14.6 M6.5 11.8 H13.5"),
+];
+
+/// The logo of OneNote, simplified for small sizes: a notebook with three tabs.
+/// Filled, in colours of its own, from back to front.
+#[rustfmt::skip]
+const ONENOTE: &[(&str, &str)] = &[
+    ("#ca64ea", "M7 2 H16.5 A1.5 1.5 0 0 1 18 3.5 V6 H5.5 V3.5 A1.5 1.5 0 0 1 7 2 Z"),
+    ("#ae4bd5", "M5.5 6 H18 V10 H5.5 Z"),
+    ("#9332bf", "M5.5 10 H18 V14 H5.5 Z"),
+    ("#7719aa", "M5.5 14 H18 V16.5 A1.5 1.5 0 0 1 16.5 18 H7 A1.5 1.5 0 0 1 5.5 16.5 Z"),
+    ("#5b1284", "M3 5 H11 A1 1 0 0 1 12 6 V14 A1 1 0 0 1 11 15 H3 A1 1 0 0 1 2 14 V6 A1 1 0 0 1 3 5 Z"),
+    ("#ffffff", "M4.4 12.9 V7.1 H6 L8.2 10.7 V7.1 H9.6 V12.9 H8 L5.8 9.3 V12.9 Z"),
 ];
 
 mod imp {
@@ -95,6 +108,8 @@ mod imp {
     pub struct Icon {
         pub path: RefCell<Option<gsk::Path>>,
         pub weight: Cell<f32>,
+        /// Drawn instead of the path.
+        pub fills: RefCell<Vec<(gdk::RGBA, gsk::Path)>>,
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Icon {
@@ -112,7 +127,6 @@ mod imp {
             (12, 12, -1, -1)
         }
         fn snapshot(&self, s: &gtk::Snapshot) {
-            let Some(p) = &*self.path.borrow() else { return };
             let w = self.obj();
             let k = w.width().min(w.height()) as f32 / 20.0;
             s.translate(&graphene::Point::new(
@@ -120,6 +134,10 @@ mod imp {
                 (w.height() as f32 - 20.0 * k) / 2.0,
             ));
             s.scale(k, k);
+            for (c, p) in &*self.fills.borrow() {
+                s.append_fill(p, gsk::FillRule::Winding, c);
+            }
+            let Some(p) = &*self.path.borrow() else { return };
             let line = gsk::Stroke::new(self.weight.get());
             line.set_line_cap(gsk::LineCap::Round);
             line.set_line_join(gsk::LineJoin::Round);
@@ -148,6 +166,15 @@ pub fn icon(name: &str) -> Icon {
     i
 }
 
+/// The logo of OneNote.
+pub fn onenote() -> Icon {
+    let i: Icon =
+        glib::Object::builder().property("halign", gtk::Align::Center).property("valign", gtk::Align::Center).build();
+    let part = |(c, d): &(&str, &str)| Some((gdk::RGBA::parse(*c).ok()?, gsk::Path::parse(d).ok()?));
+    *i.imp().fills.borrow_mut() = ONENOTE.iter().filter_map(part).collect();
+    i
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -158,5 +185,10 @@ mod tests {
             let b = gtk::gsk::Path::parse(d).unwrap_or_else(|_| panic!("{name}")).bounds().unwrap();
             assert!(b.x() >= 2.0 && b.y() >= 2.0 && b.x() + b.width() <= 18.5 && b.y() + b.height() <= 18.5, "{name}");
         }
+        assert!(
+            super::ONENOTE
+                .iter()
+                .all(|(c, d)| { gtk::gdk::RGBA::parse(*c).is_ok() && gtk::gsk::Path::parse(d).is_ok() })
+        );
     }
 }

@@ -22,7 +22,16 @@ const PICTURE: &[u8] = include_bytes!("../assets/check.png");
 fn stroke(x: i32, y: i32) -> Stroke {
     let pts =
         (0..60).map(|i| (x + i * 60, y + ((i as f32 / 6.0).sin() * 400.0) as i32, 4000 + i as u16 * 450)).collect();
-    Stroke { pts, width: 70, height: 70, color: "#1D3F8C".into(), transparency: 0, highlighter: false, rect: false }
+    Stroke {
+        id: String::new(),
+        pts,
+        width: 70,
+        height: 70,
+        color: "#1D3F8C".into(),
+        transparency: 0,
+        highlighter: false,
+        rect: false,
+    }
 }
 
 fn read(c: &Client, id: &str, want: usize) -> Result<Vec<Stroke>> {

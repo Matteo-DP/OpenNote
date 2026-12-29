@@ -1,6 +1,7 @@
-# OpenNote
+# <img src="crates/app/assets/io.github.nekros.OpenNote.svg" width="40" alt=""> OpenNote
 
-A fast, native Linux client for OneNote notebooks. Rust, GTK 4, SQLite; no web view.
+A fast, native Linux client for OneNote notebooks, and for notebooks of your own that sync through your own server.
+Rust, GTK 4, SQLite; no web view.
 
 OpenNote is an independent project. It is not made or endorsed by Microsoft; OneNote is a Microsoft trademark.
 
@@ -16,16 +17,40 @@ Microsoft only allows OneNote access through a registered app, so you need a fre
 2. Choose *Accounts in any organizational directory and personal Microsoft accounts*.
 3. Add a redirect URI of type **Mobile and desktop applications**: `http://localhost`.
 4. Under **API permissions**, add the delegated Microsoft Graph permission `Notes.ReadWrite`.
-5. Copy the **Application (client) ID**, start OpenNote, and choose **Connect account…** in the menu.
+5. Copy the **Application (client) ID**, start OpenNote, and choose **Connect Microsoft account…** in the menu.
 
 If the app is registered for one organisation only, also fill in that organisation (its domain or tenant ID) when
 connecting. There is no client secret. A work or school tenant may require an administrator to approve the app.
+
+## Notebooks in OpenNote
+
+When you make a notebook, choose where it lives: in OneNote, or in OpenNote. Beside its name above the sections, a
+notebook in OneNote has the logo of OneNote. One in OpenNote has a laptop while it is on this computer only, and
+nothing once it is synced with your server. Rest the pointer on it for an explanation. Results of a search in all
+notes have the same signs, and the list of notebooks has a group for each. A notebook in OpenNote needs no Microsoft
+account, and Microsoft's limits do not apply to it:
+
+- Each pen stroke and paragraph is saved and sent by itself, at once. There is no waiting for a new version of the page.
+- Any page can be written on, whatever its size, and there is no limit on requests.
+- Notebooks and sections can be renamed, moved and deleted; pages can be reordered and made subpages.
+
+To have these notebooks on several devices, run [your own server](docs/server.md) and choose **Connect OpenNote server…** in the
+menu. Without one they work on this computer, and have a laptop beside their name: there is no other copy, so make
+backups of `~/.local/share/opennote` while OpenNote is closed. OneNote's own apps cannot show them.
+
+**Copy to OpenNote**, when you right-click a notebook or section of OneNote, makes a copy that you can write on. The original is
+not touched, and later changes to either do not reach the other. Pages that are not on this computer yet come through
+Microsoft's request limit, so a large notebook can take hours; it goes on after a restart. At the end OpenNote tells how much
+it copied and what was missing. **Import notebook into OpenNote…** reads an exported file instead, without that limit.
+
+There is no app for iPad yet.
 
 ## Install
 
     cargo build --release
     install -Dm755 target/release/opennote ~/.local/bin/opennote
     install -Dm644 opennote.desktop ~/.local/share/applications/io.github.nekros.OpenNote.desktop
+    install -Dm644 crates/app/assets/io.github.nekros.OpenNote.svg -t ~/.local/share/icons/hicolor/scalable/apps
     sed -i "s|^Exec=opennote|Exec=$HOME/.local/bin/opennote|" ~/.local/share/applications/io.github.nekros.OpenNote.desktop
 
 The last line writes the full path into the menu entry. Without it, menus such as wofi leave OpenNote out when the desktop
@@ -148,6 +173,8 @@ notebooks, so an import that was not meant has to be deleted in OneNote.
 
 ## Limits set by the service
 
+These are for notebooks in OneNote.
+
 - **Handwriting uses a beta interface**; see below.
 - **Paragraphs cannot be deleted**, only emptied, so a deleted paragraph can come back as a blank line.
 - **400 requests an hour per user.** Large notebooks take several hours to download in full the first time. Pages you open go first.
@@ -161,5 +188,7 @@ See the 🔲 lines in [the feature list](docs/features.md).
 
 - [Architecture](docs/architecture.md): how the parts fit together, and the rules that protect notes
 - [What the service does](docs/service.md): Microsoft's limits and undocumented behaviour, with how we know
+- [Your own server](docs/server.md): installing, devices, backup
+- [How own notebooks are synced](docs/sync.md): the protocol, for writing another client
 - [Testing](docs/testing.md): what is covered, how to run it, and what is not covered
 - [Contributing](CONTRIBUTING.md) and [Changelog](CHANGELOG.md)

@@ -7,7 +7,8 @@ fn count(n: usize, what: &str) -> String {
 }
 
 impl Ui {
-    pub(super) fn choose_onenote(self: &Rc<Self>) {
+    /// `own` is for a notebook in OpenNote, whatever is open.
+    pub(super) fn choose_onenote(self: &Rc<Self>, own: bool) {
         let kinds = gtk::FileFilter::new();
         kinds.set_name(Some("OneNote notebooks and sections"));
         ["onepkg", "onetoc2", "one"].iter().for_each(|e| kinds.add_suffix(e));
@@ -20,7 +21,7 @@ impl Ui {
                 self,
                 move |r| {
                     if let Some(p) = r.ok().and_then(|f| f.path()) {
-                        ui.import_onenote(p);
+                        ui.import_onenote(p, own);
                     }
                 }
             ),
@@ -29,12 +30,12 @@ impl Ui {
 
     /// Import without blocking the interface. A single section goes into the
     /// open notebook.
-    pub(super) fn import_onenote(self: &Rc<Self>, file: PathBuf) {
+    pub(super) fn import_onenote(self: &Rc<Self>, file: PathBuf, own: bool) {
         let mut store = match self.store.borrow().sibling() {
             Ok(s) => s,
             Err(e) => return self.say(&e.to_string()),
         };
-        let into = self.notebook.borrow().clone();
+        let into = self.import_into(own);
         self.say("Importing…");
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = ui)]
@@ -55,7 +56,16 @@ impl Ui {
             self.pages_sel.set_selected(0);
         }
         self.send(Cmd::Push);
-        let what = format!("Imported {} in {}", count(i.pages, "page"), count(i.sections, "section"));
+        self.tell_imported("Imported", i);
+    }
+
+    pub(super) fn tell_imported(self: &Rc<Self>, verb: &str, i: &Imported) {
+        let mut what = format!("{verb} {} in {}", count(i.pages, "page"), count(i.sections, "section"));
+        for (n, one) in [(i.strokes, "pen stroke"), (i.files, "attachment")] {
+            if n > 0 {
+                what += &format!(", {}", count(n, one));
+            }
+        }
         if i.notes.is_empty() {
             return self.say(&what);
         }
@@ -66,7 +76,7 @@ impl Ui {
         scroll.set_min_content_height(160);
         scroll.set_min_content_width(420);
         col.append(&scroll);
-        self.dialog("Imported", &col, "Close", |_| true);
+        self.dialog(verb, &col, "Close", |_| true);
     }
 
     /// A section or notebook that was made here has its id on the server now.

@@ -90,6 +90,7 @@ pub fn scribble(rows: i32, seed: i32) -> Vec<Stroke> {
                 })
                 .collect();
             v.push(Stroke {
+                id: String::new(),
                 pts,
                 width: 60,
                 height: 60,
@@ -102,6 +103,7 @@ pub fn scribble(rows: i32, seed: i32) -> Vec<Stroke> {
     }
     let pts = (0..40).map(|i| (1500 + i * 100, 7000, 16000)).collect();
     v.push(Stroke {
+        id: String::new(),
         pts,
         width: 420,
         height: 420,
