@@ -8,6 +8,7 @@
   you write.
 - Copy notebooks and sections from OneNote to OpenNote, or import exported files there. The originals stay.
 - A label beside the notebook's name says whether it is in OpenNote or OneNote; so do menus and search results.
+- A logo of its own, in the menu, the README and on the first screen.
 - The boxes for font, size and style are no longer blank when no page is open.
 - Browse, search and edit notebooks offline; edits are merged and sent in the background.
 - Read handwriting, and write it with a pen or the mouse on pages made in OpenNote.

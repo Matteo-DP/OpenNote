@@ -1,4 +1,4 @@
-# OpenNote
+# <img src="crates/app/assets/io.github.nekros.OpenNote.svg" width="40" alt=""> OpenNote
 
 A fast, native Linux client for OneNote notebooks, and for notebooks of your own that sync through your own server.
 Rust, GTK 4, SQLite; no web view.
@@ -47,6 +47,7 @@ There is no app for iPad yet.
     cargo build --release
     install -Dm755 target/release/opennote ~/.local/bin/opennote
     install -Dm644 opennote.desktop ~/.local/share/applications/io.github.nekros.OpenNote.desktop
+    install -Dm644 crates/app/assets/io.github.nekros.OpenNote.svg -t ~/.local/share/icons/hicolor/scalable/apps
     sed -i "s|^Exec=opennote|Exec=$HOME/.local/bin/opennote|" ~/.local/share/applications/io.github.nekros.OpenNote.desktop
 
 The last line writes the full path into the menu entry. Without it, menus such as wofi leave OpenNote out when the desktop

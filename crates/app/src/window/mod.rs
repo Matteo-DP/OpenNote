@@ -457,7 +457,7 @@ impl Ui {
     /// There may still be notebooks of our own.
     fn no_account(&self) {
         if self.store.borrow().nodes().is_ok_and(|n| n.is_empty()) {
-            self.empty("Make a notebook from the menu above the sections, or connect a Microsoft account to see those in OneNote.");
+            self.welcome("Make a notebook from the menu above the sections, or connect a Microsoft account to see those in OneNote.");
         }
     }
 

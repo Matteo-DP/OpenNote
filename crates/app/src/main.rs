@@ -6,6 +6,7 @@ mod editor_tests;
 mod icons;
 mod ink;
 mod ink_tests;
+mod logo;
 mod paper;
 mod prefs;
 mod sheet;
@@ -46,6 +47,9 @@ impl Default for Options {
         }
     }
 }
+
+/// Also the name of the menu entry and of the icon.
+const ID: &str = "io.github.nekros.OpenNote";
 
 const HELP: &str = "OpenNote, a fast native client for OneNote notebooks
 
@@ -100,7 +104,8 @@ fn main() -> glib::ExitCode {
     }
     // One instance per store; demo windows stand alone.
     let flags = if o.demo || o.bulk > 0 { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
-    let app = gtk::Application::new(Some("io.github.nekros.OpenNote"), flags);
+    let app = gtk::Application::new(Some(ID), flags);
+    app.connect_startup(|_| gtk::Window::set_default_icon_name(ID));
     let o = std::rc::Rc::new(o);
     app.connect_activate(move |app| match app.active_window() {
         Some(w) => w.present(),

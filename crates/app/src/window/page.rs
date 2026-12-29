@@ -23,8 +23,22 @@ impl Ui {
     pub(super) fn empty(&self, text: &str) {
         self.notice.set_visible(false);
         self.past_bar.set_visible(false);
-        self.scroll.set_child(Some(&gtk::Label::builder().label(text).wrap(true).css_classes(["empty"]).build()));
+        self.scroll.set_child(Some(&Self::instead(text)));
         self.show_format_now();
+    }
+
+    fn instead(text: &str) -> gtk::Label {
+        gtk::Label::builder().label(text).wrap(true).css_classes(["empty"]).build()
+    }
+
+    /// The first thing a new user sees.
+    pub(super) fn welcome(&self, text: &str) {
+        self.empty(text);
+        let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(20).build();
+        col.set_valign(gtk::Align::Center);
+        col.append(&crate::logo::logo());
+        col.append(&Self::instead(text));
+        self.scroll.set_child(Some(&col));
     }
 
     pub(super) fn open_id(&self) -> Option<String> {
