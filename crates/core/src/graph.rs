@@ -163,7 +163,7 @@ impl Client {
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_global(Some(Duration::from_secs(90)))
-            .user_agent("quire")
+            .user_agent("opennote")
             .build()
             .into();
         Client {

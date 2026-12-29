@@ -90,7 +90,7 @@ pub fn authorize(authority: &str, client_id: &str, open: impl FnOnce(&str)) -> R
         let query = line.split(' ').nth(1).and_then(|p| p.split_once('?')).map_or("", |p| p.1);
         let get = |k: &str| query.split('&').find_map(|p| p.split_once('=').filter(|p| p.0 == k)).map(|p| decode(p.1));
         let ours = get("state").as_deref() == Some(&state);
-        let text = if ours { "You can close this tab and return to Quire." } else { "Unexpected request." };
+        let text = if ours { "You can close this tab and return to OpenNote." } else { "Unexpected request." };
         let _ = write!(
             s,
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
@@ -107,7 +107,7 @@ pub fn authorize(authority: &str, client_id: &str, open: impl FnOnce(&str)) -> R
     Err(Error::Other("sign-in timed out".into()))
 }
 
-const ATTRS: [&str; 4] = ["application", "quire", "kind", "refresh-token"];
+const ATTRS: [&str; 4] = ["application", "opennote", "kind", "refresh-token"];
 
 /// Where the refresh token is kept: the system keyring, or a private file when
 /// no keyring is running.
@@ -130,7 +130,7 @@ impl Tokens {
 
     fn store_in_keyring(token: &str) -> std::io::Result<bool> {
         let mut c = Command::new("secret-tool")
-            .args(["store", "--label=Quire sign-in"])
+            .args(["store", "--label=OpenNote sign-in"])
             .args(ATTRS)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn tokens_in_a_file_are_private_and_removable() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("quire-token-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opennote-token-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let t = Tokens::file_only(dir.clone());
         assert_eq!(t.load(), None);

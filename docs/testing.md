@@ -6,12 +6,12 @@
 |---|---|
 | HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
 | Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service |
-| Editor, handwriting layer, window | `quire --self-test`, run headless by `crates/app/tests/ui.rs` |
-| Speed | `cargo run --release -p quire-core --example bench`, and `quire --bulk 5000 --timing` |
+| Editor, handwriting layer, window | `opennote --self-test`, run headless by `crates/app/tests/ui.rs` |
+| Speed | `cargo run --release -p opennote-core --example bench`, and `opennote --bulk 5000 --timing` |
 
 To see a change, run actions on the sample notebook and look at the result:
 
-    quire --demo --tab Insert --do insert-table::3x4 --do table::row-below --screenshot out.png
+    opennote --demo --tab Insert --do insert-table::3x4 --do table::row-below --screenshot out.png
 
 Two actions exist only for this: `sample-pdf::30` imports a PDF of 30 pages, and with `--timing`, `measure-slides`
 fills a slide with 6000 strokes and prints how long turning and saving take.

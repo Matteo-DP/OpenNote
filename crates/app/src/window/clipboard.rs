@@ -1,7 +1,7 @@
 //! Cut, copy and paste with formatting. Text goes out as HTML and as plain
 //! text, so it arrives well in other programs too.
 use super::*;
-use quire_core::{html, paste};
+use opennote_core::{html, paste};
 
 pub(super) fn to_html(units: &[Unit]) -> String {
     let mut s = String::from("<meta charset=\"utf-8\">");

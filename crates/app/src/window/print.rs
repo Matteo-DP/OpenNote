@@ -5,7 +5,7 @@
 //! ink remain shapes, not pixels.
 use super::*;
 use gtk::{cairo, gsk};
-use quire_core::export;
+use opennote_core::export;
 use std::path::Path;
 
 /// The open page as a drawing.
@@ -91,7 +91,7 @@ impl Ui {
             c = w.next_sibling();
         }
         for s in ink.strokes() {
-            let (b, px) = (s.bounds(), quire_core::ink::PX);
+            let (b, px) = (s.bounds(), opennote_core::ink::PX);
             spans.push((b.1 as f32 * px, b.3 as f32 * px));
             width = width.max(b.2 as f32 * px);
             height = height.max(b.3 as f32 * px);

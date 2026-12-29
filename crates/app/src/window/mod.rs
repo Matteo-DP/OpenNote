@@ -45,9 +45,7 @@ use crate::{
 };
 use blocks::Part;
 use gtk::{gdk, gio, glib, prelude::*};
-pub use paths::{client_id, data_dir, tenant};
-use paths::{env_dir, private_dir};
-use quire_core::{
+use opennote_core::{
     demo,
     doc::*,
     draw::Form,
@@ -55,6 +53,8 @@ use quire_core::{
     store::{Hit, Node, NodeKind, Store},
     sync::{self, Cmd, Engine, Event},
 };
+pub use paths::{client_id, data_dir, tenant};
+use paths::{env_dir, private_dir};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -207,9 +207,9 @@ pub struct Ui {
 }
 
 /// Open the main window. Sample data and `--bulk` use a store of their own.
-pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<Ui>> {
+pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<Rc<Ui>> {
     let demo = opts.demo || opts.bulk > 0;
-    let tmp = std::env::temp_dir().join(format!("quire-demo-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("opennote-demo-{}", std::process::id()));
     let (dir, config, cache) = if demo {
         (tmp.clone(), tmp.clone(), tmp.join("cache"))
     } else {
@@ -261,7 +261,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
     let ui = Rc::new(Ui {
         win: gtk::ApplicationWindow::builder()
             .application(app)
-            .title("Quire")
+            .title("OpenNote")
             .default_width(1240)
             .default_height(800)
             .build(),

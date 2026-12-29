@@ -1,7 +1,7 @@
 //! The Home tab: formatting tools that show the style at the cursor.
 use super::*;
 use crate::editor::format::{font_of, size_of};
-use quire_core::tags::{TAGS, Tag};
+use opennote_core::tags::{TAGS, Tag};
 use ribbon::{button, choice, drop_down, menu};
 
 const COLOURS: [(&str, &str); 24] = [
@@ -333,7 +333,7 @@ impl Ui {
         ] {
             set(name, on.to_variant());
         }
-        let align = quire_core::html::css(&l.css).find(|d| d.0 == "text-align").map_or("left", |d| d.1);
+        let align = opennote_core::html::css(&l.css).find(|d| d.0 == "text-align").map_or("left", |d| d.1);
         set("align", align.to_variant());
         self.shown.font.set_text(font_of(&s));
         self.shown.size.set_text(&size_of(&s).to_string());

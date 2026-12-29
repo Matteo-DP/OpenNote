@@ -1,9 +1,9 @@
 //! What can be done with handwriting selected by the lasso.
 use super::*;
-use quire_core::{draw, ink as ml, ink::Stroke};
+use opennote_core::{draw, ink as ml, ink::Stroke};
 
-/// Quire's own kind of clipboard content: strokes as InkML.
-pub(super) const INK: &str = "application/x-quire-ink";
+/// OpenNote's own kind of clipboard content: strokes as InkML.
+pub(super) const INK: &str = "application/x-opennote-ink";
 
 pub(super) fn menu() -> gio::Menu {
     let m = ribbon::sections(&[
@@ -88,7 +88,7 @@ impl Ui {
         }
     }
 
-    /// As strokes for Quire, and as a picture for other programs.
+    /// As strokes for OpenNote, and as a picture for other programs.
     fn copy_ink(&self, ink: &InkLayer) {
         let v = ink.picked();
         let mut kinds =

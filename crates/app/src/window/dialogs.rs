@@ -1,6 +1,6 @@
 //! Confirmations and the account dialog.
 use super::*;
-use quire_core::auth::Tokens;
+use opennote_core::auth::Tokens;
 
 impl Ui {
     pub(super) fn ask(self: &Rc<Self>, title: &str, detail: &str, verb: &str, then: fn(&Rc<Ui>)) {
@@ -135,7 +135,7 @@ impl Ui {
         let title = if title.is_empty() { "this page".into() } else { format!("“{title}”") };
         self.ask(
             &format!("Delete {title}?"),
-            "It is also deleted from your Microsoft account. Quire keeps a copy on this computer for 60 days, \
+            "It is also deleted from your Microsoft account. OpenNote keeps a copy on this computer for 60 days, \
              under Deleted pages in the notebook menu.",
             "Delete",
             |ui| {
@@ -171,7 +171,7 @@ impl Ui {
 
     pub(super) fn connect_dialog(self: &Rc<Self>) {
         if self.opts.demo || self.opts.bulk > 0 {
-            self.status.set_text("Start Quire without --demo to connect an account");
+            self.status.set_text("Start OpenNote without --demo to connect an account");
             return;
         }
         let w = gtk::Window::builder()
@@ -190,7 +190,7 @@ impl Ui {
             m(b.upcast_ref(), 18);
         }
         b.append(&gtk::Label::builder()
-            .label("Quire signs in with an app registration that you own. The README lists the steps; it takes a few minutes and is free. Paste its Application (client) ID here.")
+            .label("OpenNote signs in with an app registration that you own. The README lists the steps; it takes a few minutes and is free. Paste its Application (client) ID here.")
             .wrap(true)
             .xalign(0.0)
             .build());

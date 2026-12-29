@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Quire
+Name=OpenNote
 Comment=Client for OneNote notebooks
-Exec=quire
+Exec=opennote
 Icon=accessories-text-editor
 Categories=Office;
 Keywords=notes;notebook;onenote;

@@ -15,7 +15,7 @@ const COLOURS: [(&str, &str, &str); 5] = [
     ("accent", "Accent", "What is chosen, and headings"),
 ];
 
-pub(super) const NORMAL: &str = "Quire";
+pub(super) const NORMAL: &str = "OpenNote";
 #[rustfmt::skip]
 pub(super) const SCHEMES: &[(&str, &str)] = &[
     (NORMAL,     "#1b1b1b #262626 #212121 #1a1a1a #5fc09a"),

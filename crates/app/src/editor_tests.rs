@@ -4,7 +4,7 @@ use crate::editor::{
     format::{font_of, size_of},
 };
 use gtk::{glib, prelude::*};
-use quire_core::{doc::*, html, merge};
+use opennote_core::{doc::*, html, merge};
 use std::rc::Rc;
 
 const BODY: &str = r#"<h1 id="h">Head</h1><p id="p1">Some <span style="font-weight:bold;color:red">bold</span> text<br />two</p>

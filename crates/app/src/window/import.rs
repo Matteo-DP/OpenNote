@@ -1,6 +1,6 @@
 //! Importing notebooks and sections from OneNote's own files.
 use super::*;
-use quire_core::onenote::{self, Imported};
+use opennote_core::onenote::{self, Imported};
 
 fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })

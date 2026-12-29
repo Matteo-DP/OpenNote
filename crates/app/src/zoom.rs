@@ -22,7 +22,7 @@ mod imp {
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Zoom {
-        const NAME: &'static str = "QuireZoom";
+        const NAME: &'static str = "OpenNoteZoom";
         type Type = super::Zoom;
         type ParentType = gtk::Widget;
     }

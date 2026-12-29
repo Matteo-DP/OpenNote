@@ -240,7 +240,7 @@ impl Ui {
         self.ask(
             "Work on a copy of this page?",
             "Microsoft gives other apps no way to add handwriting to a page made in OneNote, or to move things on it. \
-             Quire can make its own copy, with pictures, files and the handwriting it can see. \
+             OpenNote can make its own copy, with pictures, files and the handwriting it can see. \
              The original stays as it is.",
             "Make a copy",
             |ui| {

@@ -2,7 +2,7 @@
 //! handwriting, and with pages that are sent in steps. They work only on pages
 //! they create themselves.
 use crate::window;
-use quire_core::{
+use opennote_core::{
     Error, Result, deck, demo,
     graph::{Client, Priority},
     html,
@@ -42,13 +42,13 @@ fn read(c: &Client, id: &str, want: usize) -> Result<Vec<Stroke>> {
 }
 
 pub fn run() -> Result<()> {
-    let id = window::client_id().ok_or(Error::Other("start Quire and connect your account first".into()))?;
+    let id = window::client_id().ok_or(Error::Other("start OpenNote and connect your account first".into()))?;
     let c = Client::new(&id, &window::tenant(), window::data_dir());
     let nodes = c.nodes(Priority::Interactive)?;
     let sec = nodes.iter().find(|n| n.kind == NodeKind::Section).ok_or(Error::Other("no section found".into()))?;
-    println!("Creating the page \"Quire ink check\" in section \"{}\"", sec.name);
+    println!("Creating the page \"OpenNote ink check\" in section \"{}\"", sec.name);
     let sent = [stroke(2000, 5000), stroke(2000, 7000), stroke(2000, 40000)];
-    let page = "<html><head><title>Quire ink check</title></head><body><p>typed</p><img src=\"name:part0\" width=\"64\" height=\"64\" /></body></html>";
+    let page = "<html><head><title>OpenNote ink check</title></head><body><p>typed</p><img src=\"name:part0\" width=\"64\" height=\"64\" /></body></html>";
     let (id, _) = match c.create(&sec.id, page, &sent, &[PICTURE.to_vec()]) {
         Ok(p) => p,
         Err(e) => {
@@ -92,7 +92,7 @@ pub fn run() -> Result<()> {
 /// Send a PDF with writing as one page, twice: new, and written on again.
 /// Uses a store of its own, so the notes on this computer are not involved.
 pub fn pdf() -> Result<()> {
-    let dir = std::env::temp_dir().join(format!("quire-pdf-check-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("opennote-pdf-check-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let r = send_pdf(&dir);
     let _ = std::fs::remove_dir_all(&dir);
@@ -101,15 +101,15 @@ pub fn pdf() -> Result<()> {
 
 fn send_pdf(dir: &std::path::Path) -> Result<()> {
     const SLIDES: usize = 40;
-    let id = window::client_id().ok_or(Error::Other("start Quire and connect your account first".into()))?;
+    let id = window::client_id().ok_or(Error::Other("start OpenNote and connect your account first".into()))?;
     let client = Arc::new(Client::new(&id, &window::tenant(), window::data_dir()));
     let nodes = client.nodes(Priority::Interactive)?;
     let sec = nodes.iter().find(|n| n.kind == NodeKind::Section).ok_or(Error::Other("no section found".into()))?;
     let mut store = Store::open(&dir.join("check.db"))?;
     store.set_nodes(&nodes)?;
-    let file = dir.join("Quire PDF check.pdf");
+    let file = dir.join("OpenNote PDF check.pdf");
     std::fs::write(&file, demo::pdf(SLIDES))?;
-    println!("Creating the page \"Quire PDF check\" in section \"{}\". This takes a few minutes.", sec.name);
+    println!("Creating the page \"OpenNote PDF check\" in section \"{}\". This takes a few minutes.", sec.name);
     import::import(&mut store, &sec.id, &file)?;
     let mut w = Worker {
         client: client.clone(),
@@ -121,7 +121,7 @@ fn send_pdf(dir: &std::path::Path) -> Result<()> {
         sending: Default::default(),
     };
     let ours = |w: &Worker| -> Result<Option<String>> {
-        Ok(w.store.pages(&sec.id)?.into_iter().find(|p| p.title == "Quire PDF check").map(|p| p.id))
+        Ok(w.store.pages(&sec.id)?.into_iter().find(|p| p.title == "OpenNote PDF check").map(|p| p.id))
     };
     for (n, what) in ["a PDF as one page", "writing on it"].into_iter().enumerate() {
         let id = ours(&w)?.ok_or(Error::Other("the page is gone".into()))?;
@@ -158,7 +158,7 @@ fn send_pdf(dir: &std::path::Path) -> Result<()> {
             println!("   {e}");
         }
         if w.store.pending_count()? > 0 {
-            println!("   Not finished. Please report this. Delete the page \"Quire PDF check\" in OneNote.");
+            println!("   Not finished. Please report this. Delete the page \"OpenNote PDF check\" in OneNote.");
             return Ok(());
         }
     }

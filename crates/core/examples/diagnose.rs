@@ -1,14 +1,14 @@
 //! Read-only: send each request shape and report only status and error text.
-use quire_core::graph::{Client, Priority};
+use opennote_core::graph::{Client, Priority};
 fn main() {
     run();
 }
 fn full_sync(c: Client) {
-    use quire_core::{
+    use opennote_core::{
         store::{NodeKind, Store},
         sync::Worker,
     };
-    let tmp = std::env::temp_dir().join(format!("quire-diagnose-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("opennote-diagnose-{}", std::process::id()));
     std::fs::create_dir(&tmp).unwrap();
     let store = Store::open(&tmp.join("db")).unwrap();
     let mut w = Worker {
@@ -33,7 +33,7 @@ fn full_sync(c: Client) {
                 .iter()
                 .map(|s| s.bounds())
                 .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
-            let px = b.map(|b| [b.0, b.1, b.2, b.3].map(|v| (v as f32 * quire_core::ink::PX) as i32));
+            let px = b.map(|b| [b.0, b.1, b.2, b.3].map(|v| (v as f32 * opennote_core::ink::PX) as i32));
             println!(
                 "page {i}: {} strokes at {px:?} px, {} blocks, hidden content: {}",
                 d.ink.len(),
@@ -47,7 +47,7 @@ fn full_sync(c: Client) {
 }
 fn run() {
     let home = std::env::var("HOME").unwrap();
-    let dir = |v: &str, d: &str| std::env::var(v).unwrap_or(format!("{home}/{d}")) + "/quire";
+    let dir = |v: &str, d: &str| std::env::var(v).unwrap_or(format!("{home}/{d}")) + "/opennote";
     let id = std::fs::read_to_string(dir("XDG_CONFIG_HOME", ".config") + "/client_id").unwrap();
     let c = Client::new(
         id.trim(),
@@ -77,7 +77,7 @@ fn run() {
     show("section groups", "sectionGroups?$expand=sections");
     let Some(s) = show("sections", "sections?$top=1&$select=id") else { return };
     let Some(id) = s["value"][0]["id"].as_str() else { return };
-    let p = format!("sections/{}/pages", quire_core::auth::encode(id));
+    let p = format!("sections/{}/pages", opennote_core::auth::encode(id));
     show("pages, plain", &p);
     show("pages, raw id", &format!("sections/{id}/pages"));
     show("pages, level only", &format!("{p}?pagelevel=true"));
@@ -92,7 +92,7 @@ fn run() {
     let Some(v) = show("one page", &format!("{p}?$top=1&$select=id")) else { return };
     let Some(id) = v["value"][0]["id"].as_str() else { return };
     match c.content(Priority::Interactive, id) {
-        Ok(h) => println!("ok    page content with ink: {} strokes", quire_core::html::parse(&h).ink.len()),
+        Ok(h) => println!("ok    page content with ink: {} strokes", opennote_core::html::parse(&h).ink.len()),
         Err(e) => println!("FAIL  page content with ink: {e}"),
     }
     full_sync(c);

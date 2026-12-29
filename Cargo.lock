@@ -981,6 +981,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "opennote"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "gtk4",
+ "opennote-core",
+]
+
+[[package]]
+name = "opennote-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "getrandom 0.3.4",
+ "image",
+ "onenote_parser",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "typed-path",
+ "ureq",
+]
+
+[[package]]
 name = "pango"
 version = "0.22.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1069,32 +1095,6 @@ name = "pxfm"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
-
-[[package]]
-name = "quire"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "gtk4",
- "quire-core",
-]
-
-[[package]]
-name = "quire-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "getrandom 0.3.4",
- "image",
- "onenote_parser",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "typed-path",
- "ureq",
-]
 
 [[package]]
 name = "quote"

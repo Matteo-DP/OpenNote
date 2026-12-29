@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn choices_are_remembered() {
-        let path = std::env::temp_dir().join(format!("quire-prefs-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("opennote-prefs-{}", std::process::id()));
         let p = Prefs::open(path.clone());
         p.set("a", "x=y\nz");
         assert!(p.flip("light") && p.is("light"));

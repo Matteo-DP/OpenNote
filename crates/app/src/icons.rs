@@ -1,4 +1,4 @@
-//! Quire's own icons: thin outlines on a 20 by 20 grid, drawn in the text
+//! OpenNote's own icons: thin outlines on a 20 by 20 grid, drawn in the text
 //! colour. Kept as SVG path data, so they need no icon theme and stay sharp.
 use gtk::{glib, graphene, gsk, prelude::*, subclass::prelude::*};
 use std::cell::{Cell, RefCell};
@@ -98,7 +98,7 @@ mod imp {
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Icon {
-        const NAME: &'static str = "QuireIcon";
+        const NAME: &'static str = "OpenNoteIcon";
         type Type = super::Icon;
         type ParentType = gtk::Widget;
         fn class_init(c: &mut Self::Class) {

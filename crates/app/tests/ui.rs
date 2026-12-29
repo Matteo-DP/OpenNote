@@ -25,7 +25,7 @@ fn interface_checks_pass() {
         .expect("gtk4-broadwayd is needed for interface tests; it is part of GTK 4");
     let _server = Server(server);
     std::thread::sleep(Duration::from_millis(500));
-    let out = Command::new(env!("CARGO_BIN_EXE_quire"))
+    let out = Command::new(env!("CARGO_BIN_EXE_opennote"))
         .arg("--self-test")
         .env("GDK_BACKEND", "broadway")
         .env("BROADWAY_DISPLAY", &display)

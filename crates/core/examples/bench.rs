@@ -1,5 +1,5 @@
-//! Core timings: `cargo run --release -p quire-core --example bench -- 5000`
-use quire_core::{demo, doc::Doc, html, merge, store::Store};
+//! Core timings: `cargo run --release -p opennote-core --example bench -- 5000`
+use opennote_core::{demo, doc::Doc, html, merge, store::Store};
 use std::{hint::black_box, time::Instant};
 
 fn time(name: &str, n: usize, mut f: impl FnMut(usize)) {
@@ -16,7 +16,7 @@ fn time(name: &str, n: usize, mut f: impl FnMut(usize)) {
 
 fn main() {
     let n: usize = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(5000);
-    let dir = std::env::temp_dir().join(format!("quire-bench-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("opennote-bench-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Store::open(&dir.join("db")).unwrap();
     let t = Instant::now();

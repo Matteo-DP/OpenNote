@@ -317,7 +317,7 @@ pub fn run() -> bool {
         check!("and turned", size(), Some((40.0, 80.0)));
         pick();
         let id = ui.pointed.borrow().clone();
-        ui.change_picture(&id, quire_core::picture::Change::Crop(0.0, 0.0, 1.0, 0.5));
+        ui.change_picture(&id, opennote_core::picture::Change::Crop(0.0, 0.0, 1.0, 0.5));
         until(|| size() == Some((40.0, 40.0)));
         check!("and cropped", size(), Some((40.0, 40.0)));
         pick();
@@ -680,10 +680,14 @@ pub fn run() -> bool {
         check!("unknown schemes are ignored", ui.scheme(), "Sun day");
         ui.customise("colours");
         ui.reset_custom();
-        check!("a reset keeps own schemes", (ui.scheme(), ui.prefs.names("scheme:").len()), ("Quire".to_string(), 1));
+        check!(
+            "a reset keeps own schemes",
+            (ui.scheme(), ui.prefs.names("scheme:").len()),
+            ("OpenNote".to_string(), 1)
+        );
         ui.use_scheme("Sun day");
         ui.delete_scheme();
-        check!("until deleted", (ui.scheme(), ui.prefs.names("scheme:").len()), ("Quire".to_string(), 0));
+        check!("until deleted", (ui.scheme(), ui.prefs.names("scheme:").len()), ("OpenNote".to_string(), 0));
         ui.reset_custom();
         check!(
             "resetting brings everything back",
@@ -1098,11 +1102,11 @@ fn slides(ui: &Rc<Ui>) -> bool {
     write(ui, 700.0);
     // Past the edge of the slide, where nobody could see it
     write(ui, 5000.0);
-    let low = ui.ink().unwrap().strokes().last().unwrap().bounds().3 as f32 * quire_core::ink::PX;
+    let low = ui.ink().unwrap().strokes().last().unwrap().bounds().3 as f32 * opennote_core::ink::PX;
     check!("the pen stays on the slide", low <= 594.0 + 450.5, true);
     ui.step_history(true);
     until(|| !ui.unsaved());
-    let y = stored(ui, &first).ink.last().unwrap().bounds().1 as f32 * quire_core::ink::PX;
+    let y = stored(ui, &first).ink.last().unwrap().bounds().1 as f32 * opennote_core::ink::PX;
     check!("ink is stored at its place on the page", (y - 700.0).abs() < 1.0, true);
     ui.go_to_slide(9);
     ui.step_history(true);
@@ -1192,7 +1196,7 @@ fn slides(ui: &Rc<Ui>) -> bool {
     ui.go_to_slide(3);
     ui.switch_slides(false);
     check!("slides can be turned off", (ui.in_slides(), ui.desk.frame().is_none()), (false, true));
-    let html = quire_core::html::render_page(&stored(ui, &first));
+    let html = opennote_core::html::render_page(&stored(ui, &first));
     check!("other clients get every slide", html.matches("<img").count(), 30);
     ui.open_page("p1");
     ui.open_page(&first);

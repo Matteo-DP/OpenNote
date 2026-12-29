@@ -1,4 +1,4 @@
-//! One searchable list of everything Quire can do, with the shortcuts.
+//! One searchable list of everything OpenNote can do, with the shortcuts.
 use super::*;
 
 /// Group, name, and action.
@@ -115,7 +115,7 @@ pub(super) const COMMANDS: &[(&str, &str, &str)] = &[
     ("View", "Show or hide the toolbar", "win.ribbon"),
     ("View", "Customise sizes, tools and animations", "win.customise"),
     ("View", "Colours of the window", "win.colours"),
-    ("View", "Colours: Quire", "win.scheme::Quire"),
+    ("View", "Colours: OpenNote", "win.scheme::OpenNote"),
     ("View", "Colours: Black", "win.scheme::Black"),
     ("View", "Colours: Graphite", "win.scheme::Graphite"),
     ("View", "Colours: Midnight", "win.scheme::Midnight"),

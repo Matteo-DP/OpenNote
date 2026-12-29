@@ -67,7 +67,7 @@ impl Ui {
     /// Whether this page can be written anew, which moving blocks needs.
     pub(super) fn can_rewrite(&self) -> bool {
         let Some(id) = self.page.borrow().as_ref().map(|p| p.id.clone()) else { return false };
-        !id.starts_with(quire_core::store::PAST)
+        !id.starts_with(opennote_core::store::PAST)
             && (self.opts.demo || self.opts.bulk > 0 || self.store.borrow().can_ink(&id).unwrap_or(false))
     }
 

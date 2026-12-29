@@ -4,7 +4,7 @@
 //! point only redraws the stroke being written.
 use crate::paper;
 use gtk::{gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
-use quire_core::{
+use opennote_core::{
     draw::{self, Form, P},
     ink::{FULL, PX, Stroke},
 };
@@ -138,7 +138,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for InkLayer {
-        const NAME: &'static str = "QuireInkLayer";
+        const NAME: &'static str = "OpenNoteInkLayer";
         type Type = super::InkLayer;
         type ParentType = gtk::Widget;
     }

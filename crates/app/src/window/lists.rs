@@ -247,7 +247,7 @@ impl Ui {
         });
         let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
         // On a slide, its text is all there is to go by.
-        let on = |s: &quire_core::deck::Slide| {
+        let on = |s: &opennote_core::deck::Slide| {
             let t = s.text.to_lowercase();
             words.iter().any(|w| t.contains(&w.to_lowercase()))
         };
@@ -287,7 +287,7 @@ impl Ui {
         self.set_pages(
             hits.into_iter()
                 .map(|h| {
-                    let past = h.id.starts_with(quire_core::store::PAST);
+                    let past = h.id.starts_with(opennote_core::store::PAST);
                     let snippet = if past { notes::day(h.snippet.parse().unwrap_or(0)) } else { h.snippet };
                     PageRow { id: h.id, title: h.title, snippet, level: 0 }
                 })

@@ -26,7 +26,7 @@ mod imp {
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Sheet {
-        const NAME: &'static str = "QuireSheet";
+        const NAME: &'static str = "OpenNoteSheet";
         type Type = super::Sheet;
         type ParentType = gtk::Fixed;
     }

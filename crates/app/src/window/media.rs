@@ -1,6 +1,6 @@
 //! Files, sound and video on the page.
 use super::*;
-use quire_core::picture;
+use opennote_core::picture;
 use std::{
     io::Write,
     path::Path,
@@ -60,7 +60,7 @@ impl Ui {
     pub(super) fn add_files(self: &Rc<Self>, paths: Vec<PathBuf>, dropped: bool) {
         for p in paths {
             // These need no page to go on.
-            if dropped && quire_core::onenote::is_onenote(&p) {
+            if dropped && opennote_core::onenote::is_onenote(&p) {
                 self.import_onenote(p);
                 continue;
             }

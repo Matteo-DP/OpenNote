@@ -3,10 +3,10 @@
 //! The page underneath stays as it is, with all slides below each other. The
 //! desk shows a part of it, so every tool works as on any page, and other
 //! clients see an ordinary printout with writing on it. Earlier versions made
-//! several pages of a long document; `quire_core::deck` finds the others by
+//! several pages of a long document; `opennote_core::deck` finds the others by
 //! their titles.
 use super::*;
-use quire_core::deck::{self, Part, Slide};
+use opennote_core::deck::{self, Part, Slide};
 
 /// How a slide is fitted to the window.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]

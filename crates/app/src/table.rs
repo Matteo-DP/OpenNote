@@ -2,7 +2,7 @@
 //! all text tools work in cells too.
 use crate::editor::{Hooks, Outline};
 use gtk::{glib, prelude::*};
-use quire_core::{
+use opennote_core::{
     doc::*,
     html::{self, css, with_css},
 };
