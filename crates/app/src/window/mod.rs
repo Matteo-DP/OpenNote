@@ -80,6 +80,8 @@ struct PageRow {
     title: String,
     snippet: String,
     level: u8,
+    /// Where it is kept, in a list that mixes the two.
+    place: &'static str,
 }
 
 /// What the mouse does on the page. A pen always writes.
@@ -132,6 +134,8 @@ pub struct Ui {
     notebook: RefCell<String>,
     books: gtk::MenuButton,
     book_name: gtk::Label,
+    /// Says where the open notebook is kept.
+    book_place: gtk::Label,
     section: RefCell<String>,
     listed: RefCell<HashMap<String, Instant>>,
     search: gtk::SearchEntry,
@@ -263,6 +267,10 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         s.set_gtk_interface_color_scheme(gtk::InterfaceColorScheme::Dark);
     }
     let book_name = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    let book_place = gtk::Label::builder().visible(false).valign(gtk::Align::Center).css_classes(["place"]).build();
+    let book_title = gtk::Box::builder().spacing(6).build();
+    book_title.append(&book_name);
+    book_title.append(&book_place);
     let ui = Rc::new(Ui {
         win: gtk::ApplicationWindow::builder()
             .application(app)
@@ -285,12 +293,13 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> quire_core::Result<Rc<
         collapsed: RefCell::default(),
         notebook: RefCell::default(),
         books: gtk::MenuButton::builder()
-            .child(&book_name)
+            .child(&book_title)
             .always_show_arrow(true)
             .tooltip_text("Switch notebook")
             .css_classes(["books", "flat"])
             .build(),
         book_name,
+        book_place,
         section: RefCell::default(),
         listed: RefCell::default(),
         search: gtk::SearchEntry::builder().placeholder_text("Search all notes").build(),

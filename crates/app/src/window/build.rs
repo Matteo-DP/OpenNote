@@ -45,8 +45,9 @@ impl Ui {
                 let r: PageRow = row(Some(o.clone())).unwrap();
                 a.set_margin_start(r.level as i32 * 16);
                 a.set_text(if r.title.is_empty() { "Untitled page" } else { &r.title });
-                b.set_visible(!r.snippet.is_empty());
-                b.set_text(&r.snippet);
+                let parts = [r.place, &r.snippet].into_iter().filter(|s| !s.is_empty());
+                b.set_text(&parts.collect::<Vec<_>>().join(" · "));
+                b.set_visible(!b.text().is_empty());
             },
             {
                 let ui = Rc::downgrade(ui);

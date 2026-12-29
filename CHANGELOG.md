@@ -7,6 +7,7 @@
 - `quire-server`, to sync them between your devices through your own machine. Strokes from another device appear while
   you write.
 - Copy notebooks and sections from OneNote to Quire, or import exported files there. The originals stay.
+- A label beside the notebook's name says whether it is in Quire or OneNote; so do menus and search results.
 - Browse, search and edit notebooks offline; edits are merged and sent in the background.
 - Read handwriting, and write it with a pen or the mouse on pages made in Quire.
 - Create, copy and delete pages; view pictures and tables; save attachments.

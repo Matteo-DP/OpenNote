@@ -12,6 +12,24 @@ use quire_core::{
 /// Longest name of a notebook or section of our own.
 const LONGEST: usize = 200;
 
+/// Which of the two an id belongs to, as shown to the user.
+pub(super) fn place(id: &str) -> &'static str {
+    if is_own(id) { "Quire" } else { "OneNote" }
+}
+
+/// A menu of notebooks under a heading for each place, ours first.
+pub(super) fn by_place(books: &[&Node], add: impl Fn(&gio::Menu, &Node)) -> gio::Menu {
+    let all = gio::Menu::new();
+    for ours in [true, false] {
+        let part = gio::Menu::new();
+        books.iter().filter(|b| is_own(&b.id) == ours).for_each(|b| add(&part, b));
+        if part.n_items() > 0 {
+            all.append_section(Some(if ours { "In Quire" } else { "In OneNote" }), &part);
+        }
+    }
+    all
+}
+
 impl Ui {
     // ---- the server ----
 

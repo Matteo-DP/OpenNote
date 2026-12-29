@@ -162,3 +162,4 @@ This list is about notebooks in OneNote. In notebooks of Quire's own, nothing ne
 | 8.8 | Notebooks of your own, synced through your own server | ✅ | Not in OneNote. See `server.md` |
 | 8.9 | Copy a notebook or section from OneNote to Quire | ✅ | The original stays as it is |
 | 8.10 | App for iPad | 🔲 | Needs a plan of its own; `sync.md` describes what it has to speak |
+| 8.11 | See whether a notebook is in Quire or OneNote | ✅ | Beside its name, in the menus, and in results from all notes |

@@ -101,15 +101,12 @@ impl Ui {
 
     /// The switcher above the sections.
     fn show_notebooks(&self, books: &[&Node], open: &str) {
-        let menu = gio::Menu::new();
-        for b in books {
-            let i = gio::MenuItem::new(Some(&b.name.replace('_', "__")), None);
-            i.set_action_and_target_value(Some("win.notebook"), Some(&b.id.to_variant()));
-            menu.append_item(&i);
-        }
         let menu = {
-            let all = gio::Menu::new();
-            all.append_section(Some("Notebooks"), &menu);
+            let all = own::by_place(books, |m, b| {
+                let i = gio::MenuItem::new(Some(&b.name.replace('_', "__")), None);
+                i.set_action_and_target_value(Some("win.notebook"), Some(&b.id.to_variant()));
+                m.append_item(&i);
+            });
             all.append_section(
                 None,
                 &ribbon::menu(&[("Recent pages", "win.recent"), ("Deleted pages", "win.deleted")]),
@@ -132,6 +129,14 @@ impl Ui {
         };
         let name = books.iter().find(|b| b.id == open).map_or("No notebooks", |b| &b.name);
         self.book_name.set_text(name);
+        self.book_place.set_visible(!open.is_empty());
+        self.book_place.set_text(own::place(open));
+        self.book_place.set_css_classes(if is_own(open) { &["place", "own"] } else { &["place"] });
+        self.books.set_tooltip_text(Some(match (open.is_empty(), is_own(open)) {
+            (true, _) => "Switch notebook",
+            (_, true) => "This notebook is in Quire: on this computer, and on your own server if you use one",
+            (_, false) => "This notebook is in OneNote, with your Microsoft account",
+        }));
         self.books.set_menu_model(Some(&menu));
         if let Some(a) = self.win.lookup_action("notebook").and_downcast::<gio::SimpleAction>() {
             a.set_state(&open.to_variant());
@@ -180,7 +185,7 @@ impl Ui {
         let v = notes::sorted(v, &self.prefs.get("sort").unwrap_or_default());
         self.set_pages(
             v.into_iter()
-                .map(|p| PageRow { id: p.id, title: p.title, snippet: String::new(), level: p.level })
+                .map(|p| PageRow { id: p.id, title: p.title, snippet: String::new(), level: p.level, place: "" })
                 .collect(),
         );
     }
@@ -289,12 +294,17 @@ impl Ui {
         if hits.is_empty() && self.search.text() == "deleted:" {
             self.say("No pages were deleted here in the last 60 days");
         }
+        // These two lists cover everything, whatever the scope is.
+        let text = self.search.text();
+        let mixed = !text.starts_with("versions:")
+            && (self.query().1.is_empty() || text.starts_with("recent:") || text.starts_with("deleted:"));
         self.set_pages(
             hits.into_iter()
                 .map(|h| {
+                    let place = if mixed { own::place(&h.section) } else { "" };
                     let past = h.id.starts_with(quire_core::store::PAST);
                     let snippet = if past { notes::day(h.snippet.parse().unwrap_or(0)) } else { h.snippet };
-                    PageRow { id: h.id, title: h.title, snippet, level: 0 }
+                    PageRow { id: h.id, title: h.title, snippet, level: 0, place }
                 })
                 .collect(),
         );

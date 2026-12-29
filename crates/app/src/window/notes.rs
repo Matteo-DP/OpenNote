@@ -52,10 +52,10 @@ impl Ui {
     // ---- menus ----
 
     /// Every section, by notebook, as targets of an action.
-    fn section_choice(&self, action: &str) -> gio::Menu {
+    pub(super) fn section_choice(&self, action: &str) -> gio::Menu {
         let nodes = self.store.borrow().nodes().unwrap_or_default();
-        let all = gio::Menu::new();
-        for b in nodes.iter().filter(|n| n.kind == NodeKind::Notebook) {
+        let books: Vec<_> = nodes.iter().filter(|n| n.kind == NodeKind::Notebook).collect();
+        own::by_place(&books, |all, b| {
             let m = gio::Menu::new();
             let mut stack = vec![(b, String::new())];
             while let Some((n, path)) = stack.pop() {
@@ -66,8 +66,7 @@ impl Ui {
                 stack.extend(nodes.iter().rev().filter(|k| k.parent == n.id).map(|k| (k, path.clone())));
             }
             all.append_submenu(Some(&b.name.replace('_', "__")), &m);
-        }
-        all
+        })
     }
 
     pub(super) fn page_menu(&self, id: &str) -> gio::Menu {

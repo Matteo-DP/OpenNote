@@ -24,8 +24,9 @@ connecting. There is no client secret. A work or school tenant may require an ad
 
 ## Notebooks in Quire
 
-When you make a notebook, choose where it lives: in OneNote, or in Quire. Both kinds are in the same list, and search covers
-both. A notebook in Quire needs no Microsoft account, and Microsoft's limits do not apply to it:
+When you make a notebook, choose where it lives: in OneNote, or in Quire. The name above the sections has a label that says
+which it is, the list of notebooks has a group for each, and results of a search in all notes say it too. A notebook in
+Quire needs no Microsoft account, and Microsoft's limits do not apply to it:
 
 - Each pen stroke and paragraph is saved and sent by itself, at once. There is no waiting for a new version of the page.
 - Any page can be written on, whatever its size, and there is no limit on requests.
