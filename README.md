@@ -49,7 +49,7 @@ You choose for each notebook where it lives. Unfortunately, there are a lot of l
 | Request limit | None | 400 an hour, set by Microsoft |
 | Opens in OneNote's own apps | No | Yes |
 
-You can copy notebooks from OneNote to OpenNote; there is no automatic sync between the two.
+You can copy notebooks from OneNote to OpenNote. It works without any server too!
 
 ## Building
 
