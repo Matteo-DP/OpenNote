@@ -19,7 +19,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// How long the server may hold a request until there is news, in seconds.
@@ -189,14 +189,24 @@ pub struct Worker {
     pub notify: Notify,
     greeted: Arc<Mutex<Greeted>>,
     live: Arc<AtomicBool>,
-    /// Files the server has for certain.
+    /// Files the server has for certain, and since when we asked. It removes
+    /// those that go unused, so this is not true for ever.
     there: HashSet<String>,
+    checked: Instant,
 }
 
 impl Worker {
     pub fn new(link: Arc<Link>, store: Store, notify: Notify) -> Worker {
         let live = Arc::new(AtomicBool::new(true));
-        Worker { link, store, notify, greeted: Default::default(), live, there: HashSet::new() }
+        Worker {
+            link,
+            store,
+            notify,
+            greeted: Default::default(),
+            live,
+            there: HashSet::new(),
+            checked: Instant::now(),
+        }
     }
 
     fn twin(&self) -> Result<Worker> {
@@ -207,6 +217,7 @@ impl Worker {
             greeted: self.greeted.clone(),
             live: self.live.clone(),
             there: HashSet::new(),
+            checked: Instant::now(),
         })
     }
 
@@ -252,6 +263,10 @@ impl Worker {
 
     /// Send all that changed here. Returns how much that was.
     pub fn push(&mut self) -> Result<usize> {
+        if self.checked.elapsed() > Duration::from_secs(24 * 3600) {
+            self.there.clear();
+            self.checked = Instant::now();
+        }
         let mut n = 0;
         loop {
             let turn = self.greet()?;

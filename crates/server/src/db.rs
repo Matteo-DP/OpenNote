@@ -2,12 +2,17 @@
 //! order of arrival, and the devices that may connect.
 use opennote_core::{
     Error, Result,
+    doc::LOCAL_FILE,
     records::{Kind, Record},
+    store::files_in,
     wire::{Done, Hello, News, Put, VERSION},
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS records(
@@ -17,12 +22,16 @@ CREATE TABLE IF NOT EXISTS records(
 CREATE TABLE IF NOT EXISTS devices(
   name TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, added INTEGER NOT NULL,
   seen INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS unused(name TEXT PRIMARY KEY, since INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS about(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 ";
 const COLUMNS: &str = "page,kind,id,ord,value,gone,rev,at";
 /// Of one answer.
 const MOST_RECORDS: usize = 2000;
 const MOST_BYTES: usize = 8 << 20;
+/// Seconds that a file stays after no page uses it any more. Longer than the
+/// 60 days that devices keep versions and deleted pages, which may need it.
+pub const KEEP_UNUSED: i64 = 90 * 24 * 3600;
 
 pub struct Db {
     db: Connection,
@@ -184,6 +193,66 @@ impl Db {
         Ok(news)
     }
 
+    // ---- files ----
+
+    /// A device asked for this file, or is about to use it: it stays.
+    pub fn wanted(&self, name: &str) -> Result<()> {
+        self.db.prepare_cached("DELETE FROM unused WHERE name=?1")?.execute([name])?;
+        Ok(())
+    }
+
+    /// Remove the files that no page has used for `keep` seconds. Returns how
+    /// many those were.
+    pub fn sweep(&mut self, keep: i64) -> Result<usize> {
+        let now = now();
+        if now < 1_700_000_000 {
+            return Ok(0); // a clock that is not set yet, on a small computer
+        }
+        // Nobody can ask for a file, or start to use one, until this is done.
+        let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut used = HashSet::new();
+        {
+            // Strokes have no files, and are most of the records.
+            let mut st = tx.prepare("SELECT value FROM records WHERE kind<>?1 AND gone=0 AND instr(value,?2)")?;
+            for v in st.query_map(params![Kind::Stroke as u8, LOCAL_FILE], |r| r.get::<_, String>(0))? {
+                used.extend(files_in(&v?).map(String::from));
+            }
+        }
+        let mut there = HashSet::new();
+        for d in std::fs::read_dir(self.dir.join("files")).into_iter().flatten().flatten() {
+            for f in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
+                let name = f.file_name().to_string_lossy().into_owned();
+                if file_path(&self.dir, &name).is_some_and(|p| p == f.path()) {
+                    there.insert(name);
+                }
+            }
+        }
+        for name in there.difference(&used) {
+            tx.prepare_cached("INSERT OR IGNORE INTO unused VALUES(?1,?2)")?.execute(params![name, now])?;
+        }
+        let rows: Vec<(String, i64)> = {
+            let mut st = tx.prepare("SELECT name,since FROM unused")?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut n = 0;
+        for (name, since) in rows {
+            if there.contains(&name) && !used.contains(&name) {
+                if now - since < keep {
+                    continue;
+                }
+                let Some(path) = file_path(&self.dir, &name) else { continue };
+                if let Err(e) = std::fs::remove_file(path) {
+                    eprintln!("opennote-server: the unused file {name} could not be removed: {e}");
+                    continue;
+                }
+                n += 1;
+            }
+            tx.prepare_cached("DELETE FROM unused WHERE name=?1")?.execute([&name])?;
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
     // ---- devices ----
 
     /// Let a device in. Returns its token, which is not kept here.
@@ -248,7 +317,11 @@ impl Db {
                 let Some(target) = file_path(to, &name).filter(|t| !t.exists()) else { continue };
                 std::fs::create_dir_all(target.parent().unwrap())?;
                 let part = target.with_extension("part");
-                std::fs::copy(f.path(), &part)?;
+                match std::fs::copy(f.path(), &part) {
+                    // Swept since the list was read: nothing uses it.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    r => r?,
+                };
                 std::fs::rename(part, target)?;
                 n += 1;
             }

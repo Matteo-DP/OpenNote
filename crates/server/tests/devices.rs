@@ -213,6 +213,37 @@ fn files_come_before_what_needs_them() {
 }
 
 #[test]
+fn files_that_no_page_uses_are_removed_in_the_end() {
+    let dir = folder("sweep");
+    let s = Server::start(dir.0.clone());
+    let (mut a, mut b, _, id) = pair(&s, "sweep");
+    let src = a.w.store.keep_file(b"a picture").unwrap();
+    let name = src.trim_start_matches("opennote:").to_string();
+    let v = View::Image { src: src.clone(), w: 10.0, h: 10.0, alt: String::new() };
+    let unit = Unit { id: fresh_id("new:"), body: Body::Opaque(v) };
+    let (first, again) = (unit.clone(), Unit { id: fresh_id("new:"), ..unit });
+    a.edit(&id, |d| d.items[0].units.push(first));
+    agree(&mut a, &mut b);
+    let there = dir.0.join("files").join(&name[..2]).join(&name);
+    let mut db = Db::open(&dir.0).unwrap();
+    assert_eq!((db.sweep(0).unwrap(), there.exists()), (0, true), "a page uses it");
+    a.edit(&id, |d| drop(d.items[0].units.pop()));
+    agree(&mut a, &mut b);
+    assert_eq!((db.sweep(1).unwrap(), there.exists()), (0, true), "unused from now on");
+    std::thread::sleep(Duration::from_millis(2100));
+    // Asking for it starts the time again.
+    b.w.fetch(&src).unwrap();
+    assert_eq!((db.sweep(1).unwrap(), there.exists()), (0, true), "wanted a moment ago");
+    std::thread::sleep(Duration::from_millis(2100));
+    assert_eq!((db.sweep(1).unwrap(), there.exists()), (1, false));
+    // Needed after all, by a device that still has it.
+    b.edit(&id, |d| d.items[0].units.push(again));
+    agree(&mut a, &mut b);
+    assert_eq!(std::fs::read(&there).unwrap(), b"a picture");
+    assert_eq!((db.sweep(0).unwrap(), there.exists()), (0, true));
+}
+
+#[test]
 fn only_known_devices_get_in() {
     let dir = folder("tokens");
     let s = Server::start(dir.0.clone());

@@ -25,6 +25,8 @@ use tokio::{io::AsyncWriteExt, sync::watch, time::Instant};
 
 /// Largest file, such as an attached recording.
 const LARGEST_FILE: usize = 1 << 30;
+/// How often to look for files that nothing uses.
+const SWEEP: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Clone)]
 struct App {
@@ -120,6 +122,8 @@ async fn news(State(app): State<App>, Query(q): Query<Since>) -> Reply<Response>
 async fn file(State(app): State<App>, At(name): At<String>) -> Reply<Response> {
     let none = || Failed(StatusCode::NOT_FOUND, "no such file".into());
     let path = file_path(&app.dir, &name).ok_or_else(none)?;
+    // First, so that it is not removed between this answer and its use.
+    app.with(move |db| db.wanted(&name)).await?;
     let f = tokio::fs::File::open(path).await.map_err(|_| none())?;
     let size = f.metadata().await?.len();
     let body = Body::from_stream(tokio_util::io::ReaderStream::new(f));
@@ -138,6 +142,8 @@ impl Drop for Part {
 async fn keep_file(State(app): State<App>, At(name): At<String>, mut r: Request) -> Reply<StatusCode> {
     let bad = |m: &str| Failed(StatusCode::BAD_REQUEST, m.into());
     let path = file_path(&app.dir, &name).ok_or_else(|| bad("not the name of a file"))?;
+    let asked = name.clone();
+    app.with(move |db| db.wanted(&asked)).await?;
     if path.exists() {
         return Ok(StatusCode::OK);
     }
@@ -163,25 +169,42 @@ async fn keep_file(State(app): State<App>, At(name): At<String>, mut r: Request)
     Ok(StatusCode::CREATED)
 }
 
-/// Everything the server answers, for the data in `dir`.
-pub fn router(dir: &Path) -> opennote_core::Result<Router> {
+async fn sweeping(app: App) {
+    let mut days = tokio::time::interval(SWEEP);
+    loop {
+        days.tick().await;
+        match app.with(|db| db.sweep(db::KEEP_UNUSED)).await {
+            Ok(0) => {}
+            Ok(n) => println!("opennote-server: removed {n} files that no page used for 90 days"),
+            Err(_) => {} // said already
+        }
+    }
+}
+
+fn app(dir: &Path) -> opennote_core::Result<App> {
     let db = Db::open(dir)?;
     let last = Arc::new(watch::channel(db.last()?).0);
-    let app = App { db: Arc::new(Mutex::new(db)), dir: dir.into(), last };
+    Ok(App { db: Arc::new(Mutex::new(db)), dir: dir.into(), last })
+}
+
+/// Everything the server answers.
+fn router(app: App) -> Router {
     let changes = Router::new()
         .route("/v1/hello", get(hello))
         .route("/v1/changes", get(news).post(push))
         .layer(DefaultBodyLimit::max(wire::MOST_BYTES))
         .layer(tower_http::decompression::RequestDecompressionLayer::new())
         .layer(tower_http::compression::CompressionLayer::new());
-    Ok(Router::new()
+    Router::new()
         .route("/v1/files/{name}", get(file).put(keep_file))
         .merge(changes)
         .layer(middleware::from_fn_with_state(app.clone(), only_devices))
-        .with_state(app))
+        .with_state(app)
 }
 
 /// Serve until the process ends.
 pub async fn serve(listener: tokio::net::TcpListener, dir: &Path) -> opennote_core::Result<()> {
-    Ok(axum::serve(listener, router(dir)?).await?)
+    let app = app(dir)?;
+    tokio::spawn(sweeping(app.clone()));
+    Ok(axum::serve(listener, router(app)).await?)
 }

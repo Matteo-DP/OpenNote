@@ -233,6 +233,13 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
     } else if demo {
         demo::seed(&mut store)?;
     }
+    // Files that no page needs. Now, because no step to undo needs them yet.
+    let sweeper = store.sibling()?;
+    std::thread::spawn(move || {
+        if let Err(e) = sweeper.sweep_files(Duration::from_secs(3600)) {
+            eprintln!("opennote: unused files were not removed: {e}");
+        }
+    });
 
     let css = gtk::CssProvider::new();
     css.load_from_string(include_str!("../style.css"));
