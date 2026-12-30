@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 340" role="img" aria-label="Joke chart with made-up data: OpenNote goes up, OneNote goes down" font-family="Arial, 'Liberation Sans', sans-serif" fill="#fff">
+  <rect width="1000" height="340" fill="#101b33"/>
+  <path d="M40 30V300H960" fill="none" stroke="#5d6985" stroke-width="2"/>
+  <path d="M55 150L160 138L260 168L370 160L470 212L580 204L690 246L770 240L826 271" fill="none" stroke="#a56bd6" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M842 280L814 277L828 254Z" fill="#a56bd6"/>
+  <path d="M55 262L160 226L250 240L360 172L450 188L580 108L670 128L814 50" fill="none" stroke="#2f9e78" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M842 34L815 82L786 30Z" fill="#2f9e78"/>
+  <text x="856" y="62" font-size="20" font-weight="700">OpenNote</text>
+  <text x="856" y="276" font-size="20" font-weight="700">OneNote</text>
+  <text x="960" y="324" text-anchor="end" font-size="13" fill="#b8c2d9">made-up data</text>
+</svg>

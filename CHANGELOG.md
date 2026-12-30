@@ -6,6 +6,7 @@
   and pages that can be renamed, reordered and deleted.
 - `opennote-server`, to sync them between your devices through your own machine. Strokes from another device appear while
   you write.
+- Files that no page uses any more are removed: here when OpenNote starts, on the server after 90 days.
 - Copy notebooks and sections from OneNote to OpenNote, or import exported files there. The originals stay.
 - A sign beside a notebook's name and in search results: the logo of OneNote, or a laptop for what is on this computer
   only. Notebooks synced with your own server have none.

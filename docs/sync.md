@@ -1,7 +1,19 @@
-# How OpenNote's own notebooks are synced
+# Sync with the OpenNote server
 
-For whoever writes another client, such as one for a tablet. Setting up a server is in [server.md](server.md). The types
-are in `crates/core/src/wire.rs` and `records.rs`; a client in Rust can use `opennote-core` without its feature `desktop`.
+How notebooks in OpenNote stay the same on several devices, and the protocol for writing another client. Setting up a server is
+in [server.md](server.md), the stored format in [storage.md](storage.md). OneNote notebooks work differently:
+[onenote-sync.md](onenote-sync.md). A notebook uses one backend, never both, and one app can use both at once.
+
+The types are in `crates/core/src/wire.rs` and `records.rs`. A client in Rust can use `opennote-core` without its feature `desktop`.
+
+## In short
+
+1. An edit is compared with the page before it, and only the records that differ are saved, marked as not sent.
+2. The thread `own-send` sends them at once, up to 500 or 4 MB in a request.
+3. The server gives each a number, `rev`, and wakes the devices that wait for news.
+4. On the other devices the thread `own-news` receives them, merges them record by record, and the open page is updated.
+
+Without a connection, step 1 goes on and the rest waits. Attempts are repeated after 1, 2, 5, 15 and then every 30 seconds.
 
 ## Records
 
@@ -24,6 +36,7 @@ A page is not sent as a whole. It is made of records:
 - What is removed stays as a record with `gone`, so that other devices learn about it.
 - A list is one `unit`. Two devices that change different lines of one list at the same time therefore conflict.
 - Pictures and files are kept apart, and are named `opennote:<sha256>`.
+- What `value` holds for each kind is in [storage.md](storage.md#records).
 
 ## Requests
 
@@ -41,6 +54,17 @@ The answer to a push has one result for each change: its new `rev`, or in `confl
 A push is stored as a whole or not at all. Sending the same again is harmless, so after a lost answer just repeat it.
 Send files before the records that use them.
 
+An answer with news holds up to 2000 records or about 8 MB. If `more` is true, ask again at once from `cursor`. Errors are 400
+for a request that was not understood, 401 for an unknown token, 404 for a missing file and 413 for one over 1 GB.
+
+## What a device remembers
+
+For each record: `rev`, the version both sides last agreed on (`base`), the version that is on its way (`sent`), and whether there
+are newer edits (`dirty`). For the server: its name, and `cursor`, the last number received.
+
+What is on its way is sent again unchanged until the server has answered, also after a restart. If the answer was lost, the
+server finds the same content already there and just returns its number.
+
 If `server` in the hello is not the name seen before, the server was replaced or restored. Then forget all `rev`s, read from
 0, and send what differs.
 
@@ -51,10 +75,14 @@ The server only refuses a change whose `base` is old. The device then decides (`
 | | |
 |---|---|
 | Different strokes or paragraphs | no conflict at all |
-| The same paragraph or table | the server's stays, ours is added after it |
+| The same paragraph, list or table | the server's stays, ours is added after it |
 | Removed on one side, changed on the other | the change stays |
 | The same stroke, place or title | the last to arrive wins |
 | A section was deleted while a page was added to it | the section comes back |
 
-Devices send at once after an edit and always have one request for news open. In the tests a stroke that was saved on
-one device is stored on another about 3 ms later, on one computer. Over the internet, add the delay of the connection.
+Before a conflict is merged, the device keeps its own state of the page as a version.
+
+## Speed
+
+Devices send at once after an edit and always have one request for news open. In the test `live`, with both devices and the
+server on one computer, a stroke saved on one is stored on the other after 1.8 ms (median). Over a network, add its delay.

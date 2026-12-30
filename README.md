@@ -1,17 +1,141 @@
-# <img src="crates/app/assets/io.github.nekros.OpenNote.svg" width="40" alt=""> OpenNote
+<h1 align="center">
+  <img src="crates/app/assets/io.github.nekros.OpenNote.svg" width="50" align="center" alt="">
+  OpenNote
+</h1>
 
-A fast, native Linux client for OneNote notebooks, and for notebooks of your own that sync through your own server.
-Rust, GTK 4, SQLite; no web view.
+<p align="center">
+  <img src="docs/images/stonks.svg" alt="Joke chart with made-up data: OpenNote goes up, OneNote goes down">
+</p>
 
-OpenNote is an independent project. It is not made or endorsed by Microsoft; OneNote is a Microsoft trademark.
+OpenNote is a high-performance notebook application for typing and pen, **designed to be compatible with OneNote**. It's written in rust with GTK 4 and uses SQLite to store notes locally. It works with your existing OneNote notebooks (see [caveats](#caveats)), can sync notes with its own server, or with both at once. **It's lightweight & fast. Very.**
 
-## Try it
 
-    cargo run --release -p opennote -- --demo     # sample notebook, fully offline
+> [!NOTE]
+> We're currently still in beta v0.1. Use at your own risk and expect some rough edges. Feel free to report them. 
 
-## Connect your account
+## Performance
 
-Microsoft only allows OneNote access through a registered app, so you need a free registration:
+| | Median | Slowest |
+|---|---|---|
+| Read a page from a store of 5,000 | 0.03 ms | 0.1 ms (99th percentile) |
+| Open a page: short text, or the sample page with a bit of everything | 2 ms, 15 ms | 2.5 ms, 16 ms |
+| Search 5,000 pages, depending on the words | 3 to 30 ms | 5 to 36 ms |
+| Turn a slide on a page with 6,000 pen strokes | 0.35 ms | 1.6 ms |
+| Save one more stroke on a page with 5,000 strokes ¹ | 2.2 ms | 5.4 ms |
+| A stroke saved on one device is stored on another ² | 1.8 ms | 4.4 ms |
+
+*Measured on a laptop with an Intel i7-1165G7.*
+
+¹ In an OpenNote notebook. A OneNote page is stored whole: with 6,000 strokes a save takes about 60 ms, on a background
+thread. ² Both devices and the server on one computer; add your network's delay.
+
+**The app is one 10 MB program, the server 1.4 MB.**
+
+!!! This speed is local. Microsoft's service is slow and limits requests, and OpenNote cannot change that. A lot of your other frustrations can be solved though.
+
+Uses a negligible amount of RAM.
+
+## OneNote backend, or better
+
+You choose for each notebook where it lives. Unfortunately, there are a lot of limitations imposed by the OneNote API. The performance for multi-device usage is limited by this and subpar to Microsoft by design.
+
+| | OpenNote | OneNote |
+|---|---|---|
+| Notes are kept | On your computer and, if you want, [your own server](docs/server.md) with multi-device sync. | In your Microsoft account, with a copy on your computer |
+| You need | Nothing. for several devices, a server | A Microsoft account and your own free app registration |
+| Handwriting reaches the other side | At once, stroke by stroke | After 45 seconds to 10 minutes without edits, as a whole new page |
+| Pages you can write on | All | Only those made in OpenNote, the workaround makes a copy |
+| Rename, move, delete sections; reorder pages | Yes | No, Microsoft offers no way |
+| Request limit | None | 400 an hour, set by Microsoft |
+| Opens in OneNote's own apps | No | Yes |
+
+You can copy notebooks from OneNote to OpenNote; there is no automatic sync between the two.
+
+## Building
+
+You need Linux, a C compiler, Rust **1.92 or newer**, and the development files of SQLite and GTK **4.20 or newer**. On Arch:
+
+```sh
+sudo pacman -S --needed base-devel rust gtk4 sqlite
+```
+
+On other distributions, look for packages such as `libgtk-4-dev` and `libsqlite3-dev` (Debian, Ubuntu) or `gtk4-devel` and
+`sqlite-devel` (Fedora). Check your versions with `rustc --version` and `pkg-config --modversion gtk4`. If Rust is too old, use
+[rustup](https://rustup.rs).
+
+Then, in the folder of this project, try it with a sample notebook. This is fully offline and does not touch your notes:
+
+```sh
+cargo run --release -p opennote -- --demo
+```
+
+Windows is not officially supported (currently untested), and probably will never be.
+
+### Installing
+
+```sh
+cargo build --release -p opennote
+install -Dm755 target/release/opennote ~/.local/bin/opennote
+install -Dm644 opennote.desktop ~/.local/share/applications/io.github.nekros.OpenNote.desktop
+install -Dm644 crates/app/assets/io.github.nekros.OpenNote.svg -t ~/.local/share/icons/hicolor/scalable/apps
+sed -i "s|^Exec=opennote|Exec=$HOME/.local/bin/opennote|" ~/.local/share/applications/io.github.nekros.OpenNote.desktop
+```
+
+The last line lets your menu find OpenNote even if `~/.local/bin` is not in its `PATH`. To start `opennote` from a terminal,
+`~/.local/bin` has to be in your `PATH`.
+
+The server is a separate program: `cargo build --release -p opennote-server`. See [how to set it up](docs/server.md).
+
+Optional dependencies: `poppler` (PDF import), `hunspell` with a dictionary (spelling), `ffmpeg` (sound recording), and
+`secret-tool` from libsecret (keeps sign-ins in the system keyring).
+
+## Caveats
+
+### The OneNote backend
+
+Microsoft's interface was not made for an app like this, and handwriting uses a part marked **beta**. Microsoft can change or
+withdraw it at any time. Keep an export of anything important.
+
+**Handwriting**
+
+- **You cannot write on pages made in OneNote.** You see their ink, but have to make a copy to add to it. The same goes for
+  adding or moving text boxes.
+- **Every handwriting change replaces the whole page.** OpenNote creates a new page, checks it, and deletes the old one. Links
+  to the page and its version history in OneNote are lost each time.
+- **It is slow on purpose.** Sending waits for 45 seconds without edits, and up to 10 minutes for pages with many pictures. Until
+  then your writing is only on this computer.
+- **Some ink is invisible.** Microsoft does not return all ink from the Windows app. OpenNote cannot always tell, so a page may
+  look complete when it is not. A copy lacks that ink too.
+- **Strokes are simplified** when sent, by at most 0.02 mm and 2% of the pressure.
+- **Very full pages are split.** More than about 5,000 strokes or 150 pictures becomes two or more pages in OneNote.
+
+**Sync**
+
+- **400 requests an hour.** The first download of a large notebook takes hours. Pages you open go first.
+- **Not live.** OpenNote asks for changes once a minute, and some show up only after 30 minutes.
+- **Conflicts give duplicates.** If a paragraph changed on both sides, both versions stay. If a page with new handwriting also
+  changed elsewhere, you get two pages.
+- **An interrupted upload can create a page twice.** That was chosen over losing it.
+- **Deleted paragraphs can come back as blank lines**, because Microsoft can empty them but not remove them.
+- **Signing out deletes unsent changes**, after a warning. It also deletes your own page templates, without one.
+
+**Missing, because Microsoft does not offer it**
+
+- Renaming, moving or deleting notebooks and sections; reordering pages; making subpages.
+- Password-protected sections, equations, sharing, and who wrote what.
+- Files over about 4 MB, custom tags, and the page and section colours chosen in OneNote.
+
+### The OpenNote backend
+
+- None! Enjoy!
+- Okay, a couple noteworthy things:
+- Notes aren't encrypted.
+- The server isn't a true backup, deletions get synced too.
+- No server means there's only one copy of the note.
+
+## Connect a OneNote account
+
+Microsoft only allows access through a registered app, so you need a free registration:
 
 1. Open <https://entra.microsoft.com>, then **App registrations**, **New registration**.
 2. Choose *Accounts in any organizational directory and personal Microsoft accounts*.
@@ -19,176 +143,34 @@ Microsoft only allows OneNote access through a registered app, so you need a fre
 4. Under **API permissions**, add the delegated Microsoft Graph permission `Notes.ReadWrite`.
 5. Copy the **Application (client) ID**, start OpenNote, and choose **Connect Microsoft account…** in the menu.
 
-If the app is registered for one organisation only, also fill in that organisation (its domain or tenant ID) when
-connecting. There is no client secret. A work or school tenant may require an administrator to approve the app.
-
-## Notebooks in OpenNote
-
-When you make a notebook, choose where it lives: in OneNote, or in OpenNote. Beside its name above the sections, a
-notebook in OneNote has the logo of OneNote. One in OpenNote has a laptop while it is on this computer only, and
-nothing once it is synced with your server. Rest the pointer on it for an explanation. Results of a search in all
-notes have the same signs, and the list of notebooks has a group for each. A notebook in OpenNote needs no Microsoft
-account, and Microsoft's limits do not apply to it:
-
-- Each pen stroke and paragraph is saved and sent by itself, at once. There is no waiting for a new version of the page.
-- Any page can be written on, whatever its size, and there is no limit on requests.
-- Notebooks and sections can be renamed, moved and deleted; pages can be reordered and made subpages.
-
-To have these notebooks on several devices, run [your own server](docs/server.md) and choose **Connect OpenNote server…** in the
-menu. Without one they work on this computer, and have a laptop beside their name: there is no other copy, so make
-backups of `~/.local/share/opennote` while OpenNote is closed. OneNote's own apps cannot show them.
-
-**Copy to OpenNote**, when you right-click a notebook or section of OneNote, makes a copy that you can write on. The original is
-not touched, and later changes to either do not reach the other. Pages that are not on this computer yet come through
-Microsoft's request limit, so a large notebook can take hours; it goes on after a restart. At the end OpenNote tells how much
-it copied and what was missing. **Import notebook into OpenNote…** reads an exported file instead, without that limit.
-
-There is no app for iPad yet.
-
-## Install
-
-    cargo build --release
-    install -Dm755 target/release/opennote ~/.local/bin/opennote
-    install -Dm644 opennote.desktop ~/.local/share/applications/io.github.nekros.OpenNote.desktop
-    install -Dm644 crates/app/assets/io.github.nekros.OpenNote.svg -t ~/.local/share/icons/hicolor/scalable/apps
-    sed -i "s|^Exec=opennote|Exec=$HOME/.local/bin/opennote|" ~/.local/share/applications/io.github.nekros.OpenNote.desktop
-
-The last line writes the full path into the menu entry. Without it, menus such as wofi leave OpenNote out when the desktop
-session does not have `~/.local/bin` in its `PATH`, even if the terminal does.
-
-## Shortcuts
-
-| Keys | Action |
-|---|---|
-| F1 or Alt+Q | Search all commands and shortcuts |
-| Ctrl+N | New page |
-| Ctrl+P | Print |
-| Ctrl+O | Import a PDF |
-| Arrows, Page Up / Down, Space | Pages of a PDF |
-| Home / End | First or last page of a PDF |
-| Ctrl+Alt+G | All pages of a PDF |
-| Ctrl+E | Search notes; `"exact words"` in quotes, `tag:` for tagged lines |
-| Ctrl+F, Ctrl+H | Find and replace on the page; F3 and Shift+F3 for the next and previous |
-| Ctrl+Shift+E | Recent pages |
-| Ctrl+Page Up / Down | Previous and next page |
-| Ctrl+B / I / U | Bold, italic, underline |
-| Ctrl+. and Ctrl+/ | Bulleted and numbered list |
-| Tab / Shift+Tab | Indent in a list |
-| Ctrl+1 to 9 | Tags: to do, important, question, … |
-| Ctrl+Alt+1 to 6 | Headings |
-| Ctrl+Shift+V | Paste without formatting |
-| Alt+F7 | Next spelling mistake |
-| Ctrl+Space | Clear formatting |
-| Ctrl+Shift+C | Copy a look, then select the text to give it to |
-| Alt+Shift+Up / Down | Move the paragraph |
-| Alt+Shift+Right / Left | Indent in a list |
-| Ctrl+Shift+N | Normal text |
-| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
-| Ctrl+plus / minus / 0 | Zoom in, out, reset; also Ctrl+scroll or pinch |
-| Ctrl+Alt+0 | Fit the page to the window |
-| Ctrl+click | Open a link |
-| Ctrl+K | Insert or change a link |
-| Alt+Shift+D, T, F | Date, time, or both |
-| Ctrl+D | Switch between drawing and typing |
-| Ctrl+X, Ctrl+C, Ctrl+V, Delete, Esc | With the lasso: act on the selected handwriting |
-| F9 | Show or hide the lists |
-| Ctrl+F1 | Show or hide the tools |
-| F11 | Full page |
-| F5 | Sync now |
-
-## The window
-
-The arrangement follows OneNote for the web, in dark colours: tabs in the title bar, one row of tools, then the sections
-of one notebook, its pages, and the page. Click the open tab (or press Ctrl+F1) to hide the tools. Colours adapt to the
-dark page on screen only. Turn **View › Dark page** off for white paper with colours as they are stored; the rest of
-the window stays dark. Switch notebooks with the name above the sections. Section colours are OpenNote's own, because Microsoft does
-not share the ones chosen in OneNote.
-
-**File › Customise** sets sizes (also all at once: Small, Large, or Touch), hides tools you do not use, and decides what
-hides by itself. Right-click a tool to hide it at once; shortcuts and F1 keep working for it. Under **Colours**, choose a
-scheme, or change a colour to make your own. The window stays dark, so colours too light for its text are made darker.
-**View › Lines** puts lines or a grid on the page, or on all pages.
-
-F9 hides the lists, also for the next time. Rest the pointer at the left edge to slide them out over the page; they go away when you leave.
-
-## Handwriting
-
-The lasso selects handwriting: drag it to move, pull its corner to resize, right-click for colour, thickness and
-more. Shapes and straight lines use the pen in hand. The wand turns rough circles, boxes and lines into exact ones.
-Insert space pushes everything below apart, text and pictures included.
-
-A pen draws straight away, with pressure; its eraser end erases. The **Draw** tab has an eraser and your own set of
-pens and highlighters. Choose a pen a second time to change its colour or thickness, or to remove it; **+** adds one.
-
-With a pen chosen there, the mouse or touchpad draws too, and **Text** goes back to typing (Ctrl+D switches). Fingers
-on a touch screen move the page unless **Draw with touch** is on.
-
-Microsoft documents two calls, both as beta: reading a page's strokes, and creating a *new* page with strokes. There
-is no documented way to change the strokes on an existing page. So:
-
-- **Pages made in OpenNote** can be written on freely. After 45 seconds without edits OpenNote creates a new version, checks
-  that every stroke and word arrived, and only then deletes the old version. Links to the page and its version history
-  do not survive this.
-- **Pages made in OneNote** show their handwriting, but to write on one or to rearrange it you make a
-  copy. The copy has the pictures, files and handwriting. The original is not touched.
-- **Microsoft accepts about 4 MB at a time.** Pictures that do not fit are added to the page in further steps; until all
-  have arrived, the old version stays. Handwriting cannot be added later, so a page with more than about 5000 strokes, or
-  more than 150 pictures, becomes two pages, cut between slides. OpenNote still shows those as one document.
-- **Every new version sends all pictures again.** For a large PDF OpenNote therefore waits longer for a pause in writing, up to
-  10 minutes. On this computer your writing is saved at once.
-- If a page also changed on another device, both versions are kept.
-- Microsoft notes that some ink from the Windows desktop app is not returned. Such strokes are missing in OpenNote, and
-  the page may not say so.
-
-Run these once after connecting. Each makes one test page and reports what your account really supports:
+If the app is registered for one organisation only, also fill in that organisation (its domain or tenant ID). There is no
+client secret. Then test what your account supports, each command makes one test page:
 
     opennote --ink-check
     opennote --pdf-check
 
-### Slides and PDFs
+## Connect an OpenNote server
 
-A PDF, or a printout made in OneNote, opens one page at a time, fitted to the window. All drawing and typing tools
-work on it. Move with the arrow keys, Page Up and Page Down, Space, the wheel or a touchpad, or type a page number in the
-corner. The arrow keys work wherever the focus is, except while you type and in lists, where up and down move in the list.
-On a slide that is zoomed in, up and down scroll first. Ctrl+Alt+G shows all pages, and Ctrl+F searches the whole document. **View › Slides** turns this off.
-Elsewhere, such as in OneNote itself, it is a normal page with a printout and your writing on it.
-
-**Import PDF…** (Ctrl+O) turns a PDF into one page you can write on, however long it is. Only the slides near the one you
-see are kept in memory. Those of a PDF from another computer are downloaded as you go, a few ahead. The text of the slides can be searched. This needs the `poppler` tools. PDFs that
-an earlier version cut into pages of 12 slides are still shown as one document; import them again to make them one page.
-
-### Notebooks from files
-
-**File › Import notebook…** reads the files of OneNote for Windows: a notebook exported as one file (`.onepkg`), the
-`.onetoc2` file in the folder of a notebook, or a single section (`.one`). You can also drop them on the page. Text, tables,
-pictures, files and handwriting with its pressure are kept, and so is the date of each page. An archive (`.zip`) must be
-unpacked first.
-
-When an account is connected, an import is sent to OneNote by itself, like everything you make here. OpenNote cannot delete
-notebooks, so an import that was not meant has to be deleted in OneNote.
-
-- Files over about 4 MB, and tags you made yourself, become a line of text.
-- Subpages lose their indent once sent, because the service has no way to set it.
-- Words that OneNote had laid out like text, instead of as a drawing, are placed approximately.
-
-## Limits set by the service
-
-These are for notebooks in OneNote.
-
-- **Handwriting uses a beta interface**; see below.
-- **Paragraphs cannot be deleted**, only emptied, so a deleted paragraph can come back as a blank line.
-- **400 requests an hour per user.** Large notebooks take several hours to download in full the first time. Pages you open go first.
-- Sections cannot be reordered. Moving or adding text boxes writes a new version, as handwriting does.
-
-## Not built yet
-
-See the 🔲 lines in [the feature list](docs/features.md).
+Make a notebook and choose OpenNote as its place; it works at once, without an account. To have it on several devices,
+[install the server](docs/server.md) on a machine that is always on, and choose **Connect OpenNote server…** in the menu.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md): how the parts fit together, and the rules that protect notes
-- [What the service does](docs/service.md): Microsoft's limits and undocumented behaviour, with how we know
-- [Your own server](docs/server.md): installing, devices, backup
-- [How own notebooks are synced](docs/sync.md): the protocol, for writing another client
-- [Testing](docs/testing.md): what is covered, how to run it, and what is not covered
-- [Contributing](CONTRIBUTING.md) and [Changelog](CHANGELOG.md)
+- [Using OpenNote](docs/usage.md): notebooks, handwriting, PDFs, imports, shortcuts
+- [Features](docs/features.md): what works, what does not, and what is planned
+- [The OpenNote server](docs/server.md): installing, devices, backup, how it works
+- [Sync with the OpenNote server](docs/sync.md): records, protocol, conflicts
+- [Sync with OneNote](docs/onenote-sync.md): requests, page replacement, conflicts
+- [Storage](docs/storage.md): the database, page and stroke format, pens, files on disk
+- [What Microsoft's service does](docs/service.md): limits and undocumented behaviour, with how we know
+- [Architecture](docs/architecture.md), [Testing](docs/testing.md), [Contributing](CONTRIBUTING.md) and [Changelog](CHANGELOG.md)
+
+## Licence
+
+OpenNote is free software under the [GNU General Public License](LICENSE), version 3 or any later version. You may use, change
+and share it. If you share OpenNote or something built on it, you must do so under the same licence and include the source
+code. It comes without any warranty.
+
+The OneNote file parser in `vendor/onenote_parser` is by other authors, under the [Mozilla Public License 2.0](vendor/onenote_parser/LICENSE).
+
+OpenNote is an independent project. It is not made or endorsed by Microsoft; OneNote is a Microsoft trademark.

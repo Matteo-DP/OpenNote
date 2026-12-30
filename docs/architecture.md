@@ -1,5 +1,7 @@
 # Architecture
 
+Related: [storage](storage.md), [sync with the OpenNote server](sync.md), [sync with OneNote](onenote-sync.md).
+
     crates/core   everything without a user interface; no GTK, no unsafe code
       doc.rs      page model: outlines made of units (a paragraph, heading, list or table), and strokes
       html.rs     OneNote page HTML to the model and back
