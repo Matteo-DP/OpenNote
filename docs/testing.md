@@ -5,7 +5,7 @@
 | Subject | Where |
 |---|---|
 | HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
-| Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service |
+| Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service (`tests/common/mod.rs`) |
 | Records, places in a list, conflicts, own notebooks in the store | unit tests in `crates/core/src` |
 | Own notebooks and OneNote stay apart; copying between them | `crates/core/tests/sync.rs` |
 | Several devices with the real server: random edits, lost replies, tokens, files, backup, delay | `crates/server/tests/devices.rs` |
