@@ -75,6 +75,17 @@ impl Record {
             _ => is_own(&self.page) && !self.id.is_empty(),
         }
     }
+    /// Whether this version can use what it holds. If not, it is damaged, or
+    /// from a newer version.
+    pub fn is_readable(&self) -> bool {
+        if self.gone && matches!(self.kind, Kind::Unit | Kind::Stroke) {
+            return self.value == "null";
+        }
+        let once = tidy(self.kind, &self.value);
+        // Numbers that are too large cannot be read back after an edit.
+        // Strokes have only whole ones, and are many.
+        once.is_ok_and(|v| self.kind == Kind::Stroke || tidy(self.kind, &v).is_ok())
+    }
     pub fn read<T: DeserializeOwned>(&self) -> Result<T> {
         Ok(serde_json::from_str(&self.value)?)
     }

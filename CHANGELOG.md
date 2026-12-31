@@ -8,6 +8,7 @@
   you write.
 - Files that no page uses any more are removed: here when OpenNote starts, on the server after 90 days.
 - Security: an OpenNote server, or a device with a token for it, can no longer change or delete pages in OneNote.
+- One damaged record, or one from a newer version, no longer stops the sync with an OpenNote server on all devices.
 - Copy notebooks and sections from OneNote to OpenNote, or import exported files there. The originals stay.
 - A sign beside a notebook's name and in search results: the logo of OneNote, or a laptop for what is on this computer
   only. Notebooks synced with your own server have none.

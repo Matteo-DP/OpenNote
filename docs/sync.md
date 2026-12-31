@@ -57,7 +57,7 @@ A push is stored as a whole or not at all. Sending the same again is harmless, s
 Send files before the records that use them.
 
 An answer with news holds up to 2000 records or about 8 MB. If `more` is true, ask again at once from `cursor`. Errors are 400
-for a request that was not understood, 401 for an unknown token, 404 for a missing file and 413 for one over 1 GB.
+for a request that was not understood or a record that is not sound, 401 for an unknown token, 404 for a missing file and 413 for one over 1 GB.
 
 ## What a device remembers
 
@@ -69,6 +69,14 @@ server finds the same content already there and just returns its number.
 
 If `server` in the hello is not the name seen before, the server was replaced or restored. Then forget all `rev`s, read from
 0, and send what differs.
+
+## Records that cannot be read
+
+The server checks names, and that a `value` is an object, or `null` for a removed `unit` or `stroke`. It does not check what is in
+it, because devices can be newer than the server. So a device can get a record that it cannot read. It sets that aside in
+`own_state` under `unread:`, says so, and goes on with the rest. When OpenNote starts it tries again, as it may be a newer version
+by then. Until that works, its own edits of the same record are not sent, because they would write over what it did not
+understand.
 
 ## When two devices changed the same
 

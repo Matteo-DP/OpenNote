@@ -316,7 +316,38 @@ fn the_server_takes_only_sound_records() {
         p
     };
     assert!(refused(node("1-of-onenote")) && !refused(node("own:n")));
+    assert!(refused(page_put("own:p", "null")) && refused(page_put("own:p", "[1]")));
     assert!(!refused(page_put("own:p", PAGE)));
+}
+
+#[test]
+fn one_unreadable_record_does_not_stop_the_rest() {
+    let dir = folder("unread");
+    let s = Server::start(dir.0.clone());
+    let (mut a, mut b, sec, id) = pair(&s, "unread");
+    // Perhaps from a newer version: a paragraph of a kind unknown here.
+    let was = b.page(&id).items[0].units[0].id.clone();
+    let all = Db::open(&s.dir).unwrap().since(0).unwrap().records;
+    let r = all.into_iter().find(|r| r.kind == Kind::Unit && r.id == was).unwrap();
+    let base = r.rev;
+    let new = Record { value: r#"{"item":"i","body":{"Song":[]}}"#.into(), ..r };
+    a.link.push(vec![Put { record: new.clone(), base }]).unwrap();
+    // Changed here at the same time: sending ends, and does not write over it.
+    b.edit(&id, |d| d.items[0].units[0].body = text("mine").body);
+    b.w.push().unwrap();
+    assert_eq!((b.w.store.own_unread().unwrap(), b.w.store.own_waiting().unwrap()), (1, 1));
+    let there = Db::open(&s.dir).unwrap().since(0).unwrap().records;
+    assert!(there.iter().any(|r| r.id == new.id && r.value == new.value));
+    // Everything else goes on, also for a new device.
+    a.w.store.create_page(&sec, "After").unwrap();
+    a.w.push().unwrap();
+    b.w.pull(0).unwrap();
+    let mut c = Device::new(&s, "c", "unread");
+    c.w.pull(0).unwrap();
+    for d in [&b, &c] {
+        assert_eq!(d.w.store.pages(&sec).unwrap().len(), 2);
+    }
+    assert_eq!(b.page(&id).plain().trim(), "mine");
 }
 
 /// Random edits on two devices, with answers that get lost and a server that

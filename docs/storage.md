@@ -30,7 +30,7 @@ the last moments. Copy it only while the app is closed, or together with `notes.
 | `pages` | page: title, place, dates and, for OneNote, its content | both |
 | `search` | page: title and text, in an FTS5 index | both |
 | `records` | node, page, text box, paragraph and stroke | OpenNote |
-| `own_state` | setting of the sync, such as `server` and `cursor` | OpenNote, and copying from OneNote |
+| `own_state` | setting of the sync, such as `server` and `cursor`, and records that could not be read yet (`unread:`) | OpenNote, and copying from OneNote |
 | `past` | earlier version, deleted page or template | both, never sent |
 | `moved` | temporary id that was replaced by one from Microsoft | OneNote |
 

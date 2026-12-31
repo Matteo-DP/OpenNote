@@ -7,7 +7,7 @@ use crate::{
     event::{Event, Notify},
     fetch,
     records::Record,
-    store::{Store, files_in},
+    store::{Store, Touched, files_in},
     wire::{Done, Hello, News, Push, Pushed, Put, VERSION},
 };
 use serde::de::DeserializeOwned;
@@ -253,12 +253,19 @@ impl Worker {
         }
         let t = self.store.received(v, cursor)?;
         drop(g);
+        self.tell(t);
+        Ok(())
+    }
+
+    fn tell(&self, t: Touched) {
         if t.tree {
             (self.notify)(Event::Tree);
         }
         t.sections.into_iter().for_each(|s| (self.notify)(Event::Pages(s)));
         t.pages.into_iter().for_each(|p| (self.notify)(Event::Page(p)));
-        Ok(())
+        if t.unread {
+            self.report(&Ok(()));
+        }
     }
 
     /// Send all that changed here. Returns how much that was.
@@ -347,9 +354,12 @@ impl Worker {
 
     fn report(&self, r: &Result<()>) {
         match r {
-            Ok(()) => match self.store.own_waiting() {
-                Ok(0) => self.say(""),
-                Ok(n) => self.say(format!("{n} changes on their way to your server")),
+            Ok(()) => match self.store.own_unread().and_then(|n| Ok((n, self.store.own_waiting()?))) {
+                Ok((0, 0)) => self.say(""),
+                Ok((n @ 1.., _)) => {
+                    self.say(format!("{n} changes from your server cannot be read by this version of OpenNote"))
+                }
+                Ok((_, n)) => self.say(format!("{n} changes on their way to your server")),
                 Err(e) => self.say(e.to_string()),
             },
             Err(Error::Offline(_)) => self.say("Your server cannot be reached. Changes are saved here"),
@@ -424,7 +434,10 @@ impl Drop for OwnEngine {
 
 impl OwnEngine {
     pub fn start(link: Link, store: &Store, notify: Notify) -> Result<OwnEngine> {
-        let first = Worker::new(Arc::new(link), store.sibling()?, notify);
+        let mut first = Worker::new(Arc::new(link), store.sibling()?, notify);
+        // This may be a newer version than the one that set them aside.
+        let t = first.store.read_again()?;
+        first.tell(t);
         let live = first.live.clone();
         let (send, rx) = channel();
         let queue = Arc::new(fetch::Queue::default());
