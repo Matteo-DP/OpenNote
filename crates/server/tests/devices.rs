@@ -5,7 +5,9 @@ use opennote_core::{
     event::Event,
     ink::Stroke,
     own_sync::{Link, OwnEngine, Worker},
+    records::{Kind, Record},
     store::{NodeKind, Store, is_own},
+    wire::Put,
 };
 use opennote_server::db::Db;
 use std::{
@@ -292,6 +294,29 @@ fn a_backup_can_be_put_back() {
     agree(&mut a, &mut b);
     assert_eq!(a.page(&id).ink.len(), 1);
     assert!(Db::open(&copy.0).unwrap().since(0).unwrap().records.len() >= 6, "the server has everything again");
+}
+
+/// A page as a device would send it.
+fn page_put(id: &str, value: &str) -> Put {
+    let (page, id, ord, value) = (id.into(), id.into(), "40000000".into(), value.into());
+    Put { record: Record { page, kind: Kind::Page, id, ord, value, gone: false, rev: 0, at: 0 }, base: 0 }
+}
+const PAGE: &str = r#"{"title":"T","section":"own:s","level":0,"created":""}"#;
+
+#[test]
+fn the_server_takes_only_sound_records() {
+    let dir = folder("sound");
+    let s = Server::start(dir.0.clone());
+    let link = Link::new(&s.url(), &s.device("a")).unwrap();
+    let refused = |p: Put| matches!(link.push(vec![p]), Err(Error::Http(400, _)));
+    assert!(refused(page_put("1-of-onenote", PAGE)) && refused(page_put("", PAGE)));
+    let node = |id: &str| {
+        let mut p = page_put(id, r#"{"name":"N","what":0,"parent":""}"#);
+        (p.record.page, p.record.kind) = (String::new(), Kind::Node);
+        p
+    };
+    assert!(refused(node("1-of-onenote")) && !refused(node("own:n")));
+    assert!(!refused(page_put("own:p", PAGE)));
 }
 
 /// Random edits on two devices, with answers that get lost and a server that

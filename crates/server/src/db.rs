@@ -72,12 +72,7 @@ pub fn file_path(dir: &Path, name: &str) -> Option<PathBuf> {
 /// Whether a record names itself in a way that fits its kind.
 fn sound(r: &Record) -> bool {
     let short = |s: &str| s.len() <= 200;
-    let place = match r.kind {
-        Kind::Node => r.page.is_empty(),
-        Kind::Page => r.page == r.id,
-        _ => !r.page.is_empty(),
-    };
-    place && !r.id.is_empty() && short(&r.id) && short(&r.page) && r.ord.len() <= 4000
+    r.is_ours() && short(&r.id) && short(&r.page) && r.ord.len() <= 4000
 }
 
 impl Db {

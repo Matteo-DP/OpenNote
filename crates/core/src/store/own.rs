@@ -586,6 +586,9 @@ impl Store {
     /// Take in records as the server has them: changes from elsewhere, and
     /// our own that arrived. `cursor` is how far the server's list was read.
     pub fn received(&mut self, news: &[Record], cursor: Option<u64>) -> Result<Touched> {
+        // Pages of OneNote are in the same tables. No server may touch those:
+        // one marked as deleted would be deleted at Microsoft.
+        let news: Vec<&Record> = news.iter().filter(|r| r.is_ours()).collect();
         // Before two versions are merged, keep how it was here.
         let mut kept = HashSet::new();
         for r in news.iter().filter(|r| r.kind != Kind::Node) {
@@ -945,5 +948,35 @@ mod tests {
         c.ink.push(stroke());
         assert!(s.save_local(&id, &b, &c).unwrap());
         assert_eq!(s.page(&id).unwrap().unwrap(), c);
+    }
+
+    #[test]
+    fn a_server_cannot_touch_pages_of_onenote() {
+        let mut t = temp("foreign");
+        let s = &mut t.0;
+        demo::seed(s).unwrap();
+        let (_, sec, id) = start(s);
+        send_all(s, &mut 0);
+        let own = row(&s.db, &id, Kind::Page, &id).unwrap().unwrap().now;
+        let node = row(&s.db, "", Kind::Node, &sec).unwrap().unwrap().now;
+        let nodes = s.nodes().unwrap();
+        let theirs = nodes.iter().find(|n| n.kind == NodeKind::Section && !is_own(&n.id)).unwrap().id.clone();
+        let pages = s.pages(&theirs).unwrap();
+        let page = pages[0].id.clone();
+        let unit = Record { page: page.clone(), kind: Kind::Unit, id: "u".into(), ..own.clone() };
+        let news = [
+            Record { page: page.clone(), id: page, gone: true, rev: 50, ..own.clone() },
+            Record { page: "unknown".into(), id: "unknown".into(), gone: true, rev: 51, ..own.clone() },
+            Record { id: "own:other".into(), rev: 52, ..own.clone() },
+            Record { rev: 53, ..unit },
+            Record { id: theirs.clone(), rev: 54, ..node.clone() },
+            Record { id: "own:new".into(), rev: 55, ..node },
+        ];
+        s.received(&news, Some(55)).unwrap();
+        assert_eq!(s.pages(&theirs).unwrap(), pages);
+        assert_eq!(s.pending_count().unwrap(), 0, "nothing to delete at Microsoft");
+        assert_eq!(s.nodes().unwrap().len(), nodes.len() + 1, "what comes after them arrives");
+        assert_eq!(s.own_state("cursor").unwrap().as_deref(), Some("55"));
+        s.add_own_node(NodeKind::Notebook, "", "Another").unwrap();
     }
 }

@@ -6,7 +6,7 @@ use crate::{
     doc::{Body, Doc, Item, Unit, fresh_id},
     ink::Stroke,
     order,
-    store::NodeKind,
+    store::{NodeKind, is_own},
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
 use serde_json::value::RawValue;
@@ -65,6 +65,15 @@ impl Record {
     /// Same content, whoever numbered it.
     pub fn same(&self, o: &Record) -> bool {
         self.ord == o.ord && self.gone == o.gone && self.value == o.value
+    }
+    /// Whether it names something in our own notebooks, in a way that fits its
+    /// kind.
+    pub fn is_ours(&self) -> bool {
+        match self.kind {
+            Kind::Node => self.page.is_empty() && is_own(&self.id),
+            Kind::Page => self.page == self.id && is_own(&self.id),
+            _ => is_own(&self.page) && !self.id.is_empty(),
+        }
     }
     pub fn read<T: DeserializeOwned>(&self) -> Result<T> {
         Ok(serde_json::from_str(&self.value)?)

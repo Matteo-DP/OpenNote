@@ -30,6 +30,8 @@ A page is not sent as a whole. It is made of records:
 | `stroke` | pen stroke |
 
 - `page`, `kind` and `id` together name a record. Ids are random, and made by the device.
+- Ids of nodes and pages start with `own:`. The server refuses others, and devices ignore them: pages of OneNote are in the
+  same tables, and a server must not be able to change those.
 - `ord` is its place among its neighbours, compared as text. There is always room between two, so moving one thing
   changes one record (`order.rs`).
 - `rev` is given by the server: the next number in one sequence for all records. Clocks of devices play no part.
