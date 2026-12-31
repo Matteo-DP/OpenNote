@@ -317,6 +317,11 @@ fn the_server_takes_only_sound_records() {
     };
     assert!(refused(node("1-of-onenote")) && !refused(node("own:n")));
     assert!(refused(page_put("own:p", "null")) && refused(page_put("own:p", "[1]")));
+    for ord in ["", "400000000", "40000000A"] {
+        let mut p = page_put("own:p", PAGE);
+        p.record.ord = ord.into();
+        assert!(refused(p), "{ord}");
+    }
     assert!(!refused(page_put("own:p", PAGE)));
 }
 

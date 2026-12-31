@@ -33,7 +33,7 @@ A page is not sent as a whole. It is made of records:
 - Ids of nodes and pages start with `own:`. The server refuses others, and devices ignore them: pages of OneNote are in the
   same tables, and a server must not be able to change those.
 - `ord` is its place among its neighbours, compared as text. There is always room between two, so moving one thing
-  changes one record (`order.rs`).
+  changes one record (`order.rs`). It is eight digits `0-9a-f`, then any number of `0-9a-z` that do not end in `0`.
 - `rev` is given by the server: the next number in one sequence for all records. Clocks of devices play no part.
 - What is removed stays as a record with `gone`, so that other devices learn about it.
 - A list is one `unit`. Two devices that change different lines of one list at the same time therefore conflict.
@@ -72,7 +72,7 @@ If `server` in the hello is not the name seen before, the server was replaced or
 
 ## Records that cannot be read
 
-The server checks names, and that a `value` is an object, or `null` for a removed `unit` or `stroke`. It does not check what is in
+The server checks names and places, and that a `value` is an object, or `null` for a removed `unit` or `stroke`. It does not check what is in
 it, because devices can be newer than the server. So a device can get a record that it cannot read. It sets that aside in
 `own_state` under `unread:`, says so, and goes on with the rest. When OpenNote starts it tries again, as it may be a newer version
 by then. Until that works, its own edits of the same record are not sent, because they would write over what it did not

@@ -12,6 +12,14 @@ fn parts(k: &str) -> (u32, &str) {
     k.split_at_checked(8).and_then(|(n, f)| Some((u32::from_str_radix(n, 16).ok()?, f))).unwrap_or((FIRST, ""))
 }
 
+/// Whether this is a place as they are made here. One that ends in a zero
+/// would leave no room before it.
+pub fn is_place(k: &str) -> bool {
+    let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    k.split_at_checked(8)
+        .is_some_and(|(n, f)| n.bytes().all(hex) && f.bytes().all(|b| DIGITS.contains(&b)) && !f.ends_with('0'))
+}
+
 /// Two devices rarely take the same step, so they rarely get equal places.
 fn step() -> u32 {
     let mut b = [0u8; 1];
@@ -25,6 +33,9 @@ fn middle(a: &str, b: Option<&str>) -> String {
         |s: &str, i: usize| s.as_bytes().get(i).and_then(|c| DIGITS.iter().position(|d| d == c)).map(|d| d as u8);
     let (mut out, mut b) = (String::new(), b);
     for i in 0.. {
+        // No room before `b`, which is `a` and zeros. Without this it would
+        // be looked for without end.
+        b = b.filter(|b| i < b.len());
         let x = digit(a, i).unwrap_or(0);
         let y = b.map_or(36, |b| digit(b, i).unwrap_or(0));
         if y > x + 1 {
@@ -128,13 +139,13 @@ mod tests {
         let (mut a, b) = (between(None, None), between(Some(&between(None, None)), None));
         for _ in 0..2000 {
             let m = between(Some(&a), Some(&b));
-            assert!(a < m && m < b, "{a} < {m} < {b}");
+            assert!(is_place(&m) && a < m && m < b, "{a} < {m} < {b}");
             a = m;
         }
         let (a, mut b) = (between(None, None), between(Some(&between(None, None)), None));
         for _ in 0..2000 {
             let m = between(Some(&a), Some(&b));
-            assert!(a < m && m < b, "{a} < {m} < {b}");
+            assert!(is_place(&m) && a < m && m < b, "{a} < {m} < {b}");
             b = m;
         }
         let mut k = between(None, None);
@@ -151,6 +162,27 @@ mod tests {
         }
         let top = between(Some("fffffff0"), None);
         assert!(top.as_str() > "fffffff0");
+    }
+
+    #[test]
+    fn odd_places_do_no_harm() {
+        for good in ["40000000", "00000000", "4000000f0i", "40000000z"] {
+            assert!(is_place(good), "{good}");
+        }
+        for bad in
+            ["", "4000000", "400000000", "40000000a0", "4000000G", "+0000000", "40000000A", "4000000é", "40000000 "]
+        {
+            assert!(!is_place(bad), "{bad}");
+        }
+        for b in ["400000000", "4000000000000", "40000000A", "40000000é", "x", ""] {
+            assert!(is_place(&between(Some("40000000"), Some(b))), "{b}");
+            assert!(is_place(&between(None, Some(b))), "{b}");
+        }
+        let mut k = between(None, None);
+        for _ in 0..50 {
+            k = right_after(&k);
+            assert!(is_place(&k));
+        }
     }
 
     /// Give a list places, apply a change, and read it back sorted.

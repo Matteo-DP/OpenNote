@@ -1070,6 +1070,8 @@ mod tests {
         let full = Record { kind: Kind::Unit, gone: true, value: "{}".into(), rev: 31, ..item };
         s.received(&[far, full], Some(31)).unwrap();
         assert_eq!(s.own_unread().unwrap(), 2);
+        s.received(&[Record { ord: "400000000".into(), ..odd("own:w", 32, &good) }], Some(32)).unwrap();
+        assert_eq!((s.own_unread().unwrap(), s.pages(&sec).unwrap().len()), (3, 4), "a place without room before it");
         assert!(s.page(&id).unwrap().is_some());
         s.forget_server().unwrap();
         assert_eq!(s.own_unread().unwrap(), 0, "everything is read again");

@@ -78,6 +78,9 @@ impl Record {
     /// Whether this version can use what it holds. If not, it is damaged, or
     /// from a newer version.
     pub fn is_readable(&self) -> bool {
+        if !order::is_place(&self.ord) {
+            return false;
+        }
         if self.gone && matches!(self.kind, Kind::Unit | Kind::Stroke) {
             return self.value == "null";
         }

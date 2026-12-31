@@ -3,6 +3,7 @@
 use opennote_core::{
     Error, Result,
     doc::LOCAL_FILE,
+    order,
     records::{Kind, Record},
     store::files_in,
     wire::{Done, Hello, News, Put, VERSION},
@@ -74,7 +75,12 @@ pub fn file_path(dir: &Path, name: &str) -> Option<PathBuf> {
 fn sound(r: &Record) -> bool {
     let short = |s: &str| s.len() <= 200;
     let emptied = r.gone && r.value == "null" && matches!(r.kind, Kind::Unit | Kind::Stroke);
-    r.is_ours() && (emptied || r.value.starts_with('{')) && short(&r.id) && short(&r.page) && r.ord.len() <= 4000
+    r.is_ours()
+        && (emptied || r.value.starts_with('{'))
+        && short(&r.id)
+        && short(&r.page)
+        && r.ord.len() <= 4000
+        && order::is_place(&r.ord)
 }
 
 impl Db {
@@ -116,7 +122,7 @@ impl Db {
     /// client thought is refused, and answered with what is there.
     pub fn put(&mut self, changes: &[Put]) -> Result<Vec<Done>> {
         if changes.iter().any(|c| !sound(&c.record)) {
-            return Err(Error::Http(400, "a record without a proper name or value".into()));
+            return Err(Error::Http(400, "a record without a proper name, place or value".into()));
         }
         let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let at = now();
