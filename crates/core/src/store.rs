@@ -900,10 +900,10 @@ impl Store {
     }
 
     /// Forget everything that belongs to the Microsoft account. Our own
-    /// notebooks stay.
+    /// notebooks stay, and what `keep_unsent` kept.
     pub fn wipe(&mut self) -> Result<()> {
         self.db.execute_batch(
-            "BEGIN; DELETE FROM past WHERE section NOT LIKE 'own:%'; DELETE FROM nodes WHERE id NOT LIKE 'own:%';
+            "BEGIN; DELETE FROM past WHERE section NOT LIKE 'own:%' AND deleted<>3; DELETE FROM nodes WHERE id NOT LIKE 'own:%';
              DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE id NOT LIKE 'own:%');
              DELETE FROM pages WHERE id NOT LIKE 'own:%'; COMMIT;",
         )?;

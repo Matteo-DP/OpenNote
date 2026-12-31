@@ -300,9 +300,54 @@ fn signing_out_removes_the_sign_in_and_all_notes() {
     let cache = r.dir.join("cache");
     std::fs::create_dir(&cache).unwrap();
     std::fs::write(cache.join("x"), "picture").unwrap();
-    sign_out(&Tokens::file_only(r.dir.clone()), &cache, &mut r.w.store).unwrap();
+    sign_out(&Tokens::file_only(r.dir.clone()), &cache, &mut r.w.store, None).unwrap();
     assert!(!r.dir.join("token").exists() && !cache.join("x").exists());
     assert!(r.w.store.page("p").unwrap().is_none() && r.w.store.nodes().unwrap().is_empty());
+}
+
+#[test]
+fn signing_out_keeps_what_was_not_sent() {
+    let mut r = rig("signout-unsent", BODY);
+    let cache = r.dir.join("cache");
+    let tokens = Tokens::file_only(r.dir.clone());
+    r.srv.lock().unwrap().files.insert("p-x".into(), "PICTURE".into());
+    let img = format!("<p id=\"b\">two</p><img id=\"i\" src=\"{}/v1.0/me/onenote/resources/p-x/$value\" />", r.url);
+    r.server_edit("<p id=\"b\">two</p>", &img);
+    r.fetch_again();
+    // One page that the service has in an older state, one it never saw, and
+    // one that waits to be deleted.
+    r.draw("p", |i| i.push(stroke(7)));
+    let new = r.w.store.create_page("s", "New").unwrap();
+    r.draw(&new, |i| i.push(stroke(8)));
+    let gone = r.w.store.create_page("s", "Gone").unwrap();
+    r.draw(&gone, |i| i.push(stroke(9)));
+    r.w.store.delete_page(&gone).unwrap();
+
+    // When they cannot be kept, nothing is removed.
+    let files = r.dir.join("files");
+    let _ = std::fs::remove_dir_all(&files);
+    std::fs::write(&files, "in the way").unwrap();
+    let client = r.w.client.clone();
+    assert!(sign_out(&tokens, &cache, &mut r.w.store, Some(&client)).is_err());
+    assert!(r.dir.join("token").exists() && r.doc("p").ink.len() == 1 && r.doc(&new).ink.len() == 1);
+    assert_eq!(r.w.store.search("deleted:", "", 9).unwrap().len(), 1, "only the one deleted before");
+    std::fs::remove_file(&files).unwrap();
+
+    assert_eq!(sign_out(&tokens, &cache, &mut r.w.store, Some(&client)).unwrap(), 2);
+    assert!(!r.dir.join("token").exists() && r.w.store.page("p").unwrap().is_none());
+    let kept = r.w.store.search("deleted:", "", 9).unwrap();
+    assert_eq!(kept.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["New", "T"]);
+    assert!(r.w.store.past(&kept[1].id).unwrap().unwrap().unsent);
+    let d = r.doc(&kept[1].id);
+    assert_eq!(std::fs::read(r.w.store.local_file(d.attachments()[0]).unwrap()).unwrap(), b"PICTURE");
+
+    // After signing in again they go back to their section.
+    std::fs::write(r.dir.join("token"), "refresh").unwrap();
+    r.w.refresh().unwrap();
+    let back = r.w.store.revive(&kept[0].id, "elsewhere").unwrap().unwrap();
+    assert_eq!((r.w.store.section_of(&back).unwrap().as_deref(), r.doc(&back).ink.len()), (Some("s"), 1));
+    r.sync();
+    assert_eq!(r.w.store.search("deleted:", "", 9).unwrap().len(), 1);
 }
 
 #[test]
@@ -807,7 +852,7 @@ fn a_onenote_notebook_is_copied_to_our_own() {
     assert_eq!(r.doc(&id), after);
     let tokens = Tokens::file_only(r.dir.clone());
     let cache = r.dir.join("cache");
-    sign_out(&tokens, &cache, &mut r.w.store).unwrap();
+    sign_out(&tokens, &cache, &mut r.w.store, None).unwrap();
     assert_eq!((r.doc(&id), r.w.store.nodes().unwrap().len()), (after, 5));
     // Asking again makes another copy; asking for something gone does nothing.
     r.w.store.want_copy("n").unwrap();

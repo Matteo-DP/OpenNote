@@ -117,7 +117,8 @@ withdraw it at any time. Keep an export of anything important.
   changed elsewhere, you get two pages.
 - **An interrupted upload can create a page twice.** That was chosen over losing it.
 - **Deleted paragraphs can come back as blank lines**, because Microsoft can empty them but not remove them.
-- **Signing out deletes unsent changes**, after a warning. It also deletes your own page templates, without one.
+- **Signing out deletes your own page templates**, without a warning. Pages with unsent changes are kept on this computer for
+  60 days, under Deleted pages.
 
 **Missing, because Microsoft does not offer it**
 

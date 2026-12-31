@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+
+- Signing out no longer loses changes that were not sent: those pages are kept for 60 days under Deleted pages.
 - Notebooks of your own, beside those in OneNote: no request limit, every stroke saved and sent at once, and sections
   and pages that can be renamed, reordered and deleted.
 - `opennote-server`, to sync them between your devices through your own machine. Strokes from another device appear while

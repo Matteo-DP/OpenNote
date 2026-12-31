@@ -92,8 +92,8 @@ for another between two, so moving one thing changes one record.
 ### `past`
 
 `doc` is a JSON page compressed with DEFLATE, and `files` lists the attachments it needs. `deleted` is 0 for a version, 1 for a
-deleted page and 2 for a template. OpenNote keeps at most 30 versions of a page, ten minutes or more apart, except that a conflict
-always keeps one. Versions and deleted pages go after 60 days.
+deleted page, 2 for a template, and 3 for a OneNote page with edits that were not sent when you signed out. OpenNote keeps at most 30 versions of a page, ten minutes or more apart, except that a conflict
+always keeps one. All but templates go after 60 days.
 
 ## The page format
 

@@ -921,6 +921,9 @@ pub fn run() -> bool {
     if poppler && !(large_page(&ui) && slides(&ui)) {
         return false;
     }
+    if !signs_out(&ui) {
+        return false;
+    }
 
     let dir = ui.dir.clone();
     ui.win.close();
@@ -1388,5 +1391,22 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     ui.delete_node(&book);
     let left = ui.store.borrow().nodes().unwrap().into_iter().filter(|n| is_own(&n.id)).count();
     check!("a notebook is deleted with its sections", (left, *ui.section.borrow() == first), (0, false));
+    true
+}
+
+/// Last, because all else goes.
+fn signs_out(ui: &Rc<Ui>) -> bool {
+    ui.choose_notebook(&ui.store.borrow().nodes().unwrap().iter().find(|n| n.kind == NodeKind::Notebook).unwrap().id);
+    ui.new_page();
+    write(ui, 300.0);
+    ui.save();
+    ui.sign_out();
+    until(|| ui.store.borrow().nodes().unwrap().is_empty());
+    until(|| ui.win.child().unwrap().is_sensitive());
+    check!("signing out closes the page", (open_id(ui), ui.tree.n_items()), (String::new(), 0));
+    let kept = ui.store.borrow().search("deleted:", "", 99).unwrap();
+    let unsent = |h: &Hit| ui.store.borrow().past(&h.id).unwrap().unwrap().unsent;
+    let kept = kept.into_iter().filter(unsent).filter(|h| stored(ui, &h.id).ink.len() == 1).count();
+    check!("but keeps a page that was not sent", kept, 1);
     true
 }

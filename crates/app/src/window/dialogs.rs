@@ -155,24 +155,61 @@ impl Ui {
 
     pub(super) fn confirm_sign_out(self: &Rc<Self>) {
         self.save();
-        let n = self.store.borrow().pending_count().unwrap_or(0);
-        let detail = match n {
-            0 => "Notes from OneNote are removed from this computer. Your account keeps them. Notebooks in OpenNote stay."
-                .to_string(),
-            n => format!("{n} page(s) have changes that were not sent yet. Signing out loses those changes."),
-        };
-        self.ask("Sign out?", &detail, "Sign out", |ui| {
-            ui.engine.take();
-            ui.page.take();
-            ui.section.borrow_mut().clear();
-            // Choices about notes go with the notes.
-            ui.prefs.clear_but("note:", opennote_core::store::OWN);
-            // The keyring holds the real account; sample notebooks have none.
-            let sample = ui.opts.demo || ui.opts.bulk > 0;
-            let tokens = if sample { Tokens::file_only(ui.dir.clone()) } else { Tokens::system(ui.dir.clone()) };
-            let r = sync::sign_out(&tokens, &ui.cache, &mut ui.store.borrow_mut());
-            ui.status.set_text(&r.map_or_else(|e| e.to_string(), |_| "Signed out".into()));
-            ui.focus.take();
+        let n = self.store.borrow().unsent().map_or(0, |v| v.len());
+        let mut detail = String::from(
+            "Notes from OneNote are removed from this computer. Your account keeps them. Notebooks in OpenNote stay.",
+        );
+        if n > 0 {
+            let (s, have) = if n == 1 { ("", "has") } else { ("s", "have") };
+            detail += &format!(
+                "\n\n{n} page{s} {have} changes that were not sent yet. A copy of each is kept for 60 days, under Deleted \
+                 pages in the notebook menu."
+            );
+        }
+        self.ask("Sign out?", &detail, "Sign out", |ui| ui.sign_out());
+    }
+
+    /// Whether anything can be clicked or typed.
+    fn lock(&self, on: bool) {
+        self.win.child().iter().for_each(|c| c.set_sensitive(!on));
+    }
+
+    pub(super) fn sign_out(self: &Rc<Self>) {
+        let Ok(mut store) = self.store.borrow().sibling() else { return };
+        self.engine.take();
+        // Nothing can be edited until it is done.
+        self.close_page("Signing out…");
+        self.section.borrow_mut().clear();
+        self.lock(true);
+        // The keyring holds the real account; sample notebooks have none.
+        let sample = self.opts.demo || self.opts.bulk > 0;
+        let (dir, cache) = (self.dir.clone(), self.cache.clone());
+        let account = client_id().filter(|_| !sample);
+        let work = gio::spawn_blocking(move || {
+            let tokens = if sample { Tokens::file_only(dir.clone()) } else { Tokens::system(dir.clone()) };
+            let client = account.map(|id| Client::new(&id, &tenant(), dir));
+            sync::sign_out(&tokens, &cache, &mut store, client.as_ref())
+        });
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let r = work.await.unwrap_or_else(|_| Err(opennote_core::Error::Other("signing out failed".into())));
+            ui.lock(false);
+            match r {
+                Ok(kept) => {
+                    // Choices about notes go with the notes.
+                    ui.prefs.clear_but("note:", opennote_core::store::OWN);
+                    ui.say(&match kept {
+                        0 => "Signed out".into(),
+                        n => format!("Signed out. {n} unsent page(s) are under Deleted pages"),
+                    });
+                }
+                Err(e) => {
+                    ui.say(&format!("Not signed out, and nothing was removed: {e}"));
+                    if let Some(id) = client_id().filter(|_| !sample) {
+                        ui.start_engine(&id);
+                    }
+                }
+            }
             ui.load_tree();
             ui.load_pages();
             ui.empty("Select a page.");

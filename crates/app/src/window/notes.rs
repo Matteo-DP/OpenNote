@@ -309,7 +309,11 @@ impl Ui {
         let p = self.store.borrow().past(id).ok().flatten();
         self.past_bar.set_visible(p.is_some());
         let Some(p) = p else { return };
-        let what = if p.deleted { "Deleted" } else { "Version from before" };
+        let what = match (p.unsent, p.deleted) {
+            (true, _) => "Not sent to OneNote, and kept",
+            (_, true) => "Deleted",
+            _ => "Version from before",
+        };
         self.past_text.set_text(&format!("{what} {}. Restore it to change it.", day(p.at)));
         // It can be read and scrolled, not edited.
         if let Some(c) = self.ink().and_then(|i| i.parent()) {

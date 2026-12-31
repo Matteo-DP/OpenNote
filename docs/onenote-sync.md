@@ -83,5 +83,9 @@ text, ink and files do not fit in one request, or if it has more than 150 pictur
 
 ## Signing out
 
-This removes the token, the picture cache, all OneNote pages here with their versions, unsent edits, and all page templates.
+Pages with unsent edits are kept first, with their pictures, under Deleted pages for 60 days. Pictures that are not on this
+computer are downloaded, for a minute at most. If a page cannot be kept, signing out stops and nothing is removed. After
+signing in again, such a page can be restored to its section. It is then a new page, beside the one that OneNote has.
+
+Then the token, the picture cache, all OneNote pages here with their versions, and all page templates are removed.
 Notebooks in OpenNote stay.

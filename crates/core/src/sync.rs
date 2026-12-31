@@ -773,10 +773,33 @@ impl Worker {
     }
 }
 
-/// Remove the sign-in and every note stored on this computer.
-pub fn sign_out(tokens: &Tokens, cache: &Path, store: &mut Store) -> Result<()> {
+/// Remove the sign-in and the notes of OneNote stored on this computer. Pages
+/// with edits that were not sent are kept among the deleted ones; if that
+/// fails, nothing is removed. Returns how many were kept.
+pub fn sign_out(tokens: &Tokens, cache: &Path, store: &mut Store, client: Option<&Client>) -> Result<usize> {
+    std::fs::create_dir_all(cache)?;
+    // Their pictures cannot be downloaded later, so try now, for a while.
+    let end = Instant::now() + Duration::from_secs(60);
+    'pages: for id in store.unsent()? {
+        let d = store.page(&id)?.unwrap_or_default();
+        for a in d.attachments().into_iter().filter(|a| store.local_file(a).is_none()) {
+            let path = cache_path(cache, a);
+            let Some(c) = client.filter(|_| !path.exists() && Instant::now() < end) else { continue };
+            match c.resource(a) {
+                Ok(data) => {
+                    let tmp = path.with_extension("tmp");
+                    std::fs::write(&tmp, data)?;
+                    std::fs::rename(tmp, path)?;
+                }
+                Err(Error::Http(..)) => {}
+                Err(_) => break 'pages, // no connection: go on with what is here
+            }
+        }
+    }
+    let kept = store.keep_unsent(|a| Some(cache_path(cache, a)).filter(|p| p.exists()))?;
     tokens.clear();
     let _ = std::fs::remove_dir_all(cache);
     std::fs::create_dir_all(cache)?;
-    store.wipe()
+    store.wipe()?;
+    Ok(kept)
 }
