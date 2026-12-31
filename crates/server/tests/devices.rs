@@ -5,7 +5,9 @@ use opennote_core::{
     event::Event,
     ink::Stroke,
     own_sync::{Link, OwnEngine, Worker},
+    records::{Kind, Record},
     store::{NodeKind, Store, is_own},
+    wire::Put,
 };
 use opennote_server::db::Db;
 use std::{
@@ -292,6 +294,76 @@ fn a_backup_can_be_put_back() {
     agree(&mut a, &mut b);
     assert_eq!(a.page(&id).ink.len(), 1);
     assert!(Db::open(&copy.0).unwrap().since(0).unwrap().records.len() >= 6, "the server has everything again");
+}
+
+/// A page as a device would send it.
+fn page_put(id: &str, value: &str) -> Put {
+    let (page, id, ord, value) = (id.into(), id.into(), "40000000".into(), value.into());
+    Put { record: Record { page, kind: Kind::Page, id, ord, value, gone: false, rev: 0, at: 0 }, base: 0 }
+}
+const PAGE: &str = r#"{"title":"T","section":"own:s","level":0,"created":""}"#;
+
+#[test]
+fn the_server_takes_only_sound_records() {
+    let dir = folder("sound");
+    let s = Server::start(dir.0.clone());
+    let link = Link::new(&s.url(), &s.device("a")).unwrap();
+    let refused = |p: Put| matches!(link.push(vec![p]), Err(Error::Http(400, _)));
+    assert!(refused(page_put("1-of-onenote", PAGE)) && refused(page_put("", PAGE)));
+    let node = |id: &str| {
+        let mut p = page_put(id, r#"{"name":"N","what":0,"parent":""}"#);
+        (p.record.page, p.record.kind) = (String::new(), Kind::Node);
+        p
+    };
+    assert!(refused(node("1-of-onenote")) && !refused(node("own:n")));
+    assert!(refused(page_put("own:p", "null")) && refused(page_put("own:p", "[1]")));
+    for ord in ["", "400000000", "40000000A"] {
+        let mut p = page_put("own:p", PAGE);
+        p.record.ord = ord.into();
+        assert!(refused(p), "{ord}");
+    }
+    assert!(!refused(page_put("own:p", PAGE)));
+}
+
+#[test]
+fn one_unreadable_record_does_not_stop_the_rest() {
+    let dir = folder("unread");
+    let s = Server::start(dir.0.clone());
+    let (mut a, mut b, sec, id) = pair(&s, "unread");
+    // Perhaps from a newer version: a paragraph of a kind unknown here.
+    let was = b.page(&id).items[0].units[0].id.clone();
+    let all = Db::open(&s.dir).unwrap().since(0).unwrap().records;
+    let r = all.into_iter().find(|r| r.kind == Kind::Unit && r.id == was).unwrap();
+    let base = r.rev;
+    let new = Record { value: r#"{"item":"i","body":{"Song":[]}}"#.into(), ..r };
+    a.link.push(vec![Put { record: new.clone(), base }]).unwrap();
+    // Changed here at the same time: sending ends, and does not write over it.
+    b.edit(&id, |d| d.items[0].units[0].body = text("mine").body);
+    b.w.push().unwrap();
+    assert_eq!((b.w.store.has_unread().unwrap(), b.w.store.own_waiting().unwrap()), (true, 1));
+    let there = Db::open(&s.dir).unwrap().since(0).unwrap().records;
+    assert!(there.iter().any(|r| r.id == new.id && r.value == new.value));
+    // Everything else goes on, also for a new device.
+    a.w.store.create_page(&sec, "After").unwrap();
+    a.w.push().unwrap();
+    b.w.pull(0).unwrap();
+    let mut c = Device::new(&s, "c", "unread");
+    c.w.pull(0).unwrap();
+    for d in [&b, &c] {
+        assert_eq!(d.w.store.pages(&sec).unwrap().len(), 2);
+    }
+    assert_eq!(b.page(&id).plain().trim(), "mine");
+    // As if another build set this aside, which the one that runs can read.
+    let value = PAGE.replace("own:s", &sec);
+    let page = Record { rev: 1, ..page_put("own:later", &value).record };
+    c.w.store.set_own_state("unread:1:own:later:own:later", &serde_json::to_string(&page).unwrap()).unwrap();
+    let link = Link::new(&s.url(), &s.device("again")).unwrap();
+    let _engine = OwnEngine::start(link, &c.w.store, Arc::new(|_| {})).unwrap();
+    let t = Instant::now();
+    while c.w.store.pages(&sec).unwrap().len() < 3 {
+        assert!(t.elapsed() < Duration::from_secs(5), "it is read by the thread");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Random edits on two devices, with answers that get lost and a server that

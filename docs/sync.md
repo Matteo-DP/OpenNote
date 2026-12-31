@@ -30,8 +30,10 @@ A page is not sent as a whole. It is made of records:
 | `stroke` | pen stroke |
 
 - `page`, `kind` and `id` together name a record. Ids are random, and made by the device.
+- Ids of nodes and pages start with `own:`. The server refuses others, and devices ignore them: pages of OneNote are in the
+  same tables, and a server must not be able to change those.
 - `ord` is its place among its neighbours, compared as text. There is always room between two, so moving one thing
-  changes one record (`order.rs`).
+  changes one record (`order.rs`). It is eight digits `0-9a-f`, then any number of `0-9a-z` that do not end in `0`.
 - `rev` is given by the server: the next number in one sequence for all records. Clocks of devices play no part.
 - What is removed stays as a record with `gone`, so that other devices learn about it.
 - A list is one `unit`. Two devices that change different lines of one list at the same time therefore conflict.
@@ -55,7 +57,7 @@ A push is stored as a whole or not at all. Sending the same again is harmless, s
 Send files before the records that use them.
 
 An answer with news holds up to 2000 records or about 8 MB. If `more` is true, ask again at once from `cursor`. Errors are 400
-for a request that was not understood, 401 for an unknown token, 404 for a missing file and 413 for one over 1 GB.
+for a request that was not understood or a record that is not sound, 401 for an unknown token, 404 for a missing file and 413 for one over 1 GB.
 
 ## What a device remembers
 
@@ -67,6 +69,15 @@ server finds the same content already there and just returns its number.
 
 If `server` in the hello is not the name seen before, the server was replaced or restored. Then forget all `rev`s, read from
 0, and send what differs.
+
+## Records that cannot be read
+
+The server checks names and places, and that a `value` is an object, or `null` for a removed `unit` or `stroke`. It does not
+check what is in it, because devices can be newer than the server. So a device can get a record that it cannot read. It sets
+that aside in `own_state` under `unread:`, says so, and goes on with the rest. Another build of OpenNote tries them again,
+once, in the thread `own-news`. `build.rs` names a build by a hash of the sources of `opennote-core`; the last to try is in
+`own_state` as `read-by`. Until that works, its own edits of the same record are not sent, because they would write over what
+it did not understand.
 
 ## When two devices changed the same
 

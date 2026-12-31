@@ -1254,3 +1254,15 @@ fn files_can_be_imported_into_our_own() {
     let back = r.w.store.copy_page(&copy, Some("s"), |_| None).unwrap().unwrap();
     assert!(!is_own(&back));
 }
+
+#[test]
+fn our_own_server_cannot_delete_at_microsoft() {
+    use opennote_core::records::{Kind, Record};
+    let mut r = rig("foreign", "<p id=\"p1\">a</p>");
+    let value = r#"{"title":"T","section":"s","level":0,"created":""}"#.to_string();
+    let (page, id, ord) = ("p".to_string(), "p".to_string(), "40000000".to_string());
+    let gone = Record { page, kind: Kind::Page, id, ord, value, gone: true, rev: 1, at: 1 };
+    r.w.store.received(&[gone], Some(1)).unwrap();
+    r.sync();
+    assert!(r.srv.lock().unwrap().pages.contains_key("p"));
+}

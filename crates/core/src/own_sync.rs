@@ -7,7 +7,7 @@ use crate::{
     event::{Event, Notify},
     fetch,
     records::Record,
-    store::{Store, files_in},
+    store::{Store, Touched, files_in},
     wire::{Done, Hello, News, Push, Pushed, Put, VERSION},
 };
 use serde::de::DeserializeOwned;
@@ -253,12 +253,19 @@ impl Worker {
         }
         let t = self.store.received(v, cursor)?;
         drop(g);
+        self.tell(t);
+        Ok(())
+    }
+
+    fn tell(&self, t: Touched) {
         if t.tree {
             (self.notify)(Event::Tree);
         }
         t.sections.into_iter().for_each(|s| (self.notify)(Event::Pages(s)));
         t.pages.into_iter().for_each(|p| (self.notify)(Event::Page(p)));
-        Ok(())
+        if t.unread {
+            self.report(&Ok(()));
+        }
     }
 
     /// Send all that changed here. Returns how much that was.
@@ -347,9 +354,10 @@ impl Worker {
 
     fn report(&self, r: &Result<()>) {
         match r {
-            Ok(()) => match self.store.own_waiting() {
-                Ok(0) => self.say(""),
-                Ok(n) => self.say(format!("{n} changes on their way to your server")),
+            Ok(()) => match self.store.has_unread().and_then(|u| Ok((u, self.store.own_waiting()?))) {
+                Ok((true, _)) => self.say("Your server has changes that this version of OpenNote cannot read"),
+                Ok((_, 0)) => self.say(""),
+                Ok((_, n)) => self.say(format!("{n} changes on their way to your server")),
                 Err(e) => self.say(e.to_string()),
             },
             Err(Error::Offline(_)) => self.say("Your server cannot be reached. Changes are saved here"),
@@ -379,7 +387,25 @@ impl Worker {
         }
     }
 
+    /// Try what another build of OpenNote set aside.
+    fn read_again(&mut self) -> Result<()> {
+        let greeted = self.greeted.clone();
+        let g = greeted.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.live.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let t = self.store.read_again(crate::BUILD)?;
+        drop(g);
+        self.tell(t);
+        Ok(())
+    }
+
     fn listening(&mut self, send: Sender<()>) {
+        // Here, because it can take a while and nobody should wait for it.
+        let r = self.read_again();
+        if r.is_err() {
+            self.report(&r);
+        }
         let mut failed = 0;
         while self.live.load(Ordering::Relaxed) {
             // The first answer comes at once, to know whether it works.

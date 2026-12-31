@@ -45,6 +45,18 @@ pub struct Touched {
     pub tree: bool,
     pub sections: BTreeSet<String>,
     pub pages: BTreeSet<String>,
+    /// Something could not be read, and was set aside.
+    pub unread: bool,
+}
+
+/// Start of the keys in `own_state` of records that this version cannot read.
+/// They are kept as they came, for a version that can.
+const UNREAD: &str = "unread:";
+/// Key of the build that last tried to read those.
+const READ_BY: &str = "read-by";
+
+fn unread_key(r: &Record) -> String {
+    format!("{UNREAD}{}:{}:{}", r.kind as u8, r.page, r.id)
 }
 
 fn row(db: &Connection, page: &str, kind: Kind, id: &str) -> Result<Option<Row>> {
@@ -537,11 +549,55 @@ impl Store {
         Ok(self.db.prepare_cached("SELECT COUNT(*) FROM records WHERE dirty>0")?.query_row([], |r| r.get(0))?)
     }
 
+    fn any_unread(db: &Connection) -> Result<bool> {
+        // `;` comes right after `:`.
+        Ok(db.prepare_cached("SELECT 1 FROM own_state WHERE key>='unread:' AND key<'unread;' LIMIT 1")?.exists([])?)
+    }
+
+    /// Whether the server has something that this version cannot read. Asked
+    /// often, so it takes the same time however much that is.
+    pub fn has_unread(&self) -> Result<bool> {
+        Self::any_unread(&self.db)
+    }
+
+    /// `r` can be read, so an older state of it that could not is of no use.
+    fn replace_unread(tx: &Transaction, r: &Record) -> Result<()> {
+        let key = unread_key(r);
+        let old: Option<String> = tx
+            .prepare_cached("SELECT value FROM own_state WHERE key=?1")?
+            .query_row([&key], |r| r.get(0))
+            .optional()?;
+        if let Some(old) = old
+            && serde_json::from_str::<Record>(&old)?.rev <= r.rev
+        {
+            tx.execute("DELETE FROM own_state WHERE key=?1", [&key])?;
+        }
+        Ok(())
+    }
+
+    /// Take in what another build could not read, and this one can. Does
+    /// nothing if `build` tried before: it would fail on the same again.
+    pub fn read_again(&mut self, build: &str) -> Result<Touched> {
+        if self.own_state(READ_BY)?.as_deref() == Some(build) {
+            return Ok(Touched::default());
+        }
+        let all: Vec<String> = {
+            let mut st = self.db.prepare("SELECT value FROM own_state WHERE key>='unread:' AND key<'unread;'")?;
+            st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut all = all.iter().map(|v| Ok(serde_json::from_str(v)?)).collect::<Result<Vec<Record>>>()?;
+        all.retain(Record::is_readable);
+        let t = if all.is_empty() { Touched::default() } else { self.received(&all, None)? };
+        // Last, so that it is tried again if this was interrupted.
+        self.set_own_state(READ_BY, build)?;
+        Ok(t)
+    }
+
     /// Another server, or one that forgot things: it gets everything again.
     pub fn forget_server(&mut self) -> Result<()> {
         let tx = self.tx()?;
         tx.execute("UPDATE records SET rev=0,dirty=dirty+1,base=NULL,sent=NULL", [])?;
-        tx.execute("DELETE FROM own_state WHERE key='cursor'", [])?;
+        tx.execute("DELETE FROM own_state WHERE key='cursor' OR (key>='unread:' AND key<'unread;')", [])?;
         Ok(tx.commit()?)
     }
 
@@ -552,8 +608,10 @@ impl Store {
         let tx = self.tx()?;
         let keys: Vec<(String, u8, String)> = {
             let mut st = tx.prepare_cached(
-                // A page is removed after everything on it has arrived.
-                "SELECT page,kind,id FROM records r WHERE dirty>0 AND NOT (kind=1 AND gone=1 AND EXISTS(
+                // A page is removed after everything on it has arrived. What the
+                // server has in a form we cannot read is not written over.
+                "SELECT page,kind,id FROM records r WHERE dirty>0
+                 AND NOT EXISTS(SELECT 1 FROM own_state WHERE key='unread:'||r.kind||':'||r.page||':'||r.id) AND NOT (kind=1 AND gone=1 AND EXISTS(
                    SELECT 1 FROM records o WHERE o.page=r.page AND o.kind>1 AND o.dirty>0)) ORDER BY pk LIMIT ?1",
             )?;
             st.query_map([most as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?
@@ -586,6 +644,11 @@ impl Store {
     /// Take in records as the server has them: changes from elsewhere, and
     /// our own that arrived. `cursor` is how far the server's list was read.
     pub fn received(&mut self, news: &[Record], cursor: Option<u64>) -> Result<Touched> {
+        // Pages of OneNote are in the same tables. No server may touch those:
+        // one marked as deleted would be deleted at Microsoft.
+        let ours = news.iter().filter(|r| r.is_ours());
+        // One that cannot be read must not hold up all that comes after it.
+        let (news, unread): (Vec<&Record>, Vec<&Record>) = ours.partition(|r| r.is_readable());
         // Before two versions are merged, keep how it was here.
         let mut kept = HashSet::new();
         for r in news.iter().filter(|r| r.kind != Kind::Node) {
@@ -599,11 +662,18 @@ impl Store {
                 self.keep_version(&r.page, &d, |_| None, true)?;
             }
         }
-        let mut t = Touched::default();
+        let mut t = Touched { unread: !unread.is_empty(), ..Default::default() };
         // Pages whose text changed, and when.
         let (mut text, mut at): (HashSet<&str>, HashMap<&str, i64>) = Default::default();
         let tx = self.tx()?;
+        for r in unread {
+            tx.execute("INSERT OR REPLACE INTO own_state VALUES(?1,?2)", [unread_key(r), records::json(r)?])?;
+        }
+        let set_aside = Self::any_unread(&tx)?;
         for r in news {
+            if set_aside {
+                Self::replace_unread(&tx, r)?;
+            }
             let old = row(&tx, &r.page, r.kind, &r.id)?;
             // An edit that was taken back gets the number the server had.
             let back = |o: &Row| r.rev == o.now.rev && o.sent.as_ref().is_some_and(|s| s.same(r));
@@ -945,5 +1015,85 @@ mod tests {
         c.ink.push(stroke());
         assert!(s.save_local(&id, &b, &c).unwrap());
         assert_eq!(s.page(&id).unwrap().unwrap(), c);
+    }
+
+    #[test]
+    fn a_server_cannot_touch_pages_of_onenote() {
+        let mut t = temp("foreign");
+        let s = &mut t.0;
+        demo::seed(s).unwrap();
+        let (_, sec, id) = start(s);
+        send_all(s, &mut 0);
+        let own = row(&s.db, &id, Kind::Page, &id).unwrap().unwrap().now;
+        let node = row(&s.db, "", Kind::Node, &sec).unwrap().unwrap().now;
+        let nodes = s.nodes().unwrap();
+        let theirs = nodes.iter().find(|n| n.kind == NodeKind::Section && !is_own(&n.id)).unwrap().id.clone();
+        let pages = s.pages(&theirs).unwrap();
+        let page = pages[0].id.clone();
+        let unit = Record { page: page.clone(), kind: Kind::Unit, id: "u".into(), ..own.clone() };
+        let news = [
+            Record { page: page.clone(), id: page, gone: true, rev: 50, ..own.clone() },
+            Record { page: "unknown".into(), id: "unknown".into(), gone: true, rev: 51, ..own.clone() },
+            Record { id: "own:other".into(), rev: 52, ..own.clone() },
+            Record { rev: 53, ..unit },
+            Record { id: theirs.clone(), rev: 54, ..node.clone() },
+            Record { id: "own:new".into(), rev: 55, ..node },
+        ];
+        s.received(&news, Some(55)).unwrap();
+        assert_eq!(s.pages(&theirs).unwrap(), pages);
+        assert_eq!(s.pending_count().unwrap(), 0, "nothing to delete at Microsoft");
+        assert_eq!(s.nodes().unwrap().len(), nodes.len() + 1, "what comes after them arrives");
+        assert_eq!(s.own_state("cursor").unwrap().as_deref(), Some("55"));
+        s.add_own_node(NodeKind::Notebook, "", "Another").unwrap();
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_kept_for_later() {
+        let mut t = temp("unread");
+        let s = &mut t.0;
+        let (_, sec, id) = start(s);
+        send_all(s, &mut 0);
+        let page = row(&s.db, &id, Kind::Page, &id).unwrap().unwrap().now;
+        let odd = |id: &str, rev: u64, value: &str| {
+            let (page, id) = (id.to_string(), id.to_string());
+            Record { page, id, rev, value: value.into(), ..page_like(&sec) }
+        };
+        let good = page.value.replace("First", "Good");
+        let news = [odd("own:x", 20, "null"), odd("own:y", 21, r#"{"title":7}"#), odd("own:z", 22, &good)];
+        let t = s.received(&news, Some(22)).unwrap();
+        assert!(t.unread && unread(s) == 2);
+        assert_eq!(s.pages(&sec).unwrap().len(), 2, "the good one is there");
+        assert_eq!(s.own_state("cursor").unwrap().as_deref(), Some("22"));
+        // A newer state that can be read takes its place.
+        s.received(&[odd("own:x", 23, &good)], Some(23)).unwrap();
+        assert_eq!((unread(s), s.pages(&sec).unwrap().len()), (1, 3));
+        // Nothing changes until there is a version that understands it.
+        assert_eq!(s.read_again("one").unwrap(), Touched::default());
+        let understood = records::json(&odd("own:y", 21, &good)).unwrap();
+        s.set_own_state("unread:1:own:y:own:y", &understood).unwrap();
+        assert_eq!(s.read_again("one").unwrap(), Touched::default(), "the same build does not try twice");
+        assert_eq!(unread(s), 1);
+        assert!(s.read_again("two").unwrap().pages.contains("own:y"));
+        assert_eq!((unread(s), s.pages(&sec).unwrap().len()), (0, 4));
+        // Too large for our numbers, and a removed one with content.
+        let item = Record { kind: Kind::Item, id: "i".into(), page: id.clone(), rev: 30, ..page };
+        let far = Record { value: r#"{"x":1e39,"y":0,"w":0,"outline":true}"#.into(), ..item.clone() };
+        let full = Record { kind: Kind::Unit, gone: true, value: "{}".into(), rev: 31, ..item };
+        s.received(&[far, full], Some(31)).unwrap();
+        assert_eq!(unread(s), 2);
+        s.received(&[Record { ord: "400000000".into(), ..odd("own:w", 32, &good) }], Some(32)).unwrap();
+        assert_eq!((unread(s), s.pages(&sec).unwrap().len()), (3, 4), "a place without room before it");
+        assert!(s.page(&id).unwrap().is_some());
+        s.forget_server().unwrap();
+        assert_eq!(unread(s), 0, "everything is read again");
+    }
+    fn unread(s: &Store) -> i64 {
+        let n = s.db.query_row("SELECT COUNT(*) FROM own_state WHERE key LIKE 'unread:%'", [], |r| r.get(0)).unwrap();
+        assert_eq!(s.has_unread().unwrap(), n > 0);
+        n
+    }
+    fn page_like(section: &str) -> Record {
+        let v = PageValue { section: section.into(), ..Default::default() };
+        page_record("own:", order::between(None, None), &v).unwrap()
     }
 }

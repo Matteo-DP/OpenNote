@@ -36,6 +36,9 @@ pub mod tags;
 pub mod templates;
 pub mod wire;
 
+/// Changes with the sources of this crate, see `build.rs`.
+const BUILD: &str = env!("OPENNOTE_BUILD");
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug)]
