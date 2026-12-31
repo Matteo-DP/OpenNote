@@ -52,6 +52,8 @@ pub struct Touched {
 /// Start of the keys in `own_state` of records that this version cannot read.
 /// They are kept as they came, for a version that can.
 const UNREAD: &str = "unread:";
+/// Key of the build that last tried to read those.
+const READ_BY: &str = "read-by";
 
 fn unread_key(r: &Record) -> String {
     format!("{UNREAD}{}:{}:{}", r.kind as u8, r.page, r.id)
@@ -547,15 +549,15 @@ impl Store {
         Ok(self.db.prepare_cached("SELECT COUNT(*) FROM records WHERE dirty>0")?.query_row([], |r| r.get(0))?)
     }
 
-    fn count_unread(db: &Connection) -> Result<u32> {
+    fn any_unread(db: &Connection) -> Result<bool> {
         // `;` comes right after `:`.
-        let mut st = db.prepare_cached("SELECT COUNT(*) FROM own_state WHERE key>='unread:' AND key<'unread;'")?;
-        Ok(st.query_row([], |r| r.get(0))?)
+        Ok(db.prepare_cached("SELECT 1 FROM own_state WHERE key>='unread:' AND key<'unread;' LIMIT 1")?.exists([])?)
     }
 
-    /// How many records from the server this version cannot read.
-    pub fn own_unread(&self) -> Result<u32> {
-        Self::count_unread(&self.db)
+    /// Whether the server has something that this version cannot read. Asked
+    /// often, so it takes the same time however much that is.
+    pub fn has_unread(&self) -> Result<bool> {
+        Self::any_unread(&self.db)
     }
 
     /// `r` can be read, so an older state of it that could not is of no use.
@@ -573,15 +575,22 @@ impl Store {
         Ok(())
     }
 
-    /// Take in what an earlier version could not read, and this one can.
-    pub fn read_again(&mut self) -> Result<Touched> {
+    /// Take in what another build could not read, and this one can. Does
+    /// nothing if `build` tried before: it would fail on the same again.
+    pub fn read_again(&mut self, build: &str) -> Result<Touched> {
+        if self.own_state(READ_BY)?.as_deref() == Some(build) {
+            return Ok(Touched::default());
+        }
         let all: Vec<String> = {
             let mut st = self.db.prepare("SELECT value FROM own_state WHERE key>='unread:' AND key<'unread;'")?;
             st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
         let mut all = all.iter().map(|v| Ok(serde_json::from_str(v)?)).collect::<Result<Vec<Record>>>()?;
         all.retain(Record::is_readable);
-        if all.is_empty() { Ok(Touched::default()) } else { self.received(&all, None) }
+        let t = if all.is_empty() { Touched::default() } else { self.received(&all, None)? };
+        // Last, so that it is tried again if this was interrupted.
+        self.set_own_state(READ_BY, build)?;
+        Ok(t)
     }
 
     /// Another server, or one that forgot things: it gets everything again.
@@ -660,7 +669,7 @@ impl Store {
         for r in unread {
             tx.execute("INSERT OR REPLACE INTO own_state VALUES(?1,?2)", [unread_key(r), records::json(r)?])?;
         }
-        let set_aside = Self::count_unread(&tx)? > 0;
+        let set_aside = Self::any_unread(&tx)?;
         for r in news {
             if set_aside {
                 Self::replace_unread(&tx, r)?;
@@ -1052,29 +1061,36 @@ mod tests {
         let good = page.value.replace("First", "Good");
         let news = [odd("own:x", 20, "null"), odd("own:y", 21, r#"{"title":7}"#), odd("own:z", 22, &good)];
         let t = s.received(&news, Some(22)).unwrap();
-        assert!(t.unread && s.own_unread().unwrap() == 2);
+        assert!(t.unread && unread(s) == 2);
         assert_eq!(s.pages(&sec).unwrap().len(), 2, "the good one is there");
         assert_eq!(s.own_state("cursor").unwrap().as_deref(), Some("22"));
         // A newer state that can be read takes its place.
         s.received(&[odd("own:x", 23, &good)], Some(23)).unwrap();
-        assert_eq!((s.own_unread().unwrap(), s.pages(&sec).unwrap().len()), (1, 3));
+        assert_eq!((unread(s), s.pages(&sec).unwrap().len()), (1, 3));
         // Nothing changes until there is a version that understands it.
-        assert_eq!(s.read_again().unwrap(), Touched::default());
+        assert_eq!(s.read_again("one").unwrap(), Touched::default());
         let understood = records::json(&odd("own:y", 21, &good)).unwrap();
         s.set_own_state("unread:1:own:y:own:y", &understood).unwrap();
-        assert!(s.read_again().unwrap().pages.contains("own:y"));
-        assert_eq!((s.own_unread().unwrap(), s.pages(&sec).unwrap().len()), (0, 4));
+        assert_eq!(s.read_again("one").unwrap(), Touched::default(), "the same build does not try twice");
+        assert_eq!(unread(s), 1);
+        assert!(s.read_again("two").unwrap().pages.contains("own:y"));
+        assert_eq!((unread(s), s.pages(&sec).unwrap().len()), (0, 4));
         // Too large for our numbers, and a removed one with content.
         let item = Record { kind: Kind::Item, id: "i".into(), page: id.clone(), rev: 30, ..page };
         let far = Record { value: r#"{"x":1e39,"y":0,"w":0,"outline":true}"#.into(), ..item.clone() };
         let full = Record { kind: Kind::Unit, gone: true, value: "{}".into(), rev: 31, ..item };
         s.received(&[far, full], Some(31)).unwrap();
-        assert_eq!(s.own_unread().unwrap(), 2);
+        assert_eq!(unread(s), 2);
         s.received(&[Record { ord: "400000000".into(), ..odd("own:w", 32, &good) }], Some(32)).unwrap();
-        assert_eq!((s.own_unread().unwrap(), s.pages(&sec).unwrap().len()), (3, 4), "a place without room before it");
+        assert_eq!((unread(s), s.pages(&sec).unwrap().len()), (3, 4), "a place without room before it");
         assert!(s.page(&id).unwrap().is_some());
         s.forget_server().unwrap();
-        assert_eq!(s.own_unread().unwrap(), 0, "everything is read again");
+        assert_eq!(unread(s), 0, "everything is read again");
+    }
+    fn unread(s: &Store) -> i64 {
+        let n = s.db.query_row("SELECT COUNT(*) FROM own_state WHERE key LIKE 'unread:%'", [], |r| r.get(0)).unwrap();
+        assert_eq!(s.has_unread().unwrap(), n > 0);
+        n
     }
     fn page_like(section: &str) -> Record {
         let v = PageValue { section: section.into(), ..Default::default() };

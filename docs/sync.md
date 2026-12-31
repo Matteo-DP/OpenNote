@@ -72,11 +72,12 @@ If `server` in the hello is not the name seen before, the server was replaced or
 
 ## Records that cannot be read
 
-The server checks names and places, and that a `value` is an object, or `null` for a removed `unit` or `stroke`. It does not check what is in
-it, because devices can be newer than the server. So a device can get a record that it cannot read. It sets that aside in
-`own_state` under `unread:`, says so, and goes on with the rest. When OpenNote starts it tries again, as it may be a newer version
-by then. Until that works, its own edits of the same record are not sent, because they would write over what it did not
-understand.
+The server checks names and places, and that a `value` is an object, or `null` for a removed `unit` or `stroke`. It does not
+check what is in it, because devices can be newer than the server. So a device can get a record that it cannot read. It sets
+that aside in `own_state` under `unread:`, says so, and goes on with the rest. Another build of OpenNote tries them again,
+once, in the thread `own-news`. `build.rs` names a build by a hash of the sources of `opennote-core`; the last to try is in
+`own_state` as `read-by`. Until that works, its own edits of the same record are not sent, because they would write over what
+it did not understand.
 
 ## When two devices changed the same
 

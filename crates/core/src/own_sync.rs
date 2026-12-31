@@ -354,11 +354,9 @@ impl Worker {
 
     fn report(&self, r: &Result<()>) {
         match r {
-            Ok(()) => match self.store.own_unread().and_then(|n| Ok((n, self.store.own_waiting()?))) {
-                Ok((0, 0)) => self.say(""),
-                Ok((n @ 1.., _)) => {
-                    self.say(format!("{n} changes from your server cannot be read by this version of OpenNote"))
-                }
+            Ok(()) => match self.store.has_unread().and_then(|u| Ok((u, self.store.own_waiting()?))) {
+                Ok((true, _)) => self.say("Your server has changes that this version of OpenNote cannot read"),
+                Ok((_, 0)) => self.say(""),
                 Ok((_, n)) => self.say(format!("{n} changes on their way to your server")),
                 Err(e) => self.say(e.to_string()),
             },
@@ -389,7 +387,25 @@ impl Worker {
         }
     }
 
+    /// Try what another build of OpenNote set aside.
+    fn read_again(&mut self) -> Result<()> {
+        let greeted = self.greeted.clone();
+        let g = greeted.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.live.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let t = self.store.read_again(crate::BUILD)?;
+        drop(g);
+        self.tell(t);
+        Ok(())
+    }
+
     fn listening(&mut self, send: Sender<()>) {
+        // Here, because it can take a while and nobody should wait for it.
+        let r = self.read_again();
+        if r.is_err() {
+            self.report(&r);
+        }
         let mut failed = 0;
         while self.live.load(Ordering::Relaxed) {
             // The first answer comes at once, to know whether it works.
@@ -434,10 +450,7 @@ impl Drop for OwnEngine {
 
 impl OwnEngine {
     pub fn start(link: Link, store: &Store, notify: Notify) -> Result<OwnEngine> {
-        let mut first = Worker::new(Arc::new(link), store.sibling()?, notify);
-        // This may be a newer version than the one that set them aside.
-        let t = first.store.read_again()?;
-        first.tell(t);
+        let first = Worker::new(Arc::new(link), store.sibling()?, notify);
         let live = first.live.clone();
         let (send, rx) = channel();
         let queue = Arc::new(fetch::Queue::default());

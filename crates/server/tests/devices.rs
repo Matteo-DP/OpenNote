@@ -340,7 +340,7 @@ fn one_unreadable_record_does_not_stop_the_rest() {
     // Changed here at the same time: sending ends, and does not write over it.
     b.edit(&id, |d| d.items[0].units[0].body = text("mine").body);
     b.w.push().unwrap();
-    assert_eq!((b.w.store.own_unread().unwrap(), b.w.store.own_waiting().unwrap()), (1, 1));
+    assert_eq!((b.w.store.has_unread().unwrap(), b.w.store.own_waiting().unwrap()), (true, 1));
     let there = Db::open(&s.dir).unwrap().since(0).unwrap().records;
     assert!(there.iter().any(|r| r.id == new.id && r.value == new.value));
     // Everything else goes on, also for a new device.
@@ -353,6 +353,17 @@ fn one_unreadable_record_does_not_stop_the_rest() {
         assert_eq!(d.w.store.pages(&sec).unwrap().len(), 2);
     }
     assert_eq!(b.page(&id).plain().trim(), "mine");
+    // As if another build set this aside, which the one that runs can read.
+    let value = PAGE.replace("own:s", &sec);
+    let page = Record { rev: 1, ..page_put("own:later", &value).record };
+    c.w.store.set_own_state("unread:1:own:later:own:later", &serde_json::to_string(&page).unwrap()).unwrap();
+    let link = Link::new(&s.url(), &s.device("again")).unwrap();
+    let _engine = OwnEngine::start(link, &c.w.store, Arc::new(|_| {})).unwrap();
+    let t = Instant::now();
+    while c.w.store.pages(&sec).unwrap().len() < 3 {
+        assert!(t.elapsed() < Duration::from_secs(5), "it is read by the thread");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Random edits on two devices, with answers that get lost and a server that
