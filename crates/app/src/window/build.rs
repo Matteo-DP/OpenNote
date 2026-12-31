@@ -545,6 +545,7 @@ impl Ui {
         act("server", &[], Ui::server_dialog);
         act("server-off", &[], Ui::confirm_disconnect);
         act("delete", &[], Ui::confirm_delete);
+        act("backups", &[], Ui::backups_dialog);
         act("connect", &[], Ui::connect_dialog);
         act("signout", &[], Ui::confirm_sign_out);
         act("close", &["<Ctrl>w", "<Ctrl>q"], |u| u.win.close());

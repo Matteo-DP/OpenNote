@@ -35,6 +35,18 @@ impl Ui {
         verb: &str,
         then: impl Fn(&Rc<Ui>) -> bool + 'static,
     ) {
+        self.dialog_or("Cancel", title, content, verb, then);
+    }
+
+    /// The same, with another word for closing it.
+    pub(super) fn dialog_or(
+        self: &Rc<Self>,
+        close: &str,
+        title: &str,
+        content: &impl IsA<gtk::Widget>,
+        verb: &str,
+        then: impl Fn(&Rc<Ui>) -> bool + 'static,
+    ) {
         let w = gtk::Window::builder()
             .title(title)
             .transient_for(&self.win)
@@ -46,7 +58,7 @@ impl Ui {
         col.add_css_class("form");
         col.append(content);
         let row = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
-        let no = gtk::Button::with_label("Cancel");
+        let no = gtk::Button::with_label(close);
         let yes = gtk::Button::builder().label(verb).css_classes(["suggested-action"]).build();
         row.append(&no);
         row.append(&yes);
@@ -166,12 +178,15 @@ impl Ui {
                  pages in the notebook menu."
             );
         }
+        let to = self.backup_folder();
+        if !opennote_core::backup::list(&to).is_empty() {
+            detail += &format!(
+                "\n\nEarlier backups still contain notes from OneNote. They go as new ones take their place, or when you \
+                 delete the folder {}.",
+                to.display()
+            );
+        }
         self.ask("Sign out?", &detail, "Sign out", |ui| ui.sign_out());
-    }
-
-    /// Whether anything can be clicked or typed.
-    fn lock(&self, on: bool) {
-        self.win.child().iter().for_each(|c| c.set_sensitive(!on));
     }
 
     pub(super) fn sign_out(self: &Rc<Self>) {

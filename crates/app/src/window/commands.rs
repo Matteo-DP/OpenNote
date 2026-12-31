@@ -30,6 +30,7 @@ pub(super) const COMMANDS: &[(&str, &str, &str)] = &[
     ("File", "Copy this notebook from OneNote to OpenNote", "win.node::here:copy"),
     ("File", "Rename this notebook", "win.node::here:rename"),
     ("File", "Delete this notebook", "win.node::here:delete"),
+    ("File", "Backups: make, restore, choose a folder", "win.backups"),
     ("File", "Connect Microsoft account", "win.connect"),
     ("File", "Connect OpenNote server", "win.server"),
     ("File", "Disconnect OpenNote server", "win.server-off"),

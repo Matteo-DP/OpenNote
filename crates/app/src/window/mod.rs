@@ -1,5 +1,6 @@
 //! The main window. `Ui` owns the widgets and the state; its methods are
 //! spread over the submodules by subject.
+mod backups;
 mod blocks;
 mod build;
 mod clipboard;
@@ -208,6 +209,7 @@ pub struct Ui {
     wanted: RefCell<HashMap<String, Vec<media::Then>>>,
     /// The picture or file that was right-clicked.
     pointed: RefCell<String>,
+    backups: backups::Backups,
     player: RefCell<Option<(std::process::Child, gtk::Button)>>,
     recording: RefCell<Option<media::Recording>>,
     timer: RefCell<Option<glib::SourceId>>,
@@ -226,6 +228,13 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
     };
     for d in [&dir, &config, &cache] {
         private_dir(d)?;
+    }
+    // A backup to put back, before anything opens the notes.
+    if !demo && let Err(e) = opennote_core::backup::finish(&dir, &config) {
+        eprintln!("opennote: the backup was not restored: {e}");
+        if !dir.join("notes.db").exists() {
+            return Err(e); // it goes on at the next start; do not begin with empty notes
+        }
     }
     let mut store = Store::open(&dir.join("notes.db"))?;
     if opts.bulk > 0 {
@@ -367,6 +376,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
         saver: RefCell::default(),
         wanted: RefCell::default(),
         pointed: RefCell::default(),
+        backups: Default::default(),
         player: RefCell::default(),
         recording: RefCell::default(),
         timer: RefCell::default(),
@@ -414,6 +424,8 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
     }
     if !demo {
         ui.start_own();
+        ui.start_backups();
+        ui.tell_restored();
     }
 
     if ui.prefs.get("dictionary").is_some() {

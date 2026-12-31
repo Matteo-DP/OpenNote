@@ -21,6 +21,7 @@ Related: [storage](storage.md), [sync with the OpenNote server](sync.md), [sync 
       fetch.rs    the queue of downloads
       records.rs  pages of our own as small records: comparing, composing, conflicts
       order.rs    places in a list that several devices change
+      backup.rs   daily backups, and restoring one
       store/own.rs  those records in the store
       own_sync.rs the threads for our own server; wire.rs is what is sent
       adopt.rs    copying notebooks from OneNote to our own

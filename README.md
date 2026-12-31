@@ -94,7 +94,8 @@ Optional dependencies: `poppler` (PDF import), `hunspell` with a dictionary (spe
 ### The OneNote backend
 
 Microsoft's interface was not made for an app like this, and handwriting uses a part marked **beta**. Microsoft can change or
-withdraw it at any time. Keep an export of anything important.
+withdraw it at any time. Daily backups (**File › Backups…**) hold what OpenNote has on this computer; keep an export of anything
+important as well.
 
 **Handwriting**
 
@@ -132,7 +133,8 @@ withdraw it at any time. Keep an export of anything important.
 - Okay, a couple noteworthy things:
 - Notes aren't encrypted.
 - The server isn't a true backup, deletions get synced too.
-- No server means there's only one copy of the note.
+- No server means there's only one copy of the note, besides the daily backups on the same disk. Choose a folder on another
+  disk under **File › Backups…**
 
 ## Connect a OneNote account
 

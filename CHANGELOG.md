@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-
+- Backups by themselves, once a day, in `~/.local/share/opennote-backups` or a folder you choose, and restoring one. See
+  **File › Backups…**
 - Signing out no longer loses changes that were not sent: those pages are kept for 60 days under Deleted pages.
 - Notebooks of your own, beside those in OneNote: no request limit, every stroke saved and sent at once, and sections
   and pages that can be renamed, reordered and deleted.

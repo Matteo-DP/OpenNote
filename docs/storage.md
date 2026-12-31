@@ -22,6 +22,26 @@ keyring through `secret-tool`. If that fails they go to `token` (Microsoft) and 
 The database runs in WAL mode with `synchronous=NORMAL`: a crash of the app loses nothing that was saved, a power cut may lose
 the last moments. Copy it only while the app is closed, or together with `notes.db-wal`.
 
+## Backups
+
+`backup.rs` in `crates/core` writes to `~/.local/share/opennote-backups`, or the folder `opennote-backups` in one you choose:
+
+| File | Contents |
+|---|---|
+| `2026-12-31T141500Z.db.gz` | `notes.db`, written by `VACUUM INTO` while the app runs, then packed. The time is UTC |
+| `2026-12-31T141500Z.json` | time, names of the files it needs, `pens` and `preferences` |
+| `files/` | pictures and attachments, once for all backups, as hard links where the disk allows |
+
+The `.db.gz` gets its name last, so a backup that has one is complete. Tokens are never copied.
+
+To restore, `backup::prepare` unpacks and checks a backup in `restore/` in the data folder. The next start moves it into place
+before it opens anything, and goes on if that was cut off. The notes from before stay as `notes.db.before` until the next
+time. Nothing in a restored database waits to be sent to OneNote: pages with unsent edits become rows of `past` with
+`deleted` 3, and `supersedes` is emptied, so that nothing is sent twice or deleted by mistake.
+
+To restore by hand while the app is closed, unpack the `.db.gz` as `notes.db`, remove `notes.db-wal` and `notes.db-shm`, and copy
+`files/`. Edits that waited then are sent again.
+
 ## Tables
 
 | Table | One row for each | Used by |

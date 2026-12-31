@@ -163,3 +163,4 @@ This list is about notebooks in OneNote. In notebooks of OpenNote's own, nothing
 | 8.9 | Copy a notebook or section from OneNote to OpenNote | ✅ | The original stays as it is |
 | 8.10 | App for iPad | 🔲 | Needs a plan of its own; `sync.md` describes what it has to speak |
 | 8.11 | See whether a notebook is in OpenNote or OneNote | ✅ | A sign beside its name and in results from all notes: OneNote, only on this computer, or none when synced |
+| 8.12 | Daily backups, and restoring one | 🏠 ✅ | Kept on this computer or in a folder you choose |

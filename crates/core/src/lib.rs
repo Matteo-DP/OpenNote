@@ -8,6 +8,8 @@
 mod adopt;
 #[cfg(feature = "desktop")]
 pub mod auth;
+#[cfg(feature = "desktop")]
+pub mod backup;
 pub mod deck;
 pub mod demo;
 pub mod doc;

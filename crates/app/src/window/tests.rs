@@ -1396,6 +1396,22 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
 
 /// Last, because all else goes.
 fn signs_out(ui: &Rc<Ui>) -> bool {
+    // First a backup, which the notes can come back from.
+    ui.backups_dialog();
+    ui.back_up(true);
+    until(|| ui.status.text() == "Backup made");
+    let made = opennote_core::backup::list(&ui.backup_folder());
+    check!("a backup is made", (made.len(), ui.backup_folder().starts_with(&ui.dir)), (1, true));
+    ui.restore_backup("2000-01-01T000000Z", |_| ());
+    until(|| ui.win.child().unwrap().is_sensitive());
+    check!("one that is not there changes nothing", ui.dir.join("restore").exists(), false);
+    std::thread::sleep(Duration::from_millis(1100)); // names have seconds
+    ui.restore_backup(&made[0].name, |ui| ui.say("ready"));
+    until(|| ui.status.text() == "ready");
+    let ready = ui.dir.join("restore/notes.db").exists();
+    check!("a backup is made ready for the next start", (ready, open_id(ui)), (true, String::new()));
+    check!("and how it was before is kept too", opennote_core::backup::list(&ui.backup_folder()).len(), 2);
+
     ui.choose_notebook(&ui.store.borrow().nodes().unwrap().iter().find(|n| n.kind == NodeKind::Notebook).unwrap().id);
     ui.new_page();
     write(ui, 300.0);

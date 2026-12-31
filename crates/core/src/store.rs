@@ -190,6 +190,50 @@ impl Store {
         Ok(self.db.transaction_with_behavior(TransactionBehavior::Immediate)?)
     }
 
+    // ---- backups ----
+
+    /// Write a copy of the notes, also while they are in use.
+    pub(crate) fn copy_to(&self, path: &Path) -> Result<()> {
+        self.db.execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
+        Ok(())
+    }
+    /// A time as it is used in names of files.
+    pub(crate) fn utc(&self, at: i64) -> Result<String> {
+        Ok(self.db.query_row("SELECT strftime('%Y-%m-%dT%H%M%SZ',?1,'unixepoch')", [at], |r| r.get(0))?)
+    }
+    pub(crate) fn check(&self) -> Result<()> {
+        match self.db.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))?.as_str() {
+            "ok" => Ok(()),
+            e => Err(crate::Error::Other(format!("the notes are damaged: {e}"))),
+        }
+    }
+
+    /// For notes from a backup. What was waiting to be sent may have been sent
+    /// since, and what was to be deleted may be in use again. So nothing
+    /// waits any more, and pages with such edits are kept among the deleted.
+    pub(crate) fn settle_restored(&mut self, find: impl Fn(&str) -> Option<PathBuf>) -> Result<usize> {
+        let edited = self.unsent()?;
+        let kept = self.keep_unsent(find)?;
+        let tx = self.tx()?;
+        tx.execute_batch(
+            "DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE id LIKE 'local:%');
+             DELETE FROM pages WHERE id LIKE 'local:%';
+             DELETE FROM nodes WHERE id LIKE 'local:%';
+             UPDATE pages SET local=NULL,pushed=NULL,sent_over=NULL,acked=0,deleted=0,retry_at=0,error='',
+               supersedes='',replaced_at='',fetched=''
+             WHERE id NOT LIKE 'own:%' AND (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1 OR supersedes<>'');",
+        )?;
+        for id in edited.iter().filter(|id| !id.starts_with(LOCAL)) {
+            let base: Option<String> = tx.query_row("SELECT base FROM pages WHERE id=?1", [id], |r| r.get(0))?;
+            let d = base.map(|b| parse_base(&b)).transpose()?;
+            if let Some(d) = d {
+                Self::index(&tx, id, &d)?;
+            }
+        }
+        tx.commit()?;
+        Ok(kept)
+    }
+
     // ---- notebooks and sections ----
 
     pub fn nodes(&self) -> Result<Vec<Node>> {
@@ -487,7 +531,7 @@ impl Store {
     // ---- files that exist only here until they are sent ----
 
     /// Next to the notes, not in the cache: these may be the only copy.
-    fn files_dir(&self) -> PathBuf {
+    pub(crate) fn files_dir(&self) -> PathBuf {
         self.path.with_file_name("files")
     }
 
