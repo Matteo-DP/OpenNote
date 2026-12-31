@@ -73,6 +73,16 @@ impl Ui {
         if id.starts_with(PAST) {
             return ribbon::menu(&[("Restore", "win.page::restore")]);
         }
+        if self.store.borrow().is_kept(id).unwrap_or(false) {
+            return ribbon::sections(&[
+                &[
+                    ("Restore", "win.page::restore"),
+                    ("Copy link to page", "win.page::link"),
+                    ("Open in the browser", "win.page::browse"),
+                ],
+                &[("Delete page…", "win.page::delete")],
+            ]);
+        }
         let m = match is_own(id) {
             true => ribbon::sections(&[
                 &[("Versions", "win.page::versions")],
@@ -307,14 +317,16 @@ impl Ui {
     /// Say what an old state is, above it.
     pub(super) fn show_past(&self, id: &str) {
         let p = self.store.borrow().past(id).ok().flatten();
-        self.past_bar.set_visible(p.is_some());
-        let Some(p) = p else { return };
-        let what = match (p.unsent, p.deleted) {
-            (true, _) => "Not sent to OneNote, and kept",
-            (_, true) => "Deleted",
-            _ => "Version from before",
+        let until = self.store.borrow().kept_until(id).ok().flatten();
+        self.past_bar.set_visible(p.is_some() || until.is_some());
+        let what = match (p, until) {
+            (None, None) => return,
+            (None, Some(t)) => format!("Replaced by a newer version, and in OneNote until {}", day(t)),
+            (Some(p), _) if p.unsent => format!("Not sent to OneNote, and kept {}", day(p.at)),
+            (Some(p), _) if p.deleted => format!("Deleted {}", day(p.at)),
+            (Some(p), _) => format!("Version from before {}", day(p.at)),
         };
-        self.past_text.set_text(&format!("{what} {}. Restore it to change it.", day(p.at)));
+        self.past_text.set_text(&format!("{what}. Restore it to change it."));
         // It can be read and scrolled, not edited.
         if let Some(c) = self.ink().and_then(|i| i.parent()) {
             c.set_can_target(false);
@@ -324,7 +336,7 @@ impl Ui {
     }
 
     pub(super) fn restore(self: &Rc<Self>, id: &str) {
-        if !id.starts_with(PAST) {
+        if !id.starts_with(PAST) && !self.store.borrow().is_kept(id).unwrap_or(false) {
             return;
         }
         let section = self.section.borrow().clone();

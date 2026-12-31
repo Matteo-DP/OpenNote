@@ -46,6 +46,15 @@ pub struct Server {
     pub locked: Option<String>,
     /// A page that someone else edits right after it was read.
     pub edited_after_read: Option<String>,
+    /// Earlier states of each page. As in OneNote they belong to the page, and
+    /// go with it. The interface does not show them.
+    pub history: HashMap<String, Vec<String>>,
+    /// Refuse updates of pages, or accept them and do nothing.
+    pub refuse_patch: bool,
+    pub ignore_patch: bool,
+    /// Refuse new pages, and new notebooks and sections.
+    pub fail_new: bool,
+    pub refuse_nodes: bool,
 }
 
 impl Server {
@@ -101,6 +110,7 @@ impl Server {
         }
         self.patches.push(ops);
         let p = self.pages.get_mut(id).unwrap();
+        self.history.entry(id.into()).or_default().push(p.0.clone());
         *p = (h, p.1 + 1);
     }
     pub fn handle(&mut self, method: &str, path: &str, body: &str) -> (u16, String) {
@@ -131,6 +141,13 @@ impl Server {
                 r#"{"value":[{"id":"g2","displayName":"G2","sections":[{"id":"s2","displayName":"S2"}]}]}"#.into(),
             ),
             ("GET", ["sectionGroups", ..]) => (200, r#"{"value":[]}"#.into()),
+            ("POST", ["notebooks" | "sectionGroups", ..]) if self.refuse_nodes => {
+                (403, r#"{"error":{"message":"no sections"}}"#.into())
+            }
+            ("POST", ["sections", ..]) if self.fail_new => (403, r#"{"error":{"message":"no pages"}}"#.into()),
+            ("PATCH", _) if self.refuse_patch => (403, r#"{"error":{"message":"no updates"}}"#.into()),
+            ("PATCH", _) if self.ignore_patch => (204, String::new()),
+            ("PATCH", ["pages", id, ..]) if !self.pages.contains_key(*id) => (404, "{}".into()),
             ("POST", ["notebooks" | "sectionGroups", ..]) => {
                 let name = serde_json::from_str::<serde_json::Value>(body).unwrap()["displayName"]
                     .as_str()
@@ -172,7 +189,7 @@ impl Server {
                     .iter()
                     .filter(|(id, _)| self.homes.get(*id).map_or("s", |h| h) == *sec)
                     .map(|(id, p)| {
-                        serde_json::json!({"links": {"oneNoteWebUrl": {"href": format!("https://web/{id}")}}, "id": id, "title": html::parse(&p.0).title, "level": 0, "order": 0,
+                        serde_json::json!({"links": {"oneNoteWebUrl": {"href": format!("https://web/{id}")}}, "id": id, "createdDateTime": "2026-01-02T03:04:05Z", "title": html::parse(&p.0).title, "level": 0, "order": 0,
                                            "lastModifiedDateTime": p.1.to_string()})
                     })
                     .collect();
@@ -266,6 +283,7 @@ impl Server {
                 // Resources disappear together with their page.
                 self.files.retain(|k, _| !k.starts_with(&format!("{id}-")));
                 self.pages.remove(*id);
+                self.history.remove(*id);
                 (204, String::new())
             }
             x => panic!("unexpected {x:?}"),
@@ -430,7 +448,24 @@ impl Rig {
     pub fn server_ink(&self, id: &str) -> usize {
         ink::parse(&self.srv.lock().unwrap().ink[id]).0.len()
     }
+    /// Pages at Microsoft, without those that stay after they were replaced.
     pub fn server_ids(&self) -> Vec<String> {
+        let title = |id: &String| self.srv.lock().unwrap().pages[id].0.clone();
+        self.all_ids().into_iter().filter(|id| !title(id).contains("(replaced 20")).collect()
+    }
+    /// Someone else changes the title.
+    pub fn edit_elsewhere(&self, id: &str) {
+        let mut s = self.srv.lock().unwrap();
+        let p = s.pages.get_mut(id).unwrap();
+        *p = (p.0.replace("</title>", " edited</title>"), p.1 + 1);
+    }
+    /// Someone else adds a line, and leaves the title.
+    pub fn server_write(&self, id: &str, text: &str) {
+        let op =
+            serde_json::json!([{"target": "body", "action": "append", "content": format!("<div><p>{text}</p></div>")}]);
+        self.srv.lock().unwrap().patch(id, op);
+    }
+    pub fn all_ids(&self) -> Vec<String> {
         let mut v: Vec<_> = self.srv.lock().unwrap().pages.keys().cloned().collect();
         v.sort();
         v

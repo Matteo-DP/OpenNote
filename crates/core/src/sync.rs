@@ -10,7 +10,7 @@ use crate::{
     html, ink, merge,
     onenote::good_name,
     split,
-    store::{LOCAL, Node, NodeKind, Pending, Store, local_id, now, parse_base},
+    store::{Kept, LOCAL, NAMED, Node, NodeKind, Pending, REPLACED, Store, TO_NAME, local_id, now, parse_base},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -57,6 +57,9 @@ const LONG_QUIET: i64 = 600;
 /// How long an update may take to show up before it is sent again.
 const SHOWS_UP: i64 = 60;
 const RELIST: i64 = 30 * 60;
+/// How long a replaced page may take to get its title. After that it is shown
+/// as any other page, and never deleted by itself.
+const NAMING: i64 = 24 * 3600;
 
 pub struct Engine {
     front: Sender<Cmd>,
@@ -64,6 +67,7 @@ pub struct Engine {
     copy: Sender<()>,
     live: Arc<AtomicBool>,
     queue: Arc<Queue>,
+    apart: Arc<AtomicBool>,
 }
 
 impl Drop for Engine {
@@ -75,12 +79,19 @@ impl Drop for Engine {
 }
 
 impl Engine {
+    /// Copy replaced pages to a section of their own, rather than keep them
+    /// where they are.
+    pub fn keep_apart(&self, on: bool) {
+        self.apart.store(on, Ordering::Relaxed);
+    }
+
     pub fn start(client: Client, store: &Store, cache: PathBuf, notify: Notify) -> Result<Engine> {
         std::fs::create_dir_all(&cache)?;
         let client = Arc::new(client);
         let (front, rx) = channel();
         let (back, brx) = channel();
         let ready = Arc::new(AtomicBool::new(true));
+        let apart = Arc::new(AtomicBool::new(false));
         let mk = |store: Store| Worker {
             client: client.clone(),
             store,
@@ -88,7 +99,7 @@ impl Engine {
             notify: notify.clone(),
             signed_in: ready.clone(),
             ink_quiet: INK_QUIET,
-            sending: Sending::default(),
+            sending: Sending { apart: apart.clone(), ..Sending::default() },
         };
         let (mut a, mut b) = (mk(store.sibling()?), mk(store.sibling()?));
         let wake = back.clone();
@@ -112,7 +123,7 @@ impl Engine {
             };
             std::thread::Builder::new().name(format!("fetch-{n}")).spawn(work)?;
         }
-        Ok(Engine { front, back, copy, live: ready, queue })
+        Ok(Engine { front, back, copy, live: ready, queue, apart })
     }
     pub fn send(&self, c: Cmd) {
         // Not behind a page that is being sent.
@@ -149,12 +160,14 @@ pub struct Sending {
     pub shows_up: i64,
     /// Pictures the service seems to take in one request.
     pub at_once: usize,
+    /// Replaced pages go to a section of their own.
+    pub apart: Arc<AtomicBool>,
     filling: HashMap<String, Filling>,
 }
 
 impl Default for Sending {
     fn default() -> Sending {
-        Sending { shows_up: SHOWS_UP, at_once: PICTURES, filling: HashMap::new() }
+        Sending { shows_up: SHOWS_UP, at_once: PICTURES, apart: Arc::default(), filling: HashMap::new() }
     }
 }
 
@@ -280,6 +293,7 @@ impl Worker {
         if self.store.set_nodes(&nodes)? {
             (self.notify)(Event::Tree);
         }
+        self.expire()?;
         for (id, modified) in self.store.stale_sections(RELIST)? {
             self.list(Priority::Background, &id, &modified)?;
         }
@@ -526,7 +540,7 @@ impl Worker {
         self.make_waiting()?;
         let work = self.store.pending()?;
         if work.is_empty() {
-            return Ok(());
+            return self.name_kept();
         }
         for p in work {
             let id = p.id.clone();
@@ -540,7 +554,7 @@ impl Worker {
             }
         }
         self.summary();
-        Ok(())
+        self.name_kept()
     }
 
     fn push(&mut self, mut p: Pending) -> Result<()> {
@@ -680,25 +694,151 @@ impl Worker {
         Ok(())
     }
 
-    /// Delete the version that `p` replaces, now that `p` is complete. If it
-    /// was edited elsewhere since `p` was made from it, keep both.
+    /// `p` is complete, so the version it replaces has to go: the first of a day
+    /// is kept for a while, others are deleted. If it was edited elsewhere
+    /// since `p` was made from it, both stay.
     fn retire(&mut self, p: &Pending) -> Result<()> {
         let old = &p.supersedes;
+        if self.store.replaced_by_other(old, &p.id)? {
+            return self.store.set_supersedes(&p.id, "", ""); // a copy of it is on its way
+        }
+        // The copy is what is kept.
+        let keep = !self.store.is_kept(&p.id)? && !self.store.kept_today(&p.id)?;
+        // Before its date, so that this is what has that date.
+        let html = match keep.then(|| self.client.content(Priority::Interactive, old)) {
+            Some(Ok(h)) => Some(h),
+            None | Some(Err(Error::Http(..))) => None,
+            Some(Err(e)) => return Err(e),
+        };
         let unchanged = match self.client.stamp(old) {
             // Deleted already, perhaps by us before a crash.
-            Err(Error::Http(404, _)) => true,
+            Err(Error::Http(404, _)) => {
+                self.store.set_supersedes(&p.id, "", "")?;
+                return self.store.forget_page(old);
+            }
             r => r? == p.replaced_at,
         };
-        if unchanged {
+        let section = self.store.section_of(old)?.unwrap_or_else(|| p.section.clone());
+        if !unchanged {
+            self.store.set_supersedes(&p.id, "", "")?;
+            self.status("This page also changed on another device. Both versions were kept");
+            // Lists left it out so far.
+            return self.list(Priority::Interactive, &section, "");
+        }
+        if !keep {
             self.client.delete(Priority::AtOnce, old)?;
             self.store.set_supersedes(&p.id, "", "")?;
             return self.store.forget_page(old);
         }
-        let section = self.store.section_of(old)?.unwrap_or_else(|| p.section.clone());
-        self.store.set_supersedes(&p.id, "", "")?;
-        self.status("This page also changed on another device. Both versions were kept");
-        // Lists left it out so far.
-        self.list(Priority::Interactive, &section, "")
+        let doc = html.as_deref().map(html::parse).filter(|d| d.portable());
+        if let Some(d) = doc.filter(|_| self.sending.apart.load(Ordering::Relaxed))
+            && let Some(to) = self.section_apart(&section)?
+        {
+            self.store.keep_copy(&p.id, old, &p.replaced_at, &to, &d)?;
+            (self.notify)(Event::Pages(to));
+            return Ok(());
+        }
+        self.store.keep_in_place(&p.id, old, &p.replaced_at, html.as_deref())?;
+        (self.notify)(Event::Pages(section));
+        Ok(())
+    }
+
+    /// The section for replaced pages in the notebook of `section`, made if
+    /// needed. `None` if that does not work: then they stay in their place.
+    fn section_apart(&mut self, section: &str) -> Result<Option<String>> {
+        let Some(book) = self.store.notebook_of(section)? else { return Ok(None) };
+        let ours = |n: &Node| n.kind == NodeKind::Section && n.parent == book.id && n.name == REPLACED;
+        if let Some(n) = self.store.nodes()?.into_iter().find(ours) {
+            // One of the user's own stays an ordinary section for as long as
+            // it has other pages.
+            self.store.mark_replaced_section(&n.id)?;
+            return Ok(Some(n.id));
+        }
+        match self.client.create_node(Some(&book), NodeKind::Section, REPLACED) {
+            Ok(n) => {
+                self.store.add_node(&n)?;
+                self.store.mark_replaced_section(&n.id)?;
+                (self.notify)(Event::Tree);
+                Ok(Some(n.id))
+            }
+            Err(Error::Http(..)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Give replaced pages their title, and note their date once it shows.
+    fn name_kept(&mut self) -> Result<()> {
+        for k in self.store.kept_to_name()? {
+            match self.name_one(&k) {
+                Err(Error::Http(404, _)) => self.store.forget_page(&k.id)?,
+                Err(Error::Http(..)) => self.store.kept_state(&k.id, k.state, 300)?,
+                r => r?,
+            }
+        }
+        Ok(())
+    }
+
+    fn name_one(&mut self, k: &Kept) -> Result<()> {
+        if now() - k.at > NAMING {
+            self.store.release_kept(&k.id)?;
+            (self.notify)(Event::Pages(k.section.clone()));
+            return Ok(());
+        }
+        let title = k.name();
+        if k.state == TO_NAME {
+            let mut content = String::new();
+            html::escape(&title, &mut content);
+            let op = merge::Op { target: "title".into(), action: "replace", position: None, content };
+            self.client.patch(&k.id, &[op], &[])?;
+            // Not at once: the date can follow later than the title.
+            return self.store.kept_state(&k.id, NAMED, self.sending.shows_up.min(10));
+        }
+        let stamp = self.client.stamp(&k.id)?;
+        let got = html::parse(&self.client.content(Priority::Interactive, &k.id)?);
+        if got.title != title {
+            // It may never have arrived, so send it again, but not soon.
+            let lost = now() - k.at > 600;
+            return self.store.kept_state(&k.id, if lost { TO_NAME } else { NAMED }, if lost { 600 } else { 30 });
+        }
+        let same = k.doc.as_ref().is_some_and(|d| {
+            d.words() == got.words()
+                && d.attachments().len() == got.attachments().len()
+                && ink::covers(&got.ink, &d.ink)
+                && ink::covers(&d.ink, &got.ink)
+        });
+        match same {
+            true => self.store.settle_kept(&k.id, &stamp),
+            // Someone wrote on it just now, or nobody knows how it was.
+            false => {
+                self.store.release_kept(&k.id)?;
+                (self.notify)(Event::Pages(k.section.clone()));
+                Ok(())
+            }
+        }
+    }
+
+    /// Delete replaced pages whose time is over, unless someone changed them.
+    fn expire(&mut self) -> Result<()> {
+        for k in self.store.kept_over()? {
+            let section = self.store.section_of(&k.id)?.unwrap_or_default();
+            let stamp = match self.client.stamp(&k.id) {
+                Err(Error::Http(404, _)) => None,
+                r => Some(r?),
+            };
+            match stamp {
+                None => self.store.forget_page(&k.id)?,
+                Some(s) if s == k.stamp && !s.is_empty() => {
+                    self.client.delete(Priority::AtOnce, &k.id)?;
+                    self.store.forget_page(&k.id)?;
+                }
+                Some(_) => {
+                    self.store.release_kept(&k.id)?;
+                    self.status(format!("“{}” changed since it was replaced, so it stays", k.title));
+                }
+            }
+            (self.notify)(Event::Pages(section));
+        }
+        Ok(())
     }
 
     /// The service applies updates with a delay. Wait until they show up
@@ -756,7 +896,10 @@ impl Worker {
             if !p.supersedes.is_empty() {
                 self.retire(p)?;
             }
-            self.store.set_owned(&p.id, &stamp)?;
+            match self.store.is_kept(&p.id)? {
+                true => self.store.settle_kept(&p.id, &stamp)?,
+                false => self.store.set_owned(&p.id, &stamp)?,
+            }
         } else if landed && !p.owned.is_empty() {
             self.store.set_owned(&p.id, &stamp)?;
         }

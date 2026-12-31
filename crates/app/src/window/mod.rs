@@ -28,6 +28,7 @@ mod pens;
 mod picture;
 mod print;
 mod reader;
+mod replaced;
 mod ribbon;
 mod saving;
 mod select;
@@ -73,6 +74,8 @@ struct TreeRow {
     open: bool,
     /// Style of the colour beside a section.
     tint: String,
+    /// It has only replaced pages.
+    replaced: bool,
 }
 
 #[derive(Clone)]
@@ -83,6 +86,8 @@ struct PageRow {
     level: u8,
     /// Where it is kept, in a list that mixes the two.
     place: Option<own::Home>,
+    /// When it goes, if a newer version took its place.
+    until: Option<i64>,
 }
 
 /// What the mouse does on the page. A pen always writes.
@@ -468,7 +473,10 @@ impl Ui {
         let notify = Arc::new(move |e| drop(tx.send_blocking(e)));
         let client = Client::new(client_id, &tenant(), self.dir.clone());
         match Engine::start(client, &self.store.borrow(), self.cache.clone(), notify) {
-            Ok(e) => *self.engine.borrow_mut() = Some(e),
+            Ok(e) => {
+                *self.engine.borrow_mut() = Some(e);
+                self.apply_replaced();
+            }
             Err(e) => self.status.set_text(&e.to_string()),
         }
     }

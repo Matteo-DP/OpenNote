@@ -52,6 +52,7 @@ To restore by hand while the app is closed, unpack the `.db.gz` as `notes.db`, r
 | `records` | node, page, text box, paragraph and stroke | OpenNote |
 | `own_state` | setting of the sync, such as `server` and `cursor`; records that could not be read yet (`unread:`), and the build that last tried (`read-by`) | OpenNote, and copying from OneNote |
 | `past` | earlier version, deleted page or template | both, never sent |
+| `kept` | page that was replaced and stays in OneNote for 30 days | OneNote |
 | `moved` | temporary id that was replaced by one from Microsoft | OneNote |
 
 The start of an id tells where something belongs: `own:` is an OpenNote notebook, `local:` waits to be created in OneNote,
@@ -74,11 +75,26 @@ story is in [onenote-sync.md](onenote-sync.md):
 | `pushed` | JSON page | what was sent and not yet confirmed |
 | `sent_over` | page HTML | Microsoft's copy just before an update |
 | `owned` | time | set if OpenNote wrote the whole page, so that it may replace it |
-| `supersedes` | page id | old version to delete once this one is verified |
-| `replaced_at` | time | date of that old version; it is deleted only if this is still its date |
+| `supersedes` | page id | old version to keep for a while, or delete, once this one is verified |
+| `replaced_at` | time | date of that old version; it is touched only if this is still its date |
 
 The page shown is the first of `local`, `pushed` and `base` that is filled in. For an OpenNote page these columns are empty and
 its content is in `records`; its rows in `nodes`, `pages` and `search` are derived from there.
+
+### `kept`
+
+The page itself is in `pages` too, but left out of lists, search and downloads. A page without a row here is never deleted by
+itself. Signing out empties this table.
+
+| Column | Meaning |
+|---|---|
+| `lineage` | `pk` of the page that took its place, which stays the same with every new version; one is kept for each lineage and `day` |
+| `section`, `title` | where it was and what it was called, to restore it |
+| `day`, `at` | local day, and the time from which 30 days count |
+| `state` | 0 its title must be sent, 1 the title was sent, 2 settled, 3 a copy on its way to the "Replaced" section |
+| `stamp` | its date at Microsoft once settled; it is deleted only if this is still its date |
+| `doc` | how it was, to compare until it is settled |
+| `retry_at` | not before this time |
 
 ### `records`
 

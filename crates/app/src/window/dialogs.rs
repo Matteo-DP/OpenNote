@@ -145,24 +145,28 @@ impl Ui {
         self.save();
         let title = self.store.borrow().page(id).ok().flatten().map(|d| d.title).unwrap_or_default();
         let title = if title.is_empty() { "this page".into() } else { format!("“{title}”") };
-        self.ask(
-            &format!("Delete {title}?"),
-            match is_own(id) {
-                true => {
-                    "It is deleted on all your devices. OpenNote keeps a copy on this computer for 60 days, \
+        let detail = match is_own(id) {
+            true => {
+                "It is deleted on all your devices. OpenNote keeps a copy on this computer for 60 days, \
                          under Deleted pages in the notebook menu."
-                }
-                false => {
-                    "It is also deleted from your Microsoft account. OpenNote keeps a copy on this computer for \
+            }
+            false => {
+                "It is also deleted from your Microsoft account. OpenNote keeps a copy on this computer for \
                           60 days, under Deleted pages in the notebook menu."
-                }
-            },
-            "Delete",
-            |ui| {
-                let id = ui.pointed.borrow().clone();
-                ui.delete_page(&id);
-            },
-        );
+            }
+        };
+        // Someone who deletes a page may count on all of it being gone.
+        let older = match self.store.borrow().kept_of(id).unwrap_or(0) {
+            0 => "",
+            _ => {
+                "\n\nOlder versions that were replaced stay in OneNote for up to 30 days. To delete them now, show \
+                  them with File › OneNote pages…"
+            }
+        };
+        self.ask(&format!("Delete {title}?"), &format!("{detail}{older}"), "Delete", |ui| {
+            let id = ui.pointed.borrow().clone();
+            ui.delete_page(&id);
+        });
     }
 
     pub(super) fn confirm_sign_out(self: &Rc<Self>) {

@@ -101,8 +101,10 @@ important as well.
 
 - **You cannot write on pages made in OneNote.** You see their ink, but have to make a copy to add to it. The same goes for
   adding or moving text boxes.
-- **Every handwriting change replaces the whole page.** OpenNote creates a new page, checks it, and deletes the old one. Links
-  to the page and its version history in OneNote are lost each time.
+- **Every handwriting change replaces the whole page.** OpenNote creates a new page and checks it. The first page
+  replaced on a day stays in OneNote for 30 days, with its version history, as "Lecture (replaced 2026-12-31)"; later ones that
+  day are deleted. The new page starts without a history, and links lead to the old one. OpenNote hides replaced pages, but
+  OneNote's own apps show them: up to 30 for a page you write on daily.
 - **It is slow on purpose.** Sending waits for 45 seconds without edits, and up to 10 minutes for pages with many pictures. Until
   then your writing is only on this computer.
 - **Some ink is invisible.** Microsoft does not return all ink from the Windows app. OpenNote cannot always tell, so a page may

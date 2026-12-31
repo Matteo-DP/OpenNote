@@ -58,9 +58,32 @@ The service takes ink only with a new page, so the page is written again:
 4. Create the new page with its text, ink, files, and as many pictures as fit. The others get a placeholder.
 5. Read back its date and then its content, and replace placeholders until none is left.
 6. Check that every stroke, word and attachment is there. If not, keep both pages and try again later.
-7. Read the date of the old page again. Delete it if it is still the same; otherwise keep both.
+7. Read the date of the old page again. If it is not the same, keep both as ordinary pages. Otherwise the old one is
+   *replaced*: the first of a day is kept (see below), and later ones are deleted.
 
-The new page has a new id, so links to the old one stop working, and its history in OneNote is gone.
+The new page has a new id and starts without a history in OneNote. Links lead to the old page.
+
+### Replaced pages
+
+OneNote's version history belongs to a page, so it lasts as long as the page does. The table `kept` therefore remembers one
+replaced page for each page and day. OpenNote's own versions cover the states in between.
+
+1. In one transaction, note the page in `kept` and clear `supersedes`. From here on nothing waits to delete it.
+2. Change only its title, to "Lecture (replaced 2026-12-31)".
+3. Read its date, then its content. If the title is ours and all else is as it was, save the date. If anything else changed,
+   someone uses the page: it becomes an ordinary one. The same happens if the title does not arrive within a day.
+4. After 30 days, read the date again. Delete the page only if it is still the saved one. Otherwise it becomes an ordinary page
+   and is never deleted by itself. A title alone never leads to a deletion.
+
+A crash at any point leaves a page too many, never one too few.
+
+With **Copy to a section named Replaced**, OpenNote makes that section once in each notebook and writes a copy there, which
+takes over `supersedes`. The original is deleted once the copy is verified, as in step 6 above. The copy has no history. If
+the section cannot be made, or the page has content that OpenNote cannot copy, the page stays in its place.
+
+- Other apps, and OpenNote on another computer, show replaced pages as ordinary ones.
+- Signing out forgets which pages were replaced. Those still there stay until you delete them.
+- Each page kept takes about 5 requests more; a copy takes more, above all with pictures.
 
 Moving a page to another section works in the same way.
 

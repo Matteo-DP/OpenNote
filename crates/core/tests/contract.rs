@@ -10,6 +10,7 @@ fn the_imitation_does_what_opennote_relies_on() {
         let r = rig(&format!("contract{n}"), BODY);
         let mut p = Place {
             w: r.worker(),
+            db: r.dir.join("db"),
             graph: format!("{}/v1.0", r.url),
             notebook: "n".into(),
             section: "s".into(),

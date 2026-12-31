@@ -77,6 +77,7 @@ pub(super) fn tint(id: &str) -> String {
 impl Ui {
     pub(super) fn load_tree(&self) {
         let Ok(nodes) = self.store.borrow().nodes() else { return };
+        let (old, show) = self.replaced_sections();
         let collapsed = self.collapsed.borrow();
         let mut kids: HashMap<&str, Vec<&Node>> = HashMap::new();
         for n in &nodes {
@@ -93,7 +94,11 @@ impl Ui {
         let mut stack: Vec<(&Node, i32)> = top.into_iter().flatten().rev().map(|n| (*n, 0)).collect();
         while let Some((n, depth)) = stack.pop() {
             let open = !collapsed.contains(&n.id);
-            rows.push(TreeRow { node: n.clone(), depth, open, tint: self.tint_of(&n.id) });
+            let replaced = old.contains(&n.id);
+            if replaced && !show && *self.section.borrow() != n.id {
+                continue;
+            }
+            rows.push(TreeRow { node: n.clone(), depth, open, tint: self.tint_of(&n.id), replaced });
             if open {
                 stack.extend(kids.get(n.id.as_str()).into_iter().flatten().rev().map(|k| (*k, depth + 1)));
             }
@@ -183,13 +188,7 @@ impl Ui {
     }
 
     pub(super) fn load_pages(&self) {
-        let v = self.store.borrow().pages(&self.section.borrow()).unwrap_or_default();
-        let v = notes::sorted(v, &self.prefs.get("sort").unwrap_or_default());
-        self.set_pages(
-            v.into_iter()
-                .map(|p| PageRow { id: p.id, title: p.title, snippet: String::new(), level: p.level, place: None })
-                .collect(),
-        );
+        self.set_pages(self.page_rows());
     }
 
     /// What is being searched for, and where.
@@ -306,7 +305,7 @@ impl Ui {
                     let place = mixed.then(|| self.home_of(&h.section));
                     let past = h.id.starts_with(opennote_core::store::PAST);
                     let snippet = if past { notes::day(h.snippet.parse().unwrap_or(0)) } else { h.snippet };
-                    PageRow { id: h.id, title: h.title, snippet, level: 0, place }
+                    PageRow { id: h.id, title: h.title, snippet, level: 0, place, until: None }
                 })
                 .collect(),
         );

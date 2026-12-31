@@ -145,6 +145,7 @@ impl Ui {
         }
         let scroll = self.scroll.vadjustment().value();
         self.show(id, d);
+        self.show_past(id);
         // Earlier states do not have what just arrived.
         self.reset_history();
         let o = focus.and_then(|(i, at)| Some((self.page.borrow().as_ref()?.outlines().nth(i)?.clone(), at)));

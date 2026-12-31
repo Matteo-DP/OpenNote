@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A OneNote page that is replaced, as every change to handwriting does, is no longer lost with its version history. The first
+  of each day stays in OneNote for 30 days. **File › OneNote pages…** shows these pages, in grey, or has them copied to a
+  section named "Replaced".
 - Backups by themselves, once a day, in `~/.local/share/opennote-backups` or a folder you choose, and restoring one. See
   **File › Backups…**
 - Signing out no longer loses changes that were not sent: those pages are kept for 60 days under Deleted pages.

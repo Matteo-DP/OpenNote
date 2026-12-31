@@ -6,6 +6,7 @@
 |---|---|
 | HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
 | Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service (`tests/common/mod.rs`) |
+| Replaced pages: kept, renamed, copied, deleted after 30 days, and every way that can be cut off | `crates/core/tests/kept.rs` |
 | What OpenNote relies on at Microsoft | `crates/core/tests/contract.rs` on the imitation, `live.rs` on the real service |
 | Records, places in a list, conflicts, own notebooks in the store | unit tests in `crates/core/src` |
 | Backups: thinning, damage, writing meanwhile, restoring after being cut off | unit tests in `crates/core/src/backup.rs` |
@@ -56,7 +57,15 @@ sections are deleted before and after each run; nothing else in the account is c
 ## Not covered automatically
 
 - A physical pen: tests call the layer that the pen events feed into.
-- OneNote's own version history, which the service does not show to other apps.
+- OneNote's own version history, which the service does not show to other apps. The tests check what it depends on: the page
+  stays the same page (id and date of creation), and only its title changes. Look at the history itself by hand, after a
+  change to `Worker::retire` or `name_one`:
+  1. In OpenNote, make a page and write on it. Wait until it is sent.
+  2. Change its text twice, some minutes apart, and let each change be sent.
+  3. Write on it again and wait until that is sent.
+  4. In OneNote, open the page named "… (replaced …)" and its page versions. The earlier texts must be there.
+
+  Changing a title was checked in this way on 2026-12-31.
 - Anything that depends on several frames, such as text boxes growing with a table when a page opens. The headless
   display draws one. Take a screenshot as above.
 - File and message dialogs. The actions behind them are tested where they can lose data.

@@ -711,9 +711,13 @@ fn pictures_and_files_survive_copying_and_every_new_version() {
     let s = r.srv.lock().unwrap();
     let mut files: Vec<_> = s.files.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     files.sort();
+    // Those of made1 stay with it: it is the version that is kept today.
+    let first = [("made1-0", "PHOTO"), ("made1-1", "NOTES")];
+    assert_eq!(files[2..4], first);
+    files.drain(2..4);
     assert_eq!(files, [("a", "PHOTO"), ("b", "NOTES"), ("made3-0", "PHOTO"), ("made3-1", "NOTES")]);
     assert_eq!(s.file_reads, 2, "each picture is downloaded once, not for every version");
-    assert_eq!((s.pages.len(), last.items[1].x), (2, 9.0));
+    assert_eq!((s.pages.len(), last.items[1].x), (3, 9.0));
 }
 
 #[test]
@@ -783,7 +787,7 @@ fn moving_a_block_writes_a_new_version_or_explains() {
     assert_eq!((now.items.len(), now.items[0].x, now.items[1].y), (2, 300.0, 500.0));
     assert_eq!(now.words(), ["hello", "more"]);
     let s = r.srv.lock().unwrap();
-    assert!(!s.pages.contains_key("made1") && s.pages.contains_key("p"));
+    assert!(s.pages["made1"].0.contains("(replaced 20") && s.pages.contains_key("p"));
 }
 
 #[test]

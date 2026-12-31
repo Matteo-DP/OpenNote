@@ -68,6 +68,9 @@ pub fn seed(s: &mut Store) -> Result<()> {
         ],
     )?;
     s.set_base("p3", &format!("{SNOW}{}{}", ink::MARK, ink::render(&scribble(12, 0))), "1")?;
+    // How it was on the day before, as if it had been replaced.
+    let old = format!("{SNOW}{}{}", ink::MARK, ink::render(&scribble(5, 0)));
+    s.keep_in_place("p3", "old3", "1", Some(&old))?;
     set(s, "s2", &[("p4", "Anemometer calibration", 0, "Offset 0.2 m/s after the bearing change.")])?;
     set(s, "s3", &[("p5", "Closing checklist", 0, "Drain the pipes and shut the flue.")])?;
     set(s, "s4", &[("p6", "Seed order", 0, "Broad beans, leeks, and one packet of borage.")])

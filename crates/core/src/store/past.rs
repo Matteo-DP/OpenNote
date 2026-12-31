@@ -239,6 +239,9 @@ impl Store {
     /// Bring back a deleted page, or an earlier version of a page: in its
     /// place where that is possible, beside it otherwise.
     pub fn restore(&mut self, id: &str, section: &str) -> Result<Option<String>> {
+        if self.is_kept(id)? {
+            return self.restore_kept(id, section);
+        }
         let (Some(p), Some(mut d)) = (self.past(id)?, self.page(id)?) else { return Ok(None) };
         if !p.deleted {
             let page: Option<String> = self

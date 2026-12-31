@@ -22,6 +22,8 @@ pub struct Place {
     pub notebook: String,
     pub section: String,
     pub other: String,
+    /// The file of the store, to let time pass.
+    pub db: std::path::PathBuf,
     /// Between two looks at the service.
     pub pause: Duration,
     /// How long a change may take to show.
@@ -47,7 +49,10 @@ pub const CHECKS: &[Named] = &[
     ("text and titles change in place, and the date settles", text),
     ("handwriting comes back as it was sent", handwriting),
     ("handwriting added to an existing page is ignored", added_ink),
-    ("writing on a page replaces it once the new one is complete", replaced),
+    ("writing on a page makes a complete new one", replaced),
+    ("a replaced page stays the same page, only its title changes", history),
+    ("a replaced page goes after its time, unless someone changed it", expired),
+    ("a replaced page is copied whole to a section of its own", apart),
     ("a page moves to another section", moved),
     ("a page changed elsewhere is kept", kept),
     ("pictures are added 25 at a time, and stay in a new version", pictures),
@@ -140,6 +145,26 @@ impl Place {
         self.w.store.add_pages(&self.section, &[d]).map_err(|e| e.to_string())?;
         self.send()?;
         self.find(&self.section, title)
+    }
+
+    fn sql(&self, what: &str) -> Check {
+        rusqlite::Connection::open(&self.db).and_then(|c| c.execute_batch(what)).map_err(|e| e.to_string())
+    }
+
+    /// Send until a replaced page has its title and its date.
+    fn named(&mut self, id: &str) -> Check {
+        let start = Instant::now();
+        loop {
+            self.send()?;
+            let c = rusqlite::Connection::open(&self.db).map_err(|e| e.to_string())?;
+            let state: rusqlite::Result<i64> = c.query_row("SELECT state FROM kept WHERE id=?1", [id], |r| r.get(0));
+            match state {
+                Ok(2) => return Ok(()),
+                Err(e) => return Err(format!("the replaced page is not kept as it was: {e}")),
+                Ok(n) => ensure!(start.elapsed() < self.patience, "it has no title or date yet (state {n})"),
+            }
+            std::thread::sleep(self.pause);
+        }
     }
 
     /// Change the title as another program would.
@@ -240,7 +265,86 @@ fn replaced(p: &mut Place) -> Check {
         ink::covers(&got.ink, &[stroke(100), stroke(3000)]) && has(&got, "first line"),
         "the new page lacks something"
     );
-    p.until("the old page is gone", |p| Ok(!p.there(&old)?))
+    ensure!(p.there(&old)?, "the first version of the day was deleted");
+    p.edit(&new, |d| d.ink.push(stroke(6000)))?;
+    p.send()?;
+    p.until("the second version of the day is gone", |p| Ok(!p.there(&new)?))?;
+    ensure!(p.there(&old)?, "the first version of the day was deleted later");
+    Ok(())
+}
+
+/// What OneNote remembers of a page is not shown to other apps. It belongs to
+/// the page, so check all that says that this is still the same page.
+fn history(p: &mut Place) -> Check {
+    let old = p.make("History", &[stroke(100), stroke(900)])?;
+    p.edit(&old, |d| d.items[0].units[0].body = super::line("changed line"))?;
+    p.send()?;
+    p.until("the text shows", |p| Ok(has(&p.read(&old)?, "changed line")))?;
+    let meta = |p: &Place| -> Result<_, String> {
+        let v = p.ask(|c| c.pages(Interactive, &p.section))?;
+        Ok(v.into_iter().find(|q| q.id == old))
+    };
+    p.until("the page is listed", |p| Ok(meta(p)?.is_some()))?;
+    let (was, before) = (meta(p)?.unwrap(), p.read(&old)?);
+
+    p.edit(&old, |d| d.ink.push(stroke(3000)))?;
+    p.send()?;
+    p.named(&old)?;
+    p.until("the list has the new title", |p| {
+        Ok(meta(p)?.is_some_and(|m| m.title.starts_with("History (replaced 20")))
+    })?;
+    let (now, after) = (meta(p)?.unwrap(), p.read(&old)?);
+    ensure!(now.id == was.id && !was.created.is_empty(), "it is another page");
+    ensure!(now.created == was.created, "it was made at {} instead of {}", now.created, was.created);
+    ensure!(now.web == was.web || now.web.is_empty(), "its address changed");
+    ensure!(after.words() == before.words(), "its text changed");
+    ensure!(ink::covers(&after.ink, &before.ink) && ink::covers(&before.ink, &after.ink), "its handwriting changed");
+    Ok(())
+}
+
+fn expired(p: &mut Place) -> Check {
+    let mut old = vec![];
+    for title in ["Over", "Over, but used"] {
+        let id = p.make(title, &[stroke(100)])?;
+        p.edit(&id, |d| d.ink.push(stroke(3000)))?;
+        p.send()?;
+        p.named(&id)?;
+        old.push(id);
+    }
+    p.elsewhere(&old[1], "Used elsewhere")?;
+    p.w.refresh().map_err(|e| e.to_string())?;
+    ensure!(p.there(&old[0])? && p.there(&old[1])?, "deleted before its time");
+    p.sql("UPDATE kept SET at=at-31*86400")?;
+    let start = Instant::now();
+    while p.w.store.is_kept(&old[0]).map_err(|e| e.to_string())? {
+        match p.w.refresh() {
+            Ok(()) | Err(Error::Budget | Error::Offline(_)) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        ensure!(start.elapsed() < p.patience, "it was not deleted");
+        std::thread::sleep(p.pause);
+    }
+    ensure!(!p.w.store.is_kept(&old[1]).map_err(|e| e.to_string())?, "the change elsewhere was not noticed");
+    p.until("the page is gone", |p| Ok(!p.there(&old[0])?))?;
+    ensure!(p.there(&old[1])?, "a page that someone changed was deleted");
+    Ok(())
+}
+
+fn apart(p: &mut Place) -> Check {
+    let old = p.make("Apart", &[stroke(100), stroke(900)])?;
+    p.w.sending.apart.store(true, std::sync::atomic::Ordering::Relaxed);
+    p.edit(&old, |d| d.ink.push(stroke(3000)))?;
+    let r = p.send();
+    p.w.sending.apart.store(false, std::sync::atomic::Ordering::Relaxed);
+    r?;
+    let to = p.w.store.replaced_sections().map_err(|e| e.to_string())?;
+    let kept = to.iter().flat_map(|s| p.w.store.pages_and_kept(s).unwrap_or_default());
+    let copy = kept.map(|k| k.0).find(|k| k.title.starts_with("Apart (replaced 20"));
+    let Some(copy) = copy else { return Err("there is no copy".into()) };
+    let got = p.read(&copy.id)?;
+    ensure!(ink::covers(&got.ink, &[stroke(100), stroke(900)]) && got.ink.len() == 2, "its handwriting changed");
+    ensure!(has(&got, "first line"), "its text is missing");
+    p.until("the original is gone", |p| Ok(!p.there(&old)?))
 }
 
 fn moved(p: &mut Place) -> Check {
@@ -254,7 +358,8 @@ fn moved(p: &mut Place) -> Check {
         Ok(p.ask(|c| c.pages(Interactive, &p.other))?.iter().any(|q| q.id == new))
     })?;
     ensure!(p.read(&new)?.ink.len() == 1, "the ink did not come along");
-    p.until("the old page is gone", |p| Ok(!p.there(&old)?))
+    ensure!(p.w.store.is_kept(&old).map_err(|e| e.to_string())?, "the original was not kept");
+    Ok(())
 }
 
 fn kept(p: &mut Place) -> Check {

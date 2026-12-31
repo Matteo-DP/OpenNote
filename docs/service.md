@@ -1,6 +1,7 @@
 # What the service does
 
-How we know: **doc** is Microsoft's documentation, **live** was observed on a personal account on 2026-12-26.
+How we know: **doc** is Microsoft's documentation, **live** was observed on a personal account on 2026-12-26 unless another
+day is given.
 
 | Behaviour | Source |
 |---|---|
@@ -22,6 +23,9 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 | Downloading one picture takes about a second, also a small one | live, 2026-12-27 |
 | Pictures in one update: at least 25 | assumed; the code goes down to 5 if fewer arrive |
 | Pictures and files on a page are only reachable through that version of the page | assumed; the code copies them every time |
+| Older versions of a page are still there after its title was changed through the interface | live, 2026-12-31, by hand in OneNote |
+| Older versions cannot be read or listed through the interface | doc |
+| Pages deleted through the interface do not go to the recycle bin | reported by others; not tried |
 | Ink from some versions of the Windows app is not returned | doc |
 
 InkML coordinates are in himetric (0.01 mm) from the top left of the page: 96 / 2540 pixels each.

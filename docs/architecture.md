@@ -60,7 +60,9 @@ date. Background work may use 240 of the 400 requests allowed per hour, so openi
 | `pushed` | what we sent and have not seen come back |
 | `sent_over` | the server copy just before an update; when it differs, the update has landed |
 | `owned` | server timestamp of a page OpenNote wrote completely; empty if anyone else changed it |
-| `supersedes` | older version to delete once this one is verified |
+| `supersedes` | older version to keep for a while, or delete, once this one is verified |
+
+The table `kept` lists replaced pages that stay in OneNote for 30 days with their history (`store/kept.rs`).
 
 The table `past` keeps earlier versions and deleted pages (`store/past.rs`), compressed, for 60 days. Before a page is
 deleted from the service its pictures are downloaded, because they disappear with it. Such a state opens under an id
@@ -73,7 +75,7 @@ A request may hold about 4 MB, and one that makes a page only a few pictures. A 
 its handwriting (thinned by `ink::light`), its files, and the first pictures. In place of every other picture it has a box
 with the text `Picture 7 is on its way from OpenNote`. `Worker::confirm` reads the page back, and as long as it finds such texts,
 `Worker::fill` replaces the next ones by their pictures. The page on the server is the only record of how far it is, so it
-continues after a crash. The version before is deleted when nothing is missing. If the service takes fewer pictures at a
+continues after a crash. The version before is retired when nothing is missing. If the service takes fewer pictures at a
 time than were sent, the next steps are smaller.
 
 What cannot follow in steps is handwriting. Only if that is too much, or with over 150 pictures, a page is cut between its
@@ -156,7 +158,8 @@ and `push_ink` writes a new version of the page for them. That is only allowed f
    shown, never edited, never sent.
 2. **Never overwrite someone else's edit.** If a paragraph changed on both sides, both versions stay.
 3. **Never delete before verifying.** Handwriting needs a new page version. The old one is deleted only after every
-   stroke, word, picture and file is accounted for, and only if nobody else changed it.
+   stroke, word, picture and file is accounted for, and only if nobody else changed it. The first of each day stays 30 days
+   longer, under the same id, so that its history in OneNote stays too.
 4. **Unsent edits outlive everything**: lists, sections, restarts, failed requests, and signing out, which keeps a copy
    under Deleted pages or does not happen.
 5. **Credentials go to one origin.** The access token is never sent outside Microsoft Graph. Only the application

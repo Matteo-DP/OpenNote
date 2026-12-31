@@ -921,7 +921,7 @@ pub fn run() -> bool {
     if poppler && !(large_page(&ui) && slides(&ui)) {
         return false;
     }
-    if !signs_out(&ui) {
+    if !shows_replaced_pages(&ui) || !signs_out(&ui) {
         return false;
     }
 
@@ -1391,6 +1391,55 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     ui.delete_node(&book);
     let left = ui.store.borrow().nodes().unwrap().into_iter().filter(|n| is_own(&n.id)).count();
     check!("a notebook is deleted with its sections", (left, *ui.section.borrow() == first), (0, false));
+    true
+}
+
+fn shows_replaced_pages(ui: &Rc<Ui>) -> bool {
+    ui.search.set_text("");
+    // The service lists it like any other page. Earlier checks left it out.
+    let home = "s1".to_string();
+    {
+        let mut s = ui.store.borrow_mut();
+        let mut v = s.pages(&home).unwrap();
+        v.push(opennote_core::store::PageMeta {
+            id: "old3".into(),
+            title: "Snow log (replaced)".into(),
+            modified: "1".into(),
+            ..Default::default()
+        });
+        s.set_pages(&home, "", &v).unwrap();
+        let ink = opennote_core::ink::render(&opennote_core::demo::scribble(1, 0));
+        let html =
+            "<html><head><title>Snow log</title></head><body><div id=\"d\"><p id=\"p\">Snow</p></div></body></html>";
+        s.set_base("old3", &format!("{html}{}{ink}", opennote_core::ink::MARK), "1").unwrap();
+    }
+    ui.go_to_page(&ui.store.borrow().pages(&home).unwrap()[0].id);
+    let rows = || (0..ui.pages.n_items()).filter_map(|i| lists::row::<PageRow>(ui.pages.item(i))).collect::<Vec<_>>();
+    let old = || rows().into_iter().filter(|r| r.until.is_some()).map(|r| r.id).collect::<Vec<_>>();
+    let all = rows().len();
+    check!("replaced pages are hidden", old().len(), 0);
+    ui.replaced_dialog();
+    ui.set_replaced(false, true);
+    check!("until they are asked for", (old(), rows().len()), (vec!["old3".to_string()], all + 1));
+    let a = gtk::Label::new(None);
+    replaced::show_as(&a, rows().last().unwrap().until);
+    check!(
+        "they are grey, and say when they go",
+        (a.has_css_class("replaced"), a.tooltip_text().is_some()),
+        (true, true)
+    );
+    replaced::show_as(&a, None);
+    check!("which does not stick to a row", (a.has_css_class("replaced"), a.tooltip_text().is_some()), (false, false));
+    ui.open_page("old3");
+    let strokes = stored(ui, "old3").ink.len();
+    check!("one can be read, not written on", (ui.past_bar.is_visible(), ui.may_ink()), (true, false));
+    ui.restore("old3");
+    let new = open_id(ui);
+    check!("restoring makes a new page", (new != "old3", stored(ui, &new).ink.len()), (true, strokes));
+    check!("that can be written on", (ui.past_bar.is_visible(), ui.may_ink()), (false, true));
+    ui.delete_page(&new);
+    ui.set_replaced(false, false);
+    check!("and they can be hidden again", (old().len(), rows().len()), (0, all));
     true
 }
 

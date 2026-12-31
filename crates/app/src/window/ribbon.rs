@@ -253,7 +253,7 @@ impl Ui {
                 ("Settings for new pages…", "win.settings"),
                 ("Commands and shortcuts (F1)", "win.commands"),
             ],
-            &[("Backups…", "win.backups")],
+            &[("Backups…", "win.backups"), ("OneNote pages…", "win.replaced")],
             &[("Connect OpenNote server…", "win.server"), ("Disconnect server…", "win.server-off")],
             &[("Connect Microsoft account…", "win.connect"), ("Sign out of Microsoft…", "win.signout")],
         ]);

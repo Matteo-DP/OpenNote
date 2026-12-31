@@ -29,10 +29,11 @@ fn section(c: &Client, nodes: &mut Vec<Node>, book: &Node, name: &str) -> Node {
     })
 }
 
-/// Only pages in our own two sections.
+/// Only pages in our own notebook.
 fn clean(p: &Place) {
-    for s in [&p.section, &p.other] {
-        for page in p.ask(|c| c.pages(Interactive, s)).expect("the pages were not listed") {
+    let nodes = p.w.store.nodes().unwrap();
+    for s in nodes.iter().filter(|n| n.kind == NodeKind::Section && n.parent == p.notebook) {
+        for page in p.ask(|c| c.pages(Interactive, &s.id)).expect("the pages were not listed") {
             p.ask(|c| c.delete(Interactive, &page.id)).expect("a page was not deleted");
         }
     }
@@ -71,6 +72,7 @@ fn the_service_does_what_opennote_relies_on() {
             ink_quiet: 0,
             sending: Default::default(),
         },
+        db: tmp.join("db"),
         graph: GRAPH.into(),
         notebook: book.id,
         section: one.id,

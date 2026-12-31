@@ -23,6 +23,22 @@ it copied and what was missing. **Import notebook into OpenNote…** reads an ex
 
 There is no app for iPad yet.
 
+## Replaced pages in OneNote
+
+Handwriting can only be sent to OneNote with a new page. The page before it is not lost: the first one replaced on a day stays
+in OneNote for 30 days, named like "Lecture (replaced 2026-12-31)", with all versions OneNote has of it. To see those, open
+that page in OneNote and look at its page versions.
+
+OpenNote hides these pages. **File › OneNote pages…** has two settings:
+
+- **Show replaced pages** lists them in grey below the others. They can be read, and **Restore** makes a new page of one.
+- **Replaced pages** can go to a section named "Replaced" instead of staying where they are. That keeps your sections tidy in
+  OneNote's own apps, but the copy there most likely has no older versions.
+
+Deleting a page does not delete its replaced versions; show them and delete them too if they must go at once. A replaced page
+that anyone changes stays for good. After signing out of Microsoft, OpenNote no longer knows which pages were
+replaced, so delete those that are left yourself.
+
 ## Backups
 
 OpenNote makes a backup every day that it runs, a few seconds after it starts or when the last is a day old. It holds all notes

@@ -59,7 +59,7 @@ This list is about notebooks in OneNote. In notebooks of OpenNote's own, nothing
 | 2.19 | Next and previous page by keyboard | ✅ | Ctrl+Page Up and Page Down |
 | 2.20 | Password-protected sections | ⛔ | The service does not hand them out |
 | 2.21 | Deleted notes° | 🏠 ✅ | Pages deleted here, or not sent before signing out, can be brought back for 60 days, pictures included |
-| 2.22 | Page versions | 🏠 ✅ | States seen on this computer, at most one every ten minutes, 30 for each page |
+| 2.22 | Page versions | 🏠 ✅ | States seen on this computer, at most one every ten minutes, 30 for each page. In OneNote the first page replaced on a day stays for 30 days, with its own versions |
 | 2.23 | Reopen where you left off | 🏠 ✅ | |
 
 ## 3. Home: text
