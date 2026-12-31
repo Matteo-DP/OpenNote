@@ -12,6 +12,7 @@ Related: [storage](storage.md), [sync with the OpenNote server](sync.md), [sync 
       merge.rs    three-way merge, and planning the smallest update
       store.rs    SQLite store and full-text search
       auth.rs     sign-in (authorization code with PKCE) and token storage
+      live.rs     where the tests on the real service find their account
       graph.rs    Microsoft Graph client and request budget
       deck.rs     finding slides, and the pages of one document
       onenote.rs  importing notebooks from OneNote files

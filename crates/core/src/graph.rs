@@ -247,6 +247,13 @@ impl Client {
         Ok(format!("Bearer {}", t.access))
     }
 
+    /// How many requests went out in the last hour.
+    pub fn requests(&self) -> usize {
+        let mut b = self.budget.lock().unwrap();
+        b.wait(Instant::now(), Priority::Interactive);
+        b.sent.len()
+    }
+
     pub fn forget_access(&self) {
         *self.token.lock().unwrap() = Token::default();
     }

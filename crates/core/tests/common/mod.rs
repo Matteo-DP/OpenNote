@@ -1,5 +1,7 @@
 //! An in-process imitation of the OneNote endpoints, for the tests that need one.
 #![allow(dead_code)] // each test program uses another part
+pub mod contract;
+
 use opennote_core::{
     auth::Tokens,
     doc::*,
@@ -77,6 +79,11 @@ impl Server {
             if t == "title" {
                 let (a, b) = (h.find("<title>").unwrap() + 7, h.find("</title>").unwrap());
                 h.replace_range(a..b, &content);
+                continue;
+            }
+            if t == "body" {
+                let end = h.find("</body>").unwrap();
+                h.insert_str(end, &content);
                 continue;
             }
             let at = h.find(&format!("id=\"{t}\"")).unwrap_or_else(|| panic!("no target {t}"));
@@ -346,6 +353,22 @@ pub fn rig(name: &str, body: &str) -> Rig {
 }
 
 impl Rig {
+    /// Another worker with the same store.
+    pub fn worker(&self) -> Worker {
+        let client =
+            Client::with_urls("id", Tokens::file_only(self.dir.clone()), &format!("{}/v1.0", self.url), &self.url);
+        let mut w = Worker {
+            client: Arc::new(client),
+            store: self.w.store.sibling().unwrap(),
+            cache: self.dir.clone(),
+            notify: Arc::new(|_| {}),
+            signed_in: Arc::new(AtomicBool::new(true)),
+            ink_quiet: 0,
+            sending: Default::default(),
+        };
+        w.sending.shows_up = 0;
+        w
+    }
     pub fn doc(&self, id: &str) -> Doc {
         self.w.store.page(id).unwrap().unwrap()
     }

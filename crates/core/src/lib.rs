@@ -19,6 +19,8 @@ mod fetch;
 pub mod graph;
 pub mod html;
 pub mod ink;
+#[cfg(feature = "desktop")]
+pub mod live;
 pub mod merge;
 pub mod onenote;
 pub mod order;

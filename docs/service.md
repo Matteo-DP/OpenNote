@@ -26,7 +26,8 @@ How we know: **doc** is Microsoft's documentation, **live** was observed on a pe
 
 InkML coordinates are in himetric (0.01 mm) from the top left of the page: 96 / 2540 pixels each.
 
-To check again, run `opennote --ink-check` or `opennote --pdf-check` (each creates one test page) or
+`crates/core/tests/live.rs` checks what OpenNote relies on every week, see [testing.md](testing.md).
+To look closer, run `opennote --ink-check` or `opennote --pdf-check` (each creates one test page) or
 `cargo run -p opennote-core --example diagnose` (read only; prints counts, never content).
 
 Sources: [update a page](https://learn.microsoft.com/graph/onenote-update-page),
