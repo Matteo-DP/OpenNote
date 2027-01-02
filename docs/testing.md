@@ -58,7 +58,7 @@ They need a Microsoft account made for this, not your own. To set it up:
 
 3. Run the checks here. They take some minutes and stay under the hourly request limit:
 
-       OPENNOTE_LIVE_DIR=~/opennote-live cargo test -p opennote-core --test live -- --ignored --nocapture
+       OPENNOTE_LIVE_DIR=~/opennote-live cargo test -p opennote-core --test live -- --ignored
 
    If one fails, look closer with `OPENNOTE_LOG`, which goes to the error output and also works for the application itself:
 
@@ -68,11 +68,11 @@ They need a Microsoft account made for this, not your own. To set it up:
    | `info` | also each page that is made, what it still waits for, and how it differs from what was sent |
    | `debug` | also every request: method, address, status, time and size |
 
-   It never shows tokens or text from notes, and ids are replaced by short names such as `<3fa2>`. `OPENNOTE_LIVE_ONLY` runs
-   only the checks with that text in their name:
+   It never shows tokens or text from notes, and ids are replaced by short names such as `<3fa2>`. Part of a name
+   runs only the checks that have it, and `--list` shows all names:
 
-       OPENNOTE_LOG=debug OPENNOTE_LIVE_ONLY="text and titles" OPENNOTE_LIVE_DIR=~/opennote-live \
-           cargo test -p opennote-core --test live -- --ignored --nocapture
+       OPENNOTE_LOG=debug OPENNOTE_LIVE_DIR=~/opennote-live \
+           cargo test -p opennote-core --test live -- --ignored "text and titles"
 
 4. For the weekly run, open the repository on GitHub, then **Settings › Secrets and variables › Actions**, and add
    `LIVE_CLIENT_ID` and `LIVE_TOKEN` with the contents of `client_id` and `token`. Start it once by hand under **Actions**.

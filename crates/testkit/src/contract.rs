@@ -3,7 +3,10 @@
 //! fails on the second shows what the imitation has wrong.
 //!
 //! They write only in the two sections they are given.
-use crate::fixture::{line, stroke};
+use crate::{
+    fixture::{line, stroke},
+    onenote::Rig,
+};
 use opennote_core::{
     Error,
     doc::*,
@@ -60,6 +63,20 @@ pub const CHECKS: &[Named] = &[
 ];
 
 impl Place {
+    /// The imitation, which answers at once.
+    pub fn imitated(r: &Rig) -> Place {
+        Place {
+            w: r.worker(),
+            db: r.dir.join("db"),
+            graph: format!("{}/v1.0", r.url),
+            notebook: "n".into(),
+            section: "s".into(),
+            other: "s2".into(),
+            pause: Duration::from_millis(50),
+            patience: Duration::from_secs(4),
+        }
+    }
+
     fn client(&self) -> &Client {
         &self.w.client
     }

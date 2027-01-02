@@ -23,3 +23,13 @@ typed-path = "0.12"
 
 [dev-dependencies]
 opennote-testkit = { path = "../testkit", features = ["onenote"] }
+libtest-mimic = "0.8"
+
+# One test for each check in the contract, see their sources.
+[[test]]
+name = "contract"
+harness = false
+
+[[test]]
+name = "live"
+harness = false

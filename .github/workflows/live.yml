@@ -42,4 +42,4 @@ jobs:
           printf %s "$CLIENT_ID" > "$OPENNOTE_LIVE_DIR/client_id"
           printf %s "$TOKEN" > "$OPENNOTE_LIVE_DIR/token"
           unset CLIENT_ID TOKEN
-          cargo +stable test --locked -p opennote-core --features rusqlite/bundled --test live -- --ignored --nocapture
+          cargo +stable test --locked -p opennote-core --features rusqlite/bundled --test live -- --ignored
