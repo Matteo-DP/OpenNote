@@ -13,8 +13,8 @@ account, and Microsoft's limits do not apply to it:
 - Notebooks and sections can be renamed, moved and deleted; pages can be reordered and made subpages.
 
 To have these notebooks on several devices, run [your own server](server.md) and choose **Connect OpenNote server…** in the
-menu. Without one they work on this computer, and have a laptop beside their name: there is no other copy, so make
-backups of `~/.local/share/opennote` while OpenNote is closed. OneNote's own apps cannot show them.
+menu. Without one they work on this computer, and have a laptop beside their name: the only other copy is
+in [your backups](#backups). OneNote's own apps cannot show them.
 
 **Copy to OpenNote**, when you right-click a notebook or section of OneNote, makes a copy that you can write on. The original is
 not touched, and later changes to either do not reach the other. Pages that are not on this computer yet come through
@@ -22,6 +22,43 @@ Microsoft's request limit, so a large notebook can take hours; it goes on after 
 it copied and what was missing. **Import notebook into OpenNote…** reads an exported file instead, without that limit.
 
 There is no app for iPad yet.
+
+## Replaced pages in OneNote
+
+Handwriting can only be sent to OneNote with a new page. The page before it is not lost: the first one replaced on a day stays
+in OneNote for 30 days, named like "Lecture (replaced 2026-12-31)", with all versions OneNote has of it. To see those, open
+that page in OneNote and look at its page versions.
+
+OpenNote hides these pages. **File › OneNote pages…** has two settings:
+
+- **Show replaced pages** lists them in grey below the others. They can be read, and **Restore** makes a new page of one.
+- **Replaced pages** can go to a section named "Replaced" instead of staying where they are. That keeps your sections tidy in
+  OneNote's own apps, but the copy there most likely has no older versions.
+
+Deleting a page does not delete its replaced versions; show them and delete them too if they must go at once. A replaced page
+that anyone changes stays for good. After signing out of Microsoft, OpenNote no longer knows which pages were
+replaced, so delete those that are left yourself.
+
+## Backups
+
+OpenNote makes a backup every day that it runs, a few seconds after it starts or when the last is a day old. It holds all notes
+on this computer, those from OneNote included, their versions, deleted pages, attached files, pens and settings. It never
+holds a sign-in. Pictures that were only downloaded from OneNote are left out; your account has them. The last backup of each of
+7 days and of 4 weeks is kept, and all of the last two days.
+
+They are in `~/.local/share/opennote-backups`. **File › Backups…** makes one at once, turns them off, or chooses another
+folder. Do choose one on another disk if you can: a backup does not survive the disk it is on. The notes in it are not
+encrypted.
+
+**Restore…** in the same window puts all notes back to how they were. How they are now goes in a backup first. OpenNote
+closes when it is ready; start it again to see the result.
+
+- OneNote pages catch up with your account. Changes that waited to be sent at the time of the backup go to **Deleted
+  pages**, because they may have been sent since. Restore them there if they are missing.
+- Notebooks on your own server catch up with the server, so what was deleted on it is deleted here again. To get such a
+  page back, look in **Deleted pages** first. Otherwise disconnect the server before you restore, and copy what you need.
+- After signing out of Microsoft, earlier backups still contain notes from OneNote. Delete the folder if they must not
+  stay on this computer.
 
 ## The window
 

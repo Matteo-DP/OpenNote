@@ -11,15 +11,8 @@ fn full_sync(c: Client) {
     let tmp = std::env::temp_dir().join(format!("opennote-diagnose-{}", std::process::id()));
     std::fs::create_dir(&tmp).unwrap();
     let store = Store::open(&tmp.join("db")).unwrap();
-    let mut w = Worker {
-        client: std::sync::Arc::new(c),
-        store,
-        cache: tmp.clone(),
-        notify: std::sync::Arc::new(|_| {}),
-        signed_in: std::sync::Arc::new(true.into()),
-        ink_quiet: 0,
-        sending: Default::default(),
-    };
+    let notify = std::sync::Arc::new(|_| {});
+    let mut w = Worker::new(std::sync::Arc::new(c), store, tmp.clone(), notify);
     println!("full sync into a temporary store: {:?}", w.refresh().map_err(|e| e.to_string()));
     let nodes = w.store.nodes().unwrap();
     for n in nodes.iter().filter(|n| n.kind == NodeKind::Section) {

@@ -8,6 +8,8 @@
 mod adopt;
 #[cfg(feature = "desktop")]
 pub mod auth;
+#[cfg(feature = "desktop")]
+pub mod backup;
 pub mod deck;
 pub mod demo;
 pub mod doc;
@@ -19,7 +21,11 @@ mod fetch;
 pub mod graph;
 pub mod html;
 pub mod ink;
+#[cfg(feature = "desktop")]
+pub mod live;
+pub mod log;
 pub mod merge;
+pub mod observe;
 pub mod onenote;
 pub mod order;
 pub mod own_sync;

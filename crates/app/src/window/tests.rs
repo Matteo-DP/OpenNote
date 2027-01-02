@@ -921,6 +921,9 @@ pub fn run() -> bool {
     if poppler && !(large_page(&ui) && slides(&ui)) {
         return false;
     }
+    if !shows_replaced_pages(&ui) || !signs_out(&ui) {
+        return false;
+    }
 
     let dir = ui.dir.clone();
     ui.win.close();
@@ -1388,5 +1391,87 @@ fn own_notebooks(ui: &Rc<Ui>) -> bool {
     ui.delete_node(&book);
     let left = ui.store.borrow().nodes().unwrap().into_iter().filter(|n| is_own(&n.id)).count();
     check!("a notebook is deleted with its sections", (left, *ui.section.borrow() == first), (0, false));
+    true
+}
+
+fn shows_replaced_pages(ui: &Rc<Ui>) -> bool {
+    ui.search.set_text("");
+    // The service lists it like any other page. Earlier checks left it out.
+    let home = "s1".to_string();
+    {
+        let mut s = ui.store.borrow_mut();
+        let mut v = s.pages(&home).unwrap();
+        v.push(opennote_core::store::PageMeta {
+            id: "old3".into(),
+            title: "Snow log (replaced)".into(),
+            modified: "1".into(),
+            ..Default::default()
+        });
+        s.set_pages(&home, "", &v).unwrap();
+        let ink = opennote_core::ink::render(&opennote_core::demo::scribble(1, 0));
+        let html =
+            "<html><head><title>Snow log</title></head><body><div id=\"d\"><p id=\"p\">Snow</p></div></body></html>";
+        s.set_base("old3", &format!("{html}{}{ink}", opennote_core::ink::MARK), "1").unwrap();
+    }
+    ui.go_to_page(&ui.store.borrow().pages(&home).unwrap()[0].id);
+    let rows = || (0..ui.pages.n_items()).filter_map(|i| lists::row::<PageRow>(ui.pages.item(i))).collect::<Vec<_>>();
+    let old = || rows().into_iter().filter(|r| r.until.is_some()).map(|r| r.id).collect::<Vec<_>>();
+    let all = rows().len();
+    check!("replaced pages are hidden", old().len(), 0);
+    ui.replaced_dialog();
+    ui.set_replaced(false, true);
+    check!("until they are asked for", (old(), rows().len()), (vec!["old3".to_string()], all + 1));
+    let a = gtk::Label::new(None);
+    replaced::show_as(&a, rows().last().unwrap().until);
+    check!(
+        "they are grey, and say when they go",
+        (a.has_css_class("replaced"), a.tooltip_text().is_some()),
+        (true, true)
+    );
+    replaced::show_as(&a, None);
+    check!("which does not stick to a row", (a.has_css_class("replaced"), a.tooltip_text().is_some()), (false, false));
+    ui.open_page("old3");
+    let strokes = stored(ui, "old3").ink.len();
+    check!("one can be read, not written on", (ui.past_bar.is_visible(), ui.may_ink()), (true, false));
+    ui.restore("old3");
+    let new = open_id(ui);
+    check!("restoring makes a new page", (new != "old3", stored(ui, &new).ink.len()), (true, strokes));
+    check!("that can be written on", (ui.past_bar.is_visible(), ui.may_ink()), (false, true));
+    ui.delete_page(&new);
+    ui.set_replaced(false, false);
+    check!("and they can be hidden again", (old().len(), rows().len()), (0, all));
+    true
+}
+
+/// Last, because all else goes.
+fn signs_out(ui: &Rc<Ui>) -> bool {
+    // First a backup, which the notes can come back from.
+    ui.backups_dialog();
+    ui.back_up(true);
+    until(|| ui.status.text() == "Backup made");
+    let made = opennote_core::backup::list(&ui.backup_folder());
+    check!("a backup is made", (made.len(), ui.backup_folder().starts_with(&ui.dir)), (1, true));
+    ui.restore_backup("2000-01-01T000000Z", |_| ());
+    until(|| ui.win.child().unwrap().is_sensitive());
+    check!("one that is not there changes nothing", ui.dir.join("restore").exists(), false);
+    std::thread::sleep(Duration::from_millis(1100)); // names have seconds
+    ui.restore_backup(&made[0].name, |ui| ui.say("ready"));
+    until(|| ui.status.text() == "ready");
+    let ready = ui.dir.join("restore/notes.db").exists();
+    check!("a backup is made ready for the next start", (ready, open_id(ui)), (true, String::new()));
+    check!("and how it was before is kept too", opennote_core::backup::list(&ui.backup_folder()).len(), 2);
+
+    ui.choose_notebook(&ui.store.borrow().nodes().unwrap().iter().find(|n| n.kind == NodeKind::Notebook).unwrap().id);
+    ui.new_page();
+    write(ui, 300.0);
+    ui.save();
+    ui.sign_out();
+    until(|| ui.store.borrow().nodes().unwrap().is_empty());
+    until(|| ui.win.child().unwrap().is_sensitive());
+    check!("signing out closes the page", (open_id(ui), ui.tree.n_items()), (String::new(), 0));
+    let kept = ui.store.borrow().search("deleted:", "", 99).unwrap();
+    let unsent = |h: &Hit| ui.store.borrow().past(&h.id).unwrap().unwrap().unsent;
+    let kept = kept.into_iter().filter(unsent).filter(|h| stored(ui, &h.id).ink.len() == 1).count();
+    check!("but keeps a page that was not sent", kept, 1);
     true
 }

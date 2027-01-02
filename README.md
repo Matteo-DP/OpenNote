@@ -94,14 +94,17 @@ Optional dependencies: `poppler` (PDF import), `hunspell` with a dictionary (spe
 ### The OneNote backend
 
 Microsoft's interface was not made for an app like this, and handwriting uses a part marked **beta**. Microsoft can change or
-withdraw it at any time. Keep an export of anything important.
+withdraw it at any time. Daily backups (**File › Backups…**) hold what OpenNote has on this computer; keep an export of anything
+important as well.
 
 **Handwriting**
 
 - **You cannot write on pages made in OneNote.** You see their ink, but have to make a copy to add to it. The same goes for
   adding or moving text boxes.
-- **Every handwriting change replaces the whole page.** OpenNote creates a new page, checks it, and deletes the old one. Links
-  to the page and its version history in OneNote are lost each time.
+- **Every handwriting change replaces the whole page.** OpenNote creates a new page and checks it. The first page
+  replaced on a day stays in OneNote for 30 days, with its version history, as "Lecture (replaced 2026-12-31)"; later ones that
+  day are deleted. The new page starts without a history, and links lead to the old one. OpenNote hides replaced pages, but
+  OneNote's own apps show them: up to 30 for a page you write on daily.
 - **It is slow on purpose.** Sending waits for 45 seconds without edits, and up to 10 minutes for pages with many pictures. Until
   then your writing is only on this computer.
 - **Some ink is invisible.** Microsoft does not return all ink from the Windows app. OpenNote cannot always tell, so a page may
@@ -117,7 +120,8 @@ withdraw it at any time. Keep an export of anything important.
   changed elsewhere, you get two pages.
 - **An interrupted upload can create a page twice.** That was chosen over losing it.
 - **Deleted paragraphs can come back as blank lines**, because Microsoft can empty them but not remove them.
-- **Signing out deletes unsent changes**, after a warning. It also deletes your own page templates, without one.
+- **Signing out deletes your own page templates**, without a warning. Pages with unsent changes are kept on this computer for
+  60 days, under Deleted pages.
 
 **Missing, because Microsoft does not offer it**
 
@@ -131,7 +135,8 @@ withdraw it at any time. Keep an export of anything important.
 - Okay, a couple noteworthy things:
 - Notes aren't encrypted.
 - The server isn't a true backup, deletions get synced too.
-- No server means there's only one copy of the note.
+- No server means there's only one copy of the note, besides the daily backups on the same disk. Choose a folder on another
+  disk under **File › Backups…**
 
 ## Connect a OneNote account
 

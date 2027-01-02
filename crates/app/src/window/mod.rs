@@ -1,5 +1,6 @@
 //! The main window. `Ui` owns the widgets and the state; its methods are
 //! spread over the submodules by subject.
+mod backups;
 mod blocks;
 mod build;
 mod clipboard;
@@ -27,6 +28,7 @@ mod pens;
 mod picture;
 mod print;
 mod reader;
+mod replaced;
 mod ribbon;
 mod saving;
 mod select;
@@ -72,6 +74,8 @@ struct TreeRow {
     open: bool,
     /// Style of the colour beside a section.
     tint: String,
+    /// It has only replaced pages.
+    replaced: bool,
 }
 
 #[derive(Clone)]
@@ -82,6 +86,8 @@ struct PageRow {
     level: u8,
     /// Where it is kept, in a list that mixes the two.
     place: Option<own::Home>,
+    /// When it goes, if a newer version took its place.
+    until: Option<i64>,
 }
 
 /// What the mouse does on the page. A pen always writes.
@@ -208,6 +214,7 @@ pub struct Ui {
     wanted: RefCell<HashMap<String, Vec<media::Then>>>,
     /// The picture or file that was right-clicked.
     pointed: RefCell<String>,
+    backups: backups::Backups,
     player: RefCell<Option<(std::process::Child, gtk::Button)>>,
     recording: RefCell<Option<media::Recording>>,
     timer: RefCell<Option<glib::SourceId>>,
@@ -226,6 +233,13 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
     };
     for d in [&dir, &config, &cache] {
         private_dir(d)?;
+    }
+    // A backup to put back, before anything opens the notes.
+    if !demo && let Err(e) = opennote_core::backup::finish(&dir, &config) {
+        eprintln!("opennote: the backup was not restored: {e}");
+        if !dir.join("notes.db").exists() {
+            return Err(e); // it goes on at the next start; do not begin with empty notes
+        }
     }
     let mut store = Store::open(&dir.join("notes.db"))?;
     if opts.bulk > 0 {
@@ -367,6 +381,7 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
         saver: RefCell::default(),
         wanted: RefCell::default(),
         pointed: RefCell::default(),
+        backups: Default::default(),
         player: RefCell::default(),
         recording: RefCell::default(),
         timer: RefCell::default(),
@@ -414,6 +429,8 @@ pub fn open(app: &gtk::Application, opts: Rc<Options>) -> opennote_core::Result<
     }
     if !demo {
         ui.start_own();
+        ui.start_backups();
+        ui.tell_restored();
     }
 
     if ui.prefs.get("dictionary").is_some() {
@@ -456,7 +473,10 @@ impl Ui {
         let notify = Arc::new(move |e| drop(tx.send_blocking(e)));
         let client = Client::new(client_id, &tenant(), self.dir.clone());
         match Engine::start(client, &self.store.borrow(), self.cache.clone(), notify) {
-            Ok(e) => *self.engine.borrow_mut() = Some(e),
+            Ok(e) => {
+                *self.engine.borrow_mut() = Some(e);
+                self.apply_replaced();
+            }
             Err(e) => self.status.set_text(&e.to_string()),
         }
     }

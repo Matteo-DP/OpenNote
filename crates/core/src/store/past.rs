@@ -10,6 +10,9 @@ pub const PAST: &str = "past:";
 const APART: i64 = 10 * 60;
 const VERSIONS: i64 = 30;
 const DAYS: i64 = 60;
+/// In the column `deleted`: 0 is a version, 1 a deleted page, 2 a template, and
+/// this a page of OneNote with edits that could not be sent any more.
+const UNSENT: i64 = 3;
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS past(
@@ -23,15 +26,18 @@ CREATE INDEX IF NOT EXISTS past_page ON past(page, at);
 pub struct Past {
     pub section: String,
     pub at: i64,
+    /// Deleted, or not sent when its place went away.
     pub deleted: bool,
+    /// It was never sent to OneNote.
+    pub unsent: bool,
 }
 
-fn pack(d: &Doc) -> Result<Vec<u8>> {
+pub(super) fn pack(d: &Doc) -> Result<Vec<u8>> {
     let mut e = DeflateEncoder::new(vec![], Compression::fast());
     e.write_all(json(d)?.as_bytes())?;
     Ok(e.finish()?)
 }
-fn unpack(b: &[u8]) -> Result<Doc> {
+pub(super) fn unpack(b: &[u8]) -> Result<Doc> {
     let mut s = String::new();
     DeflateDecoder::new(b).read_to_string(&mut s)?;
     Ok(serde_json::from_str(&s)?)
@@ -86,7 +92,7 @@ impl Store {
         self.db
             .prepare_cached("INSERT INTO past(page,section,title,at,deleted,files,doc) VALUES(?1,?2,?3,?4,?5,?6,?7)")?
             .execute(params![pk, section, d.title, now(), deleted, d.attachments().join(" "), pack(d)?])?;
-        self.db.execute("DELETE FROM past WHERE at<?1 AND deleted<2", [now() - DAYS * 24 * 3600])?;
+        self.db.execute("DELETE FROM past WHERE at<?1 AND deleted<>2", [now() - DAYS * 24 * 3600])?;
         Ok(())
     }
 
@@ -122,6 +128,44 @@ impl Store {
         self.db
             .execute("UPDATE past SET doc=?2,files=?3 WHERE pk=?1", params![k, pack(&d)?, d.attachments().join(" ")])?;
         Ok(())
+    }
+
+    // ---- what was not sent ----
+
+    /// Pages of OneNote with edits that the service does not have yet, or not
+    /// for certain.
+    pub fn unsent(&self) -> Result<Vec<String>> {
+        let mut st = self.db.prepare_cached(
+            "SELECT id FROM pages WHERE (local IS NOT NULL OR pushed IS NOT NULL) AND deleted=0 AND id NOT LIKE 'own:%'
+             ORDER BY pk",
+        )?;
+        let r = st.query_map([], |r| r.get(0))?;
+        Ok(r.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Keep those among the deleted pages, all or none. Returns how many.
+    pub fn keep_unsent(&mut self, find: impl Fn(&str) -> Option<PathBuf>) -> Result<usize> {
+        let mut rows = vec![];
+        for id in self.unsent()? {
+            let Some(mut d) = self.page(&id)? else { continue };
+            if d.plain().trim().is_empty() && d.ink.is_empty() && d.attachments().is_empty() {
+                continue;
+            }
+            self.keep_attachments(&mut d, &find);
+            // What is here has to be kept, or its only copy could go.
+            if let Some(a) = d.attachments().into_iter().find(|a| find(a).is_some()) {
+                return Err(crate::Error::Other(format!("a picture or file of “{}” cannot be kept: {a}", d.title)));
+            }
+            rows.push((self.section_of(&id)?.unwrap_or_default(), d));
+        }
+        let tx = self.tx()?;
+        for (section, d) in &rows {
+            // Page 0: the numbers of these pages are given to others later.
+            tx.prepare_cached("INSERT INTO past(page,section,title,at,deleted,files,doc) VALUES(0,?1,?2,?3,?4,?5,?6)")?
+                .execute(params![section, d.title, now(), UNSENT, d.attachments().join(" "), pack(d)?])?;
+        }
+        tx.commit()?;
+        Ok(rows.len())
     }
 
     // ---- the user's own templates ----
@@ -162,7 +206,14 @@ impl Store {
         Ok(self
             .db
             .prepare_cached("SELECT section,at,deleted FROM past WHERE pk=?1")?
-            .query_row([k], |r| Ok(Past { section: r.get(0)?, at: r.get(1)?, deleted: r.get(2)? }))
+            .query_row([k], |r| {
+                Ok(Past {
+                    section: r.get(0)?,
+                    at: r.get(1)?,
+                    deleted: r.get(2)?,
+                    unsent: r.get::<_, i64>(2)? == UNSENT,
+                })
+            })
             .optional()?)
     }
 
@@ -171,7 +222,7 @@ impl Store {
     pub(super) fn past_list(&self, page: Option<&str>, limit: u32) -> Result<Vec<Hit>> {
         let pk = page.map(|p| self.pk(p)).transpose()?.flatten();
         let mut st = self.db.prepare_cached(
-            "SELECT pk,section,title,at FROM past WHERE (?1 IS NULL AND deleted=1) OR (?2=1 AND page=?1 AND deleted=0)
+            "SELECT pk,section,title,at FROM past WHERE (?1 IS NULL AND deleted IN (1,3)) OR (?2=1 AND page=?1 AND deleted=0)
              ORDER BY at DESC,pk DESC LIMIT ?3",
         )?;
         let r = st.query_map(params![pk, page.is_some() as i64, limit], |r| {
@@ -188,6 +239,9 @@ impl Store {
     /// Bring back a deleted page, or an earlier version of a page: in its
     /// place where that is possible, beside it otherwise.
     pub fn restore(&mut self, id: &str, section: &str) -> Result<Option<String>> {
+        if self.is_kept(id)? {
+            return self.restore_kept(id, section);
+        }
         let (Some(p), Some(mut d)) = (self.past(id)?, self.page(id)?) else { return Ok(None) };
         if !p.deleted {
             let page: Option<String> = self

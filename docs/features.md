@@ -58,8 +58,8 @@ This list is about notebooks in OneNote. In notebooks of OpenNote's own, nothing
 | 2.18 | Mark what was found on the page | ✅ | |
 | 2.19 | Next and previous page by keyboard | ✅ | Ctrl+Page Up and Page Down |
 | 2.20 | Password-protected sections | ⛔ | The service does not hand them out |
-| 2.21 | Deleted notes° | 🏠 ✅ | Pages deleted here can be brought back for 60 days, pictures included |
-| 2.22 | Page versions | 🏠 ✅ | States seen on this computer, at most one every ten minutes, 30 for each page |
+| 2.21 | Deleted notes° | 🏠 ✅ | Pages deleted here, or not sent before signing out, can be brought back for 60 days, pictures included |
+| 2.22 | Page versions | 🏠 ✅ | States seen on this computer, at most one every ten minutes, 30 for each page. In OneNote the first page replaced on a day stays for 30 days, with its own versions |
 | 2.23 | Reopen where you left off | 🏠 ✅ | |
 
 ## 3. Home: text
@@ -163,3 +163,4 @@ This list is about notebooks in OneNote. In notebooks of OpenNote's own, nothing
 | 8.9 | Copy a notebook or section from OneNote to OpenNote | ✅ | The original stays as it is |
 | 8.10 | App for iPad | 🔲 | Needs a plan of its own; `sync.md` describes what it has to speak |
 | 8.11 | See whether a notebook is in OpenNote or OneNote | ✅ | A sign beside its name and in results from all notes: OneNote, only on this computer, or none when synced |
+| 8.12 | Daily backups, and restoring one | 🏠 ✅ | Kept on this computer or in a folder you choose |

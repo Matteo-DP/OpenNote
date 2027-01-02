@@ -64,6 +64,7 @@ impl Ui {
     pub(super) fn can_rewrite(&self) -> bool {
         let Some(id) = self.page.borrow().as_ref().map(|p| p.id.clone()) else { return false };
         !id.starts_with(opennote_core::store::PAST)
+            && !self.store.borrow().is_kept(&id).unwrap_or(false)
             && (self.opts.demo || self.opts.bulk > 0 || self.store.borrow().can_ink(&id).unwrap_or(false))
     }
 

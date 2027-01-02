@@ -22,6 +22,26 @@ keyring through `secret-tool`. If that fails they go to `token` (Microsoft) and 
 The database runs in WAL mode with `synchronous=NORMAL`: a crash of the app loses nothing that was saved, a power cut may lose
 the last moments. Copy it only while the app is closed, or together with `notes.db-wal`.
 
+## Backups
+
+`backup.rs` in `crates/core` writes to `~/.local/share/opennote-backups`, or the folder `opennote-backups` in one you choose:
+
+| File | Contents |
+|---|---|
+| `2026-12-31T141500Z.db.gz` | `notes.db`, written by `VACUUM INTO` while the app runs, then packed. The time is UTC |
+| `2026-12-31T141500Z.json` | time, names of the files it needs, `pens` and `preferences` |
+| `files/` | pictures and attachments, once for all backups, as hard links where the disk allows |
+
+The `.db.gz` gets its name last, so a backup that has one is complete. Tokens are never copied.
+
+To restore, `backup::prepare` unpacks and checks a backup in `restore/` in the data folder. The next start moves it into place
+before it opens anything, and goes on if that was cut off. The notes from before stay as `notes.db.before` until the next
+time. Nothing in a restored database waits to be sent to OneNote: pages with unsent edits become rows of `past` with
+`deleted` 3, and `supersedes` is emptied, so that nothing is sent twice or deleted by mistake.
+
+To restore by hand while the app is closed, unpack the `.db.gz` as `notes.db`, remove `notes.db-wal` and `notes.db-shm`, and copy
+`files/`. Edits that waited then are sent again.
+
 ## Tables
 
 | Table | One row for each | Used by |
@@ -32,6 +52,7 @@ the last moments. Copy it only while the app is closed, or together with `notes.
 | `records` | node, page, text box, paragraph and stroke | OpenNote |
 | `own_state` | setting of the sync, such as `server` and `cursor`; records that could not be read yet (`unread:`), and the build that last tried (`read-by`) | OpenNote, and copying from OneNote |
 | `past` | earlier version, deleted page or template | both, never sent |
+| `kept` | page that was replaced and stays in OneNote for 30 days | OneNote |
 | `moved` | temporary id that was replaced by one from Microsoft | OneNote |
 
 The start of an id tells where something belongs: `own:` is an OpenNote notebook, `local:` waits to be created in OneNote,
@@ -50,15 +71,31 @@ story is in [onenote-sync.md](onenote-sync.md):
 | Column | Format | Meaning |
 |---|---|---|
 | `base` | page HTML with InkML after it, or a JSON page | what Microsoft last had |
+| `seen` | page HTML | what Microsoft had when last read, if `base` is not exactly that |
 | `local` | JSON page | edits that were not sent yet |
 | `pushed` | JSON page | what was sent and not yet confirmed |
 | `sent_over` | page HTML | Microsoft's copy just before an update |
 | `owned` | time | set if OpenNote wrote the whole page, so that it may replace it |
-| `supersedes` | page id | old version to delete once this one is verified |
-| `replaced_at` | time | date of that old version; it is deleted only if this is still its date |
+| `supersedes` | page id | old version to keep for a while, or delete, once this one is verified |
+| `replaced_at` | time | date of that old version; it is touched only if this is still its date and its content did not change |
 
 The page shown is the first of `local`, `pushed` and `base` that is filled in. For an OpenNote page these columns are empty and
 its content is in `records`; its rows in `nodes`, `pages` and `search` are derived from there.
+
+### `kept`
+
+The page itself is in `pages` too, but left out of lists, search and downloads. A page without a row here is never deleted by
+itself. Signing out empties this table.
+
+| Column | Meaning |
+|---|---|
+| `lineage` | `pk` of the page that took its place, which stays the same with every new version; one is kept for each lineage and `day` |
+| `section`, `title` | where it was and what it was called, to restore it |
+| `day`, `at` | local day, and the time from which 30 days count |
+| `state` | 0 its title must be sent, 1 the title was sent, 2 settled, 3 a copy on its way to the "Replaced" section |
+| `stamp` | its date at Microsoft once settled; it is deleted only if this is still its date |
+| `doc` | how it is there, compressed; it is deleted only if it is still like that |
+| `retry_at` | not before this time |
 
 ### `records`
 
@@ -92,8 +129,8 @@ for another between two, so moving one thing changes one record.
 ### `past`
 
 `doc` is a JSON page compressed with DEFLATE, and `files` lists the attachments it needs. `deleted` is 0 for a version, 1 for a
-deleted page and 2 for a template. OpenNote keeps at most 30 versions of a page, ten minutes or more apart, except that a conflict
-always keeps one. Versions and deleted pages go after 60 days.
+deleted page, 2 for a template, and 3 for a OneNote page with edits that were not sent when you signed out. OpenNote keeps at most 30 versions of a page, ten minutes or more apart, except that a conflict
+always keeps one. All but templates go after 60 days.
 
 ## The page format
 

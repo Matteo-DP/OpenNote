@@ -18,6 +18,9 @@ impl Ui {
                 a.set_margin_start(r.depth * 14);
                 if r.node.kind == NodeKind::Section {
                     a.set_css_classes(&["section", &r.tint]);
+                    if r.replaced {
+                        a.add_css_class("replaced");
+                    }
                     a.set_text(&r.node.name);
                 } else {
                     a.set_css_classes(&["group"]);
@@ -44,6 +47,7 @@ impl Ui {
             |o, a, b, sign| {
                 let r: PageRow = row(Some(o.clone())).unwrap();
                 a.set_margin_start(r.level as i32 * 16);
+                replaced::show_as(a, r.until);
                 a.set_text(if r.title.is_empty() { "Untitled page" } else { &r.title });
                 b.set_visible(!r.snippet.is_empty());
                 b.set_text(&r.snippet);
@@ -545,6 +549,8 @@ impl Ui {
         act("server", &[], Ui::server_dialog);
         act("server-off", &[], Ui::confirm_disconnect);
         act("delete", &[], Ui::confirm_delete);
+        act("backups", &[], Ui::backups_dialog);
+        act("replaced", &[], Ui::replaced_dialog);
         act("connect", &[], Ui::connect_dialog);
         act("signout", &[], Ui::confirm_sign_out);
         act("close", &["<Ctrl>w", "<Ctrl>q"], |u| u.win.close());

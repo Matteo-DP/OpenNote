@@ -40,6 +40,8 @@ An edit is stored within about 400 ms. Every 20 seconds at most, `sync-user` sen
 
 ### Update: text, tables, pictures between paragraphs
 
+As a diagram: [a text edit](flows/text-edit.md), and [a conflict](flows/conflict.md).
+
 1. Download the page as it is now.
 2. Compare three versions: `base` (what Microsoft had), `local` (ours) and the fresh one. Plan the fewest replacements and insertions.
 3. Store the page as `pushed` and the fresh copy as `sent_over`, then send a `PATCH`.
@@ -50,17 +52,58 @@ Paragraphs cannot be deleted through this interface, only emptied.
 
 ### Replacement: handwriting, moving or adding boxes
 
+As a diagram: [handwriting](flows/handwriting.md).
+
 The service takes ink only with a new page, so the page is written again:
 
 1. Go on only if OpenNote wrote the page itself (`owned`). Other pages have to be copied by the user.
 2. Wait for a pause in editing: 45 seconds for each request the page needs, up to 10 minutes.
-3. Read the page's date. If someone else changed it, leave that page alone and send ours as a second one, "… (OpenNote)".
+3. Read the page again. If someone else changed it (see below), leave that page alone and send ours as a second one, "… (OpenNote)".
 4. Create the new page with its text, ink, files, and as many pictures as fit. The others get a placeholder.
 5. Read back its date and then its content, and replace placeholders until none is left.
 6. Check that every stroke, word and attachment is there. If not, keep both pages and try again later.
-7. Read the date of the old page again. Delete it if it is still the same; otherwise keep both.
+7. Read the old page again. If anyone changed it, keep both as ordinary pages. Otherwise the old one is
+   *replaced*: the first of a day is kept (see below), and later ones are deleted.
 
-The new page has a new id, so links to the old one stop working, and its history in OneNote is gone.
+The new page has a new id and starts without a history in OneNote. Links lead to the old page.
+
+### Whether someone else changed a page
+
+The date of a page cannot tell. The service was seen to leave `lastModifiedDateTime` as it was when a page changed, see
+[service.md](service.md). So before a page is replaced or deleted, `Worker::look` reads its content and compares that with
+what Microsoft had last (`seen`, or else `base`): title, text with its formatting, boxes, handwriting, and the number of
+pictures and files. Anything that differs, or that cannot be compared, means that the page stays. So does a new date, because
+some handwriting made in OneNote's own apps is not shown to other apps.
+
+Two things can therefore be missed if the date does not change: such hidden handwriting, and a picture that took the place of
+another of the same size.
+
+For the same reason a page is read again when you open it, unless that was done in the last two minutes. Changes to pages
+that are not opened are only noticed by their date.
+
+### Replaced pages
+
+As a diagram: [after 30 days](flows/expiry.md), and [a section of their own](flows/replaced-section.md).
+
+OneNote's version history belongs to a page, so it lasts as long as the page does. The table `kept` therefore remembers one
+replaced page for each page and day. OpenNote's own versions cover the states in between.
+
+1. In one transaction, note the page in `kept` and clear `supersedes`. From here on nothing waits to delete it.
+2. Change only its title, to "Lecture (replaced 2026-12-31)".
+3. Read its date, then its content. If the title is ours and all else is as it was, save both. If anything else changed,
+   someone uses the page: it becomes an ordinary one. The same happens if the title does not arrive within a day.
+4. After 30 days, read both again. Delete the page only if they are still the same. Otherwise it becomes an ordinary page
+   and is never deleted by itself. A title alone never leads to a deletion.
+
+A crash at any point leaves a page too many, never one too few.
+
+With **Copy to a section named Replaced**, OpenNote makes that section once in each notebook and writes a copy there, which
+takes over `supersedes`. The original is deleted once the copy is verified, as in step 6 above. The copy has no history. If
+the section cannot be made, or the page has content that OpenNote cannot copy, the page stays in its place.
+
+- Other apps, and OpenNote on another computer, show replaced pages as ordinary ones.
+- Signing out forgets which pages were replaced. Those still there stay until you delete them.
+- Each page kept takes about 7 requests more; a copy takes more, above all with pictures.
 
 Moving a page to another section works in the same way.
 
@@ -83,5 +126,9 @@ text, ink and files do not fit in one request, or if it has more than 150 pictur
 
 ## Signing out
 
-This removes the token, the picture cache, all OneNote pages here with their versions, unsent edits, and all page templates.
+Pages with unsent edits are kept first, with their pictures, under Deleted pages for 60 days. Pictures that are not on this
+computer are downloaded, for a minute at most. If a page cannot be kept, signing out stops and nothing is removed. After
+signing in again, such a page can be restored to its section. It is then a new page, beside the one that OneNote has.
+
+Then the token, the picture cache, all OneNote pages here with their versions, and all page templates are removed.
 Notebooks in OpenNote stay.

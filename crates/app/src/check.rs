@@ -12,7 +12,7 @@ use opennote_core::{
     sync::Worker,
 };
 use std::{
-    sync::{Arc, atomic::AtomicBool},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -120,15 +120,8 @@ fn send_pdf(dir: &std::path::Path) -> Result<()> {
     std::fs::write(&file, demo::pdf(SLIDES))?;
     println!("Creating the page \"OpenNote PDF check\" in section \"{}\". This takes a few minutes.", sec.name);
     import::import(&mut store, &sec.id, &file)?;
-    let mut w = Worker {
-        client: client.clone(),
-        store,
-        cache: dir.to_path_buf(),
-        notify: Arc::new(|_| {}),
-        signed_in: Arc::new(AtomicBool::new(true)),
-        ink_quiet: 0,
-        sending: Default::default(),
-    };
+    let mut w = Worker::new(client.clone(), store, dir.to_path_buf(), Arc::new(|_| {}));
+    w.ink_quiet = 0;
     let ours = |w: &Worker| -> Result<Option<String>> {
         Ok(w.store.pages(&sec.id)?.into_iter().find(|p| p.title == "OpenNote PDF check").map(|p| p.id))
     };

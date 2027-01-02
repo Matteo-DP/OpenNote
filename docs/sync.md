@@ -42,6 +42,8 @@ A page is not sent as a whole. It is made of records:
 
 ## Requests
 
+As a diagram: [two devices write on the same page](flows/two-devices.md).
+
 All need `Authorization: Bearer <token>`. Changes may be packed with gzip, up to 32 MB unpacked.
 
 | Request | |

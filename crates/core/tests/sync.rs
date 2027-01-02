@@ -2,386 +2,15 @@
 use opennote_core::{
     auth::Tokens,
     doc::*,
-    graph::Client,
-    html,
     ink::{self, Stroke},
-    store::{NodeKind, OWN, Store, is_own},
+    store::{NodeKind, OWN, is_own},
     sync::*,
 };
+use opennote_testkit::{fixture::*, onenote::*};
 use std::{
-    collections::{HashMap, HashSet},
-    io::{BufRead, BufReader, Read, Write},
-    net::TcpListener,
-    path::PathBuf,
-    sync::{Arc, Mutex, atomic::AtomicBool},
+    collections::HashSet,
+    sync::{Arc, Mutex},
 };
-
-#[derive(Default)]
-struct Server {
-    pages: HashMap<String, (String, u32)>, // html, version
-    next_id: u32,
-    patches: Vec<serde_json::Value>,
-    fail: Option<u16>,
-    fail_once: Option<u16>,
-    revoked: bool,
-    tokens: usize,
-    paged: bool,
-    requests: usize,
-    ink: HashMap<String, String>,
-    files: HashMap<String, String>,
-    file_reads: usize,
-    drop_ink: bool,
-    /// Data parts it takes in one update, if limited; ignores the others.
-    most_parts: Option<usize>,
-    largest: usize,
-    made: usize,
-    /// Sections of pages outside "s".
-    homes: HashMap<String, String>,
-    nodes: Vec<(String, String)>,
-    no_links: bool,
-    /// A page whose content it does not hand out.
-    locked: Option<String>,
-    /// A page that someone else edits right after it was read.
-    edited_after_read: Option<String>,
-}
-
-impl Server {
-    /// Give elements without an id a fresh one, as the service does.
-    fn with_ids(&mut self, s: &str) -> String {
-        let mut out = String::new();
-        let mut rest = s;
-        while let Some(p) = rest.find('<') {
-            out.push_str(&rest[..p]);
-            rest = &rest[p..];
-            let end = rest.find('>').unwrap();
-            let tag = &rest[..end];
-            let name: String = tag[1..].chars().take_while(|c| c.is_alphanumeric()).collect();
-            if ["p", "h1", "h2", "ul", "ol", "li", "div", "img", "object", "table"].contains(&&*name)
-                && !tag.contains(" id=")
-            {
-                self.next_id += 1;
-                out.push_str(&format!("<{name} id=\"{name}:n{}\"{}", self.next_id, &tag[1 + name.len()..]));
-            } else {
-                out.push_str(tag);
-            }
-            rest = &rest[end..];
-        }
-        out + rest
-    }
-    fn patch(&mut self, id: &str, ops: serde_json::Value) {
-        let mut h = self.pages[id].0.clone();
-        for o in ops.as_array().unwrap() {
-            let (t, action) = (o["target"].as_str().unwrap(), o["action"].as_str().unwrap());
-            let content = self.with_ids(o["content"].as_str().unwrap());
-            if t == "title" {
-                let (a, b) = (h.find("<title>").unwrap() + 7, h.find("</title>").unwrap());
-                h.replace_range(a..b, &content);
-                continue;
-            }
-            let at = h.find(&format!("id=\"{t}\"")).unwrap_or_else(|| panic!("no target {t}"));
-            let start = h[..at].rfind('<').unwrap();
-            let name: String = h[start + 1..].chars().take_while(|c| c.is_alphanumeric()).collect();
-            let close = format!("</{name}>");
-            let end = start + h[start..].find(&close).unwrap() + close.len();
-            match (action, o["position"].as_str()) {
-                ("replace", _) => h.replace_range(start..end, &content),
-                ("insert", Some("before")) => h.insert_str(start, &content),
-                ("insert", _) => h.insert_str(end, &content),
-                ("append", _) => h.insert_str(end - close.len(), &content),
-                a => panic!("{a:?}"),
-            }
-        }
-        self.patches.push(ops);
-        let p = self.pages.get_mut(id).unwrap();
-        *p = (h, p.1 + 1);
-    }
-    fn handle(&mut self, method: &str, path: &str, body: &str) -> (u16, String) {
-        self.requests += 1;
-        self.largest = self.largest.max(body.len());
-        if body.len() > 4_000_000 {
-            return (413, r#"{"error":{"message":"too large"}}"#.into());
-        }
-        if path.ends_with("/token") {
-            self.tokens += 1;
-            return match self.revoked {
-                true => (400, r#"{"error":"invalid_grant"}"#.into()),
-                false => (200, r#"{"access_token":"t","expires_in":3600}"#.into()),
-            };
-        }
-        if let Some(f) = self.fail_once.take().or(self.fail) {
-            return (f, r#"{"error":{"message":"nope"}}"#.into());
-        }
-        let host = path.split_once("|").map_or("", |p| p.0).to_string();
-        let path = path.split_once("/me/onenote/").unwrap().1;
-        let parts: Vec<&str> = path.split(['/', '?']).collect();
-        match (method, &parts[..]) {
-            _ if path.matches("$expand").count() > 2 => {
-                (400, r#"{"error":{"message":"The result of parsing $expand was too deep"}}"#.into())
-            }
-            ("GET", ["sectionGroups", "g", "sectionGroups", ..]) => (
-                200,
-                r#"{"value":[{"id":"g2","displayName":"G2","sections":[{"id":"s2","displayName":"S2"}]}]}"#.into(),
-            ),
-            ("GET", ["sectionGroups", ..]) => (200, r#"{"value":[]}"#.into()),
-            ("POST", ["notebooks" | "sectionGroups", ..]) => {
-                let name = serde_json::from_str::<serde_json::Value>(body).unwrap()["displayName"]
-                    .as_str()
-                    .unwrap()
-                    .to_string();
-                if self.nodes.iter().any(|n| *n == (path.to_string(), name.clone())) {
-                    return (409, r#"{"error":{"message":"name taken"}}"#.into());
-                }
-                if name.contains('?') {
-                    return (400, r#"{"error":{"message":"bad name"}}"#.into());
-                }
-                self.nodes.push((path.to_string(), name.clone()));
-                (201, serde_json::json!({"id": format!("node{}", self.nodes.len()), "displayName": name}).to_string())
-            }
-            ("GET", ["sections", ..]) if self.no_links && path.contains("links") => (400, "{}".into()),
-            ("GET", ["notebooks", ..]) => {
-                let made = |at: &str| {
-                    let v = self.nodes.iter().enumerate().filter(|n| n.1.0 == at);
-                    v.map(|(i, n)| (format!("node{}", i + 1), n.1.clone())).collect::<Vec<_>>()
-                };
-                let sections = |book: &str| {
-                    let v = made(&format!("notebooks/{book}/sections")).into_iter();
-                    v.map(|(id, n)| serde_json::json!({"id": id, "displayName": n})).collect::<Vec<_>>()
-                };
-                let mut books = vec![serde_json::json!({
-                    "id": "n", "displayName": "N", "sections": sections("n"),
-                    "sectionGroups": [{"id": "g", "displayName": "G",
-                        "sections": [{"id": "s", "displayName": "S", "lastModifiedDateTime": "1"}]}]
-                })];
-                for (id, n) in made("notebooks") {
-                    books.push(serde_json::json!({"id": id, "displayName": n, "sections": sections(&id),
-                                                  "sectionGroups": []}));
-                }
-                (200, serde_json::json!({ "value": books }).to_string())
-            }
-            ("GET", ["sections", sec, "pages", ..]) => {
-                let v: Vec<_> = self
-                    .pages
-                    .iter()
-                    .filter(|(id, _)| self.homes.get(*id).map_or("s", |h| h) == *sec)
-                    .map(|(id, p)| {
-                        serde_json::json!({"links": {"oneNoteWebUrl": {"href": format!("https://web/{id}")}}, "id": id, "title": html::parse(&p.0).title, "level": 0, "order": 0,
-                                           "lastModifiedDateTime": p.1.to_string()})
-                    })
-                    .collect();
-                let v: Vec<serde_json::Value> = v;
-                if self.paged && !path.contains("skip") {
-                    // First part, and a link to the rest.
-                    let next = format!("http://{host}/v1.0/me/onenote/{path}&skip=1");
-                    return (200, serde_json::json!({"value": &v[..1], "@odata.nextLink": next}).to_string());
-                }
-                let v = if self.paged { &v[1..] } else { &v[..] };
-                (200, serde_json::json!({ "value": v }).to_string())
-            }
-            ("GET", ["resources", id, ..]) => {
-                self.file_reads += 1;
-                match self.files.get(*id) {
-                    Some(f) => (200, f.clone()),
-                    None => (404, "{}".into()),
-                }
-            }
-            ("GET", ["pages", id, "content", ..]) if self.locked.as_deref() == Some(id) => {
-                (403, r#"{"error":{"message":"locked"}}"#.into())
-            }
-            ("GET", ["pages", id, "content", ..]) => match self.pages.get(*id) {
-                Some(p) if self.ink.contains_key(*id) => (
-                    200,
-                    format!(
-                        "--B\r\nContent-Type: text/html\r\n\r\n{}\r\n--B\r\nContent-Type: application/inkml+xml\r\n\r\n{}\r\n--B--",
-                        p.0, self.ink[*id]
-                    ),
-                ),
-                Some(p) => (200, p.0.clone()),
-                None => (404, "{}".into()),
-            },
-            ("GET", ["pages", id, ..]) => match self.pages.get(*id) {
-                Some(p) => (200, serde_json::json!({"id": id, "lastModifiedDateTime": p.1.to_string()}).to_string()),
-                None => (404, "{}".into()),
-            },
-            ("PATCH", ["pages", id, "content"]) => {
-                let mut body = body.to_string();
-                if body.starts_with("--") {
-                    let mut parts = body.split("\r\n--").map(|p| p.split_once("\r\n\r\n").unwrap_or((p, "")));
-                    let mut json = parts.next().unwrap().1.to_string();
-                    let most = self.most_parts.unwrap_or(usize::MAX);
-                    for (head, data) in parts.filter(|p| p.0.contains("name=")).take(most) {
-                        let name = head.split_once("name=\"").unwrap().1.split('"').next().unwrap();
-                        self.made += 1;
-                        let key = format!("{id}-x{}", self.made);
-                        self.files.insert(key.clone(), data.into());
-                        let url = format!("http://{host}/v1.0/me/onenote/resources/{key}/$value");
-                        json = json.replace(&format!("name:{name}"), &url);
-                    }
-                    if self.most_parts.is_some() {
-                        // What it did not take changes nothing.
-                        let mut ops: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
-                        ops.retain(|o| !o["content"].as_str().unwrap().contains("name:"));
-                        json = serde_json::to_string(&ops).unwrap();
-                    }
-                    body = json;
-                }
-                self.patch(id, serde_json::from_str(&body).unwrap());
-                (204, String::new())
-            }
-            ("POST", ["sections", sec, "pages"]) => {
-                self.made += 1;
-                let id = format!("made{}", self.made);
-                self.homes.insert(id.clone(), sec.to_string());
-                let mut body = body.to_string();
-                // Store each data part as a resource, and point the page to it.
-                for n in 0.. {
-                    let Some((_, p)) = body.split_once(&format!("name=\"part{n}\"")) else { break };
-                    let data = p.split_once("\r\n\r\n").unwrap().1.split("\r\n--").next().unwrap().to_string();
-                    let url = format!("http://{host}/v1.0/me/onenote/resources/{id}-{n}/$value");
-                    self.files.insert(format!("{id}-{n}"), data);
-                    body = body.replace(&format!("name:part{n}\""), &format!("{url}\""));
-                }
-                if !body.contains("inkml") && body.starts_with("--") {
-                    body = body.split_once("\r\n\r\n").unwrap().1.split("\r\n--").next().unwrap().into();
-                }
-                if let Some((a, b)) = body.clone().split_once("name=\"presentation-onenote-inkml\"") {
-                    let xml = b.split_once("\r\n\r\n").unwrap().1.split("\r\n--").next().unwrap();
-                    if !self.drop_ink {
-                        self.ink.insert(id.clone(), xml.into());
-                    }
-                    body = a.split_once("\r\n\r\n").unwrap().1.split("\r\n--").next().unwrap().into();
-                }
-                let h = self.with_ids(&body);
-                self.pages.insert(id.clone(), (h, 1));
-                (201, serde_json::json!({"id": id, "lastModifiedDateTime": "1"}).to_string())
-            }
-            ("DELETE", ["pages", id]) => {
-                // Resources disappear together with their page.
-                self.files.retain(|k, _| !k.starts_with(&format!("{id}-")));
-                self.pages.remove(*id);
-                (204, String::new())
-            }
-            x => panic!("unexpected {x:?}"),
-        }
-    }
-}
-
-struct Rig {
-    srv: Arc<Mutex<Server>>,
-    w: Worker,
-    dir: PathBuf,
-    url: String,
-}
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn rig(name: &str, body: &str) -> Rig {
-    let dir = std::env::temp_dir().join(format!("opennote-test-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("token"), "refresh").unwrap();
-    let srv = Arc::new(Mutex::new(Server::default()));
-    srv.lock().unwrap().pages.insert(
-        "p".into(),
-        (format!("<html><head><title>T</title></head><body><div id=\"d\">{body}</div></body></html>"), 1),
-    );
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", l.local_addr().unwrap());
-    let s2 = srv.clone();
-    std::thread::spawn(move || {
-        for c in l.incoming() {
-            let mut c = c.unwrap();
-            let mut r = BufReader::new(c.try_clone().unwrap());
-            let mut first = String::new();
-            r.read_line(&mut first).unwrap();
-            let (mut len, mut host) = (0, String::new());
-            loop {
-                let mut h = String::new();
-                r.read_line(&mut h).unwrap();
-                if h.trim().is_empty() {
-                    break;
-                }
-                if let Some(v) = h.to_lowercase().strip_prefix("host:") {
-                    host = v.trim().into();
-                }
-                if let Some(v) = h.to_lowercase().strip_prefix("content-length:") {
-                    len = v.trim().parse().unwrap();
-                }
-            }
-            let mut b = vec![0; len];
-            r.read_exact(&mut b).unwrap();
-            let mut f = first.split(' ');
-            let (m, p) = (f.next().unwrap(), f.next().unwrap());
-            let (code, out) = s2.lock().unwrap().handle(m, &format!("{host}|{p}"), &String::from_utf8_lossy(&b));
-            {
-                let mut s = s2.lock().unwrap();
-                if m == "GET" && s.edited_after_read.as_ref().is_some_and(|id| p.contains(&format!("/{id}/content"))) {
-                    let id = s.edited_after_read.take().unwrap();
-                    let page = s.pages.get_mut(&id).unwrap();
-                    *page = (page.0.replace("</title>", " edited</title>"), page.1 + 1);
-                }
-            }
-            let n = if code == 204 { String::new() } else { format!("Content-Length: {}\r\n", out.len()) };
-            let t = if out.starts_with("--B") { "Content-Type: multipart/mixed; boundary=B\r\n" } else { "" };
-            write!(c, "HTTP/1.1 {code} X\r\n{t}{n}Connection: close\r\n\r\n{out}").unwrap();
-        }
-    });
-    let store = Store::open(&dir.join("db")).unwrap();
-    let client = Client::with_urls("id", Tokens::file_only(dir.clone()), &format!("{url}/v1.0"), &url);
-    let w = Worker {
-        client: Arc::new(client),
-        store,
-        cache: dir.clone(),
-        notify: Arc::new(|_| {}),
-        signed_in: Arc::new(AtomicBool::new(true)),
-        ink_quiet: 0,
-        sending: Default::default(),
-    };
-    let mut r = Rig { srv, w, dir, url };
-    r.w.sending.shows_up = 0;
-    r.w.refresh().unwrap();
-    r
-}
-
-impl Rig {
-    fn doc(&self, id: &str) -> Doc {
-        self.w.store.page(id).unwrap().unwrap()
-    }
-    fn texts(&self, id: &str) -> Vec<String> {
-        self.doc(id).units().flat_map(|u| u.lines()).map(Line::text).collect()
-    }
-    fn server_texts(&self, id: &str) -> Vec<String> {
-        let h = self.srv.lock().unwrap().pages[id].0.clone();
-        html::parse(&h).units().flat_map(|u| u.lines()).map(Line::text).collect()
-    }
-    fn server_edit(&self, from: &str, to: &str) {
-        let mut s = self.srv.lock().unwrap();
-        let p = s.pages.get_mut("p").unwrap();
-        assert!(p.0.contains(from));
-        *p = (p.0.replace(from, to), p.1 + 1);
-    }
-    /// The mock never says that a section changed, so list it here.
-    fn fetch_again(&mut self) {
-        let list = self.w.client.pages(opennote_core::graph::Priority::Interactive, "s").unwrap();
-        self.w.store.set_pages("s", "", &list).unwrap();
-        self.w.refresh().unwrap();
-    }
-    fn sync(&mut self) {
-        for _ in 0..3 {
-            self.w.push_all().unwrap();
-        }
-        self.w.refresh().unwrap();
-    }
-}
-
-fn line(t: &str) -> Body {
-    let mut l = Line::default();
-    l.push(t, Style::default());
-    Body::Text(l)
-}
-
-const BODY: &str = "<p id=\"a\">one</p><p id=\"b\">two</p><table id=\"t\"><tr><td>x</td></tr></table>";
 
 #[test]
 fn edits_reach_the_server_as_small_patches() {
@@ -399,7 +28,8 @@ fn edits_reach_the_server_as_small_patches() {
     assert_eq!(r.w.store.pending_count().unwrap(), 0);
     let s = r.srv.lock().unwrap();
     assert_eq!(s.patches.len(), 1);
-    assert_eq!(s.patches[0].as_array().unwrap().len(), 3);
+    // The title, and the changed paragraph together with the one after it.
+    assert_eq!(s.patches[0].as_array().unwrap().len(), 2);
     assert!(s.pages["p"].0.contains("<table id=\"t\"><tr><td>x</td></tr></table>"));
 }
 
@@ -492,7 +122,7 @@ fn failures_keep_the_edit_and_do_not_hammer() {
     let mut d = prev.clone();
     d.items[0].units[0].body = line("kept");
     r.w.store.save_local("p", &prev, &d).unwrap();
-    r.srv.lock().unwrap().fail = Some(400);
+    r.fault(On::Anything, Fault::Status(400));
     r.w.push_all().unwrap();
     let n = r.srv.lock().unwrap().requests;
     r.w.push_all().unwrap();
@@ -500,42 +130,12 @@ fn failures_keep_the_edit_and_do_not_hammer() {
     assert_eq!(r.texts("p"), ["kept", "two"]);
     // Rate limited: requests stop until the pause is over.
     r.w.store.save_local("p", &prev, &d).unwrap();
-    r.srv.lock().unwrap().fail = Some(429);
+    r.fault(On::Anything, Fault::Status(429));
     assert!(r.w.push_all().is_err());
     let n = r.srv.lock().unwrap().requests;
     assert!(r.w.push_all().is_err());
     assert_eq!(r.srv.lock().unwrap().requests, n);
     assert_eq!(r.w.store.pending_count().unwrap(), 1);
-}
-
-fn stroke(x: i32) -> Stroke {
-    Stroke {
-        id: String::new(),
-        pts: vec![(x, 5000, 9000), (x + 300, 5200, 20000)],
-        width: 70,
-        height: 70,
-        color: "#1D3F8C".into(),
-        transparency: 0,
-        highlighter: false,
-        rect: false,
-    }
-}
-
-impl Rig {
-    fn draw(&mut self, id: &str, f: impl Fn(&mut Vec<Stroke>)) {
-        let prev = self.doc(id);
-        let mut d = prev.clone();
-        f(&mut d.ink);
-        assert!(self.w.store.save_local(id, &prev, &d).unwrap());
-    }
-    fn server_ink(&self, id: &str) -> usize {
-        ink::parse(&self.srv.lock().unwrap().ink[id]).0.len()
-    }
-    fn server_ids(&self) -> Vec<String> {
-        let mut v: Vec<_> = self.srv.lock().unwrap().pages.keys().cloned().collect();
-        v.sort();
-        v
-    }
 }
 
 #[test]
@@ -581,7 +181,7 @@ fn lost_ink_never_deletes_the_old_page_or_the_local_copy() {
     let id = r.w.store.create_page("s", "Lecture").unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
     r.sync();
-    r.srv.lock().unwrap().drop_ink = true;
+    r.fault(On::NewPage, Fault::NoInk);
     r.draw("made1", |i| i.push(stroke(2000)));
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
@@ -652,9 +252,9 @@ fn an_edit_during_verification_is_kept() {
     let id = r.w.store.create_page("s", "Lecture").unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
     r.w.push_all().unwrap();
-    r.srv.lock().unwrap().edited_after_read = Some("made1".into());
+    r.fault_once(On::Read("made1".into()), Fault::EditedAfter);
     r.sync();
-    assert!(r.srv.lock().unwrap().edited_after_read.is_none());
+    assert!(r.srv.lock().unwrap().faults.is_empty());
     r.draw("made1", |i| i.push(stroke(2000)));
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
@@ -683,10 +283,10 @@ fn long_page_lists_arrive_in_parts() {
 fn an_expired_token_is_renewed_and_a_revoked_one_signs_out() {
     let mut r = rig("token", BODY);
     let before = r.srv.lock().unwrap().tokens;
-    r.srv.lock().unwrap().fail_once = Some(401);
+    r.fault_once(On::Anything, Fault::Status(401));
     r.w.refresh().unwrap();
     assert_eq!(r.srv.lock().unwrap().tokens, before + 1);
-    r.srv.lock().unwrap().revoked = true;
+    r.fault(On::SignIn, Fault::Status(400));
     r.w.client.forget_access();
     assert!(matches!(r.w.refresh(), Err(opennote_core::Error::SignedOut)));
     assert!(!r.dir.join("token").exists());
@@ -698,9 +298,54 @@ fn signing_out_removes_the_sign_in_and_all_notes() {
     let cache = r.dir.join("cache");
     std::fs::create_dir(&cache).unwrap();
     std::fs::write(cache.join("x"), "picture").unwrap();
-    sign_out(&Tokens::file_only(r.dir.clone()), &cache, &mut r.w.store).unwrap();
+    sign_out(&Tokens::file_only(r.dir.to_path_buf()), &cache, &mut r.w.store, None).unwrap();
     assert!(!r.dir.join("token").exists() && !cache.join("x").exists());
     assert!(r.w.store.page("p").unwrap().is_none() && r.w.store.nodes().unwrap().is_empty());
+}
+
+#[test]
+fn signing_out_keeps_what_was_not_sent() {
+    let mut r = rig("signout-unsent", BODY);
+    let cache = r.dir.join("cache");
+    let tokens = Tokens::file_only(r.dir.to_path_buf());
+    r.srv.lock().unwrap().files.insert("p-x".into(), "PICTURE".into());
+    let img = format!("<p id=\"b\">two</p><img id=\"i\" src=\"{}/v1.0/me/onenote/resources/p-x/$value\" />", r.url);
+    r.server_edit("<p id=\"b\">two</p>", &img);
+    r.fetch_again();
+    // One page that the service has in an older state, one it never saw, and
+    // one that waits to be deleted.
+    r.draw("p", |i| i.push(stroke(7)));
+    let new = r.w.store.create_page("s", "New").unwrap();
+    r.draw(&new, |i| i.push(stroke(8)));
+    let gone = r.w.store.create_page("s", "Gone").unwrap();
+    r.draw(&gone, |i| i.push(stroke(9)));
+    r.w.store.delete_page(&gone).unwrap();
+
+    // When they cannot be kept, nothing is removed.
+    let files = r.dir.join("files");
+    let _ = std::fs::remove_dir_all(&files);
+    std::fs::write(&files, "in the way").unwrap();
+    let client = r.w.client.clone();
+    assert!(sign_out(&tokens, &cache, &mut r.w.store, Some(&client)).is_err());
+    assert!(r.dir.join("token").exists() && r.doc("p").ink.len() == 1 && r.doc(&new).ink.len() == 1);
+    assert_eq!(r.w.store.search("deleted:", "", 9).unwrap().len(), 1, "only the one deleted before");
+    std::fs::remove_file(&files).unwrap();
+
+    assert_eq!(sign_out(&tokens, &cache, &mut r.w.store, Some(&client)).unwrap(), 2);
+    assert!(!r.dir.join("token").exists() && r.w.store.page("p").unwrap().is_none());
+    let kept = r.w.store.search("deleted:", "", 9).unwrap();
+    assert_eq!(kept.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["New", "T"]);
+    assert!(r.w.store.past(&kept[1].id).unwrap().unwrap().unsent);
+    let d = r.doc(&kept[1].id);
+    assert_eq!(std::fs::read(r.w.store.local_file(d.attachments()[0]).unwrap()).unwrap(), b"PICTURE");
+
+    // After signing in again they go back to their section.
+    std::fs::write(r.dir.join("token"), "refresh").unwrap();
+    r.w.refresh().unwrap();
+    let back = r.w.store.revive(&kept[0].id, "elsewhere").unwrap().unwrap();
+    assert_eq!((r.w.store.section_of(&back).unwrap().as_deref(), r.doc(&back).ink.len()), (Some("s"), 1));
+    r.sync();
+    assert_eq!(r.w.store.search("deleted:", "", 9).unwrap().len(), 1);
 }
 
 #[test]
@@ -843,11 +488,11 @@ fn an_imported_notebook_is_made_on_the_server_with_its_pages() {
 fn a_notebook_the_server_refuses_stays_here_and_says_why() {
     let mut r = rig("import-refused", BODY);
     let i = opennote_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
-    r.srv.lock().unwrap().fail = Some(403);
+    r.fault(On::Anything, Fault::Status(403));
     let _ = r.w.push_all();
     assert!(r.w.store.errors().unwrap().unwrap().contains("nope"));
     assert!(r.w.store.nodes().unwrap().iter().any(|n| n.id == i.node.id));
-    r.srv.lock().unwrap().fail = None;
+    r.mend();
     let before = r.srv.lock().unwrap().requests;
     let _ = r.w.push_all();
     assert_eq!(r.srv.lock().unwrap().requests, before, "not again at once");
@@ -868,16 +513,6 @@ fn slides(r: &mut Rig, count: usize, bytes: usize) -> (String, Vec<String>) {
         d.ink.push(stroke(5000 + k as i32 * 100));
     }
     (r.w.store.add_pages("s", &[d]).unwrap().remove(0), data)
-}
-
-impl Rig {
-    /// Data of the pictures on a page of the server, from top to bottom.
-    fn server_pictures(&self, id: &str) -> Vec<String> {
-        let s = self.srv.lock().unwrap();
-        let slides = opennote_core::deck::slides(&html::parse(&s.pages[id].0));
-        let key = |src: &str| src.split("/resources/").nth(1).unwrap().split('/').next().unwrap().to_string();
-        slides.iter().map(|p| s.files[&key(&p.src)].clone()).collect()
-    }
 }
 
 #[test]
@@ -920,7 +555,7 @@ fn a_long_pdf_is_one_page_that_is_sent_in_steps() {
 #[test]
 fn a_service_that_takes_fewer_pictures_gets_them_in_more_steps() {
     let mut r = rig("fewer", BODY);
-    r.srv.lock().unwrap().most_parts = Some(6);
+    r.fault(On::Update, Fault::Files(6));
     let (_, data) = slides(&mut r, 40, 400);
     for _ in 0..12 {
         r.w.push_all().unwrap();
@@ -937,7 +572,7 @@ fn pictures_that_never_arrive_delete_nothing() {
         r.w.push_all().unwrap();
     }
     assert_eq!(r.server_pictures("made1"), data);
-    r.srv.lock().unwrap().most_parts = Some(0);
+    r.fault(On::Update, Fault::Files(0));
     r.draw("made1", |i| i.push(stroke(9000)));
     for _ in 0..10 {
         r.w.push_all().unwrap();
@@ -966,7 +601,7 @@ fn only_what_the_service_cannot_hold_becomes_two_pages() {
 fn page_addresses_are_read_and_not_required() {
     let r = rig("links", BODY);
     assert_eq!(r.w.store.links("p").unwrap().0, "https://web/p");
-    r.srv.lock().unwrap().no_links = true;
+    r.fault(On::ListWithLinks, Fault::Status(400));
     r.server_edit("one", "1");
     r.w.client.pages(opennote_core::graph::Priority::Interactive, "s").unwrap();
 }
@@ -1001,7 +636,7 @@ fn engine_downloads_attachments_and_stops_when_dropped() {
     let r = rig("engine", BODY);
     r.srv.lock().unwrap().files.insert("1".into(), "PICTURE".into());
     let (tx, rx) = mpsc::channel();
-    let client = Client::with_urls("id", Tokens::file_only(r.dir.clone()), &format!("{}/v1.0", r.url), &r.url);
+    let client = r.client();
     let cache = r.dir.join("cache");
     let tx = Mutex::new(tx);
     let notify: Notify = Arc::new(move |e| drop(tx.lock().unwrap().send(e)));
@@ -1064,9 +699,13 @@ fn pictures_and_files_survive_copying_and_every_new_version() {
     let s = r.srv.lock().unwrap();
     let mut files: Vec<_> = s.files.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     files.sort();
+    // Those of made1 stay with it: it is the version that is kept today.
+    let first = [("made1-0", "PHOTO"), ("made1-1", "NOTES")];
+    assert_eq!(files[2..4], first);
+    files.drain(2..4);
     assert_eq!(files, [("a", "PHOTO"), ("b", "NOTES"), ("made3-0", "PHOTO"), ("made3-1", "NOTES")]);
     assert_eq!(s.file_reads, 2, "each picture is downloaded once, not for every version");
-    assert_eq!((s.pages.len(), last.items[1].x), (2, 9.0));
+    assert_eq!((s.pages.len(), last.items[1].x), (3, 9.0));
 }
 
 #[test]
@@ -1074,7 +713,7 @@ fn a_page_that_is_too_large_stays_here_and_says_why() {
     let mut r = rig("large", BODY);
     let id = r.w.store.create_page("s", "Big").unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
-    r.srv.lock().unwrap().fail = Some(413);
+    r.fault(On::Anything, Fault::Status(413));
     r.w.push_all().unwrap();
     assert!(r.w.store.errors().unwrap().unwrap().contains("upload limit"));
     assert_eq!(r.doc(&id).ink.len(), 1);
@@ -1136,7 +775,7 @@ fn moving_a_block_writes_a_new_version_or_explains() {
     assert_eq!((now.items.len(), now.items[0].x, now.items[1].y), (2, 300.0, 500.0));
     assert_eq!(now.words(), ["hello", "more"]);
     let s = r.srv.lock().unwrap();
-    assert!(!s.pages.contains_key("made1") && s.pages.contains_key("p"));
+    assert!(s.pages["made1"].0.contains("(replaced 20") && s.pages.contains_key("p"));
 }
 
 #[test]
@@ -1165,7 +804,7 @@ fn a_onenote_notebook_is_copied_to_our_own() {
     });
     r.w.store.want_copy("n").unwrap();
     // The service has trouble halfway; what was done stays done.
-    r.srv.lock().unwrap().fail_once = Some(500);
+    r.fault_once(On::Anything, Fault::Status(500));
     assert!(r.w.copy_waiting().is_err());
     r.w.copy_waiting().unwrap();
     let made = done.lock().unwrap().remove(0);
@@ -1203,9 +842,9 @@ fn a_onenote_notebook_is_copied_to_our_own() {
     assert_eq!((s.patches.len(), s.pages.len(), s.nodes.len()), requests, "nothing of ours was sent");
     drop(s);
     assert_eq!(r.doc(&id), after);
-    let tokens = Tokens::file_only(r.dir.clone());
+    let tokens = Tokens::file_only(r.dir.to_path_buf());
     let cache = r.dir.join("cache");
-    sign_out(&tokens, &cache, &mut r.w.store).unwrap();
+    sign_out(&tokens, &cache, &mut r.w.store, None).unwrap();
     assert_eq!((r.doc(&id), r.w.store.nodes().unwrap().len()), (after, 5));
     // Asking again makes another copy; asking for something gone does nothing.
     r.w.store.want_copy("n").unwrap();
@@ -1220,7 +859,7 @@ fn a_copy_says_which_pages_are_missing() {
         let mut s = r.srv.lock().unwrap();
         let page = s.pages["p"].clone();
         s.pages.insert("q".into(), page);
-        s.locked = Some("q".into());
+        s.faults.add(On::Read("q".into()), Fault::Status(403), false);
     }
     let done = Arc::new(Mutex::new(vec![]));
     let d = done.clone();
@@ -1265,4 +904,40 @@ fn our_own_server_cannot_delete_at_microsoft() {
     r.w.store.received(&[gone], Some(1)).unwrap();
     r.sync();
     assert!(r.srv.lock().unwrap().pages.contains_key("p"));
+}
+
+#[test]
+fn an_opened_page_is_read_again_even_if_its_date_did_not_change() {
+    use opennote_core::sync::Cmd;
+    let r = rig("reopen", BODY);
+    r.srv.lock().unwrap().stuck_dates = true;
+    r.server_write("p", "from elsewhere");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let client = r.client();
+    let notify = std::sync::Arc::new(move |e| drop(tx.send(e)));
+    let e = opennote_core::sync::Engine::start(client, &r.w.store, r.dir.join("cache"), notify).unwrap();
+    e.send(Cmd::Open("p".into()));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !r.texts("p").iter().any(|t| t.contains("from elsewhere")) {
+        assert!(std::time::Instant::now() < end, "the change is not here");
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_change_that_is_refused_says_so_and_holds_up_no_other_page() {
+    let mut r = rig("refused", BODY);
+    let other = r.w.store.create_page("s", "Other").unwrap();
+    edit(&mut r.w.store, "p", |d| d.title = "Changed".into());
+    r.fault(On::Update, Fault::Status(500));
+    r.w.push_all().unwrap();
+    assert!(r.w.store.errors().unwrap().unwrap().contains("did not take this change"));
+    assert!(r.w.store.section_of(&other).unwrap().is_none(), "the other page was sent");
+    r.srv.lock().unwrap().faults.clear();
+    // It is sent again later, and nothing was lost.
+    r.sql("UPDATE pages SET retry_at=0,pushed_at=pushed_at-300");
+    r.sync();
+    r.sync();
+    assert_eq!((r.w.store.pending_count().unwrap(), r.w.store.errors().unwrap()), (0, None));
+    assert!(r.srv.lock().unwrap().pages["p"].0.contains("<title>Changed</title>"));
 }

@@ -54,6 +54,7 @@ menubutton.tab { padding: 0; }
 .sidebar row:selected, .pages row:selected { background: alpha(#fff, 0.12); color: inherit; }
 .section { border-left: 4px solid; border-radius: 2px; padding-left: 8px; }
 .group { opacity: 0.75; }
+.replaced { opacity: 0.5; font-style: italic; }
 .snippet { font-size: 0.85em; opacity: 0.6; }
 .add { padding: 5px 9px; border-radius: 0; border-top: 1px solid @line; }
 .grip:hover { background: alpha(@accent, 0.6); }

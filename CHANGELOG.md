@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Adding a paragraph next to one that you changed reaches OneNote again. Microsoft refused the two together, over and over.
+- Titles with `&`, `<` or `>` are sent as they are when you change them.
+- A change that Microsoft refuses says so, and no longer holds up other pages.
+- A OneNote page is read again before it is replaced or deleted. Microsoft's date of the last change can stay the same when a
+  page changes, so a change from another device could be lost.
+- Opening a OneNote page checks for changes, even if its date is the same.
+- `OPENNOTE_LOG=error`, `info` or `debug` shows what the sync with OneNote and with our own server does, without tokens, ids or text from notes.
+- A OneNote page that is replaced, as every change to handwriting does, is no longer lost with its version history. The first
+  of each day stays in OneNote for 30 days. **File › OneNote pages…** shows these pages, in grey, or has them copied to a
+  section named "Replaced".
+- Backups by themselves, once a day, in `~/.local/share/opennote-backups` or a folder you choose, and restoring one. See
+  **File › Backups…**
+- Signing out no longer loses changes that were not sent: those pages are kept for 60 days under Deleted pages.
 - Notebooks of your own, beside those in OneNote: no request limit, every stroke saved and sent at once, and sections
   and pages that can be renamed, reordered and deleted.
 - `opennote-server`, to sync them between your devices through your own machine. Strokes from another device appear while

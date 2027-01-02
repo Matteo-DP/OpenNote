@@ -71,6 +71,8 @@ pub struct Pending {
     pub id: String,
     pub section: String,
     pub base: Option<String>,
+    /// What Microsoft had when it was last read. Unlike `base` never merged.
+    pub seen: Option<String>,
     pub local: Option<Doc>,
     pub pushed: Option<Doc>,
     pub pushed_at: i64,
@@ -102,6 +104,10 @@ pub(crate) fn local_id() -> Result<String> {
     Ok(format!("{LOCAL}{}", b.iter().map(|b| format!("{b:02x}")).collect::<String>()))
 }
 
+mod kept;
+pub use kept::{KEPT_DAYS, REPLACED};
+#[cfg(feature = "desktop")]
+pub(crate) use kept::{Kept, NAMED, TO_NAME};
 mod own;
 pub use own::{OWN, Touched, files_in, is_own};
 mod past;
@@ -155,6 +161,7 @@ impl Store {
         db.execute_batch(SCHEMA)?;
         db.execute_batch(past::SCHEMA)?;
         db.execute_batch(own::SCHEMA)?;
+        db.execute_batch(kept::SCHEMA)?;
         // owned: the server's timestamp when OpenNote last wrote the whole page.
         // supersedes: older version to delete once this one is verified, if it
         // still has the timestamp replaced_at.
@@ -162,6 +169,8 @@ impl Store {
             "owned TEXT NOT NULL DEFAULT ''",
             "supersedes TEXT NOT NULL DEFAULT ''",
             "replaced_at TEXT NOT NULL DEFAULT ''",
+            // seen: what Microsoft had last, if that is not exactly `base`.
+            "seen TEXT",
             "edited_at INTEGER NOT NULL DEFAULT 0",
             // Addresses for the browser and for the OneNote apps.
             "web TEXT NOT NULL DEFAULT ''",
@@ -188,6 +197,54 @@ impl Store {
     }
     fn tx(&mut self) -> Result<Transaction<'_>> {
         Ok(self.db.transaction_with_behavior(TransactionBehavior::Immediate)?)
+    }
+
+    // ---- backups ----
+
+    #[cfg(feature = "desktop")]
+    /// Write a copy of the notes, also while they are in use.
+    pub(crate) fn copy_to(&self, path: &Path) -> Result<()> {
+        self.db.execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
+        Ok(())
+    }
+    #[cfg(feature = "desktop")]
+    /// A time as it is used in names of files.
+    pub(crate) fn utc(&self, at: i64) -> Result<String> {
+        Ok(self.db.query_row("SELECT strftime('%Y-%m-%dT%H%M%SZ',?1,'unixepoch')", [at], |r| r.get(0))?)
+    }
+    #[cfg(feature = "desktop")]
+    pub(crate) fn check(&self) -> Result<()> {
+        match self.db.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))?.as_str() {
+            "ok" => Ok(()),
+            e => Err(crate::Error::Other(format!("the notes are damaged: {e}"))),
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    /// For notes from a backup. What was waiting to be sent may have been sent
+    /// since, and what was to be deleted may be in use again. So nothing
+    /// waits any more, and pages with such edits are kept among the deleted.
+    pub(crate) fn settle_restored(&mut self, find: impl Fn(&str) -> Option<PathBuf>) -> Result<usize> {
+        let edited = self.unsent()?;
+        let kept = self.keep_unsent(find)?;
+        let tx = self.tx()?;
+        tx.execute_batch(
+            "DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE id LIKE 'local:%');
+             DELETE FROM pages WHERE id LIKE 'local:%'; DELETE FROM kept WHERE id LIKE 'local:%';
+             DELETE FROM nodes WHERE id LIKE 'local:%';
+             UPDATE pages SET local=NULL,pushed=NULL,sent_over=NULL,acked=0,deleted=0,retry_at=0,error='',
+               supersedes='',replaced_at='',fetched=''
+             WHERE id NOT LIKE 'own:%' AND (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1 OR supersedes<>'');",
+        )?;
+        for id in edited.iter().filter(|id| !id.starts_with(LOCAL)) {
+            let base: Option<String> = tx.query_row("SELECT base FROM pages WHERE id=?1", [id], |r| r.get(0))?;
+            let d = base.map(|b| parse_base(&b)).transpose()?;
+            if let Some(d) = d {
+                Self::index(&tx, id, &d)?;
+            }
+        }
+        tx.commit()?;
+        Ok(kept)
     }
 
     // ---- notebooks and sections ----
@@ -243,9 +300,11 @@ impl Store {
 
     pub fn pages(&self, section: &str) -> Result<Vec<PageMeta>> {
         let mut st = self.db.prepare_cached(
-            // Not those that were moved away and wait to be removed.
+            // Not those that were moved away and wait to be removed, or that
+            // stay for a while after they were replaced.
             "SELECT id,title,level,modified,created,web,client FROM pages WHERE section=?1 AND deleted=0
-             AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY ord,place,pk",
+             AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') AND id NOT IN (SELECT id FROM kept)
+             ORDER BY ord,place,pk",
         )?;
         let r = st.query_map([section], |r| {
             Ok(PageMeta {
@@ -347,6 +406,10 @@ impl Store {
     pub fn save_local(&mut self, id: &str, prev: &Doc, doc: &Doc) -> Result<bool> {
         if is_own(id) {
             return self.save_own(id, prev, doc);
+        }
+        // This was the id of an edited page. The edit waits for its new one.
+        if self.is_kept(id)? {
+            return Ok(false);
         }
         let tx = self.tx()?;
         let row: Option<(Option<String>, Option<String>, Option<String>)> = tx
@@ -487,7 +550,7 @@ impl Store {
     // ---- files that exist only here until they are sent ----
 
     /// Next to the notes, not in the cache: these may be the only copy.
-    fn files_dir(&self) -> PathBuf {
+    pub(crate) fn files_dir(&self) -> PathBuf {
         self.path.with_file_name("files")
     }
 
@@ -563,7 +626,7 @@ impl Store {
 
     pub fn pending(&self) -> Result<Vec<Pending>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at,replaced_at FROM pages
+            "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at,replaced_at,COALESCE(seen,base) FROM pages
              WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND retry_at<=?1
              AND section NOT LIKE 'local:%' AND id NOT LIKE 'own:%'
              AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY pk",
@@ -584,6 +647,7 @@ impl Store {
                     supersedes: r.get(10)?,
                     edited_at: r.get(11)?,
                     replaced_at: r.get(12)?,
+                    seen: r.get(13)?,
                 },
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, Option<String>>(4)?,
@@ -609,7 +673,7 @@ impl Store {
     pub fn stale_pages(&self, limit: u32) -> Result<Vec<String>> {
         let mut st = self.db.prepare_cached(
             "SELECT id FROM pages WHERE fetched<>modified AND id NOT LIKE 'own:%' AND local IS NULL AND pushed IS NULL AND deleted=0
-             AND retry_at<=?2 ORDER BY modified DESC LIMIT ?1",
+             AND id NOT IN (SELECT id FROM kept) AND retry_at<=?2 ORDER BY modified DESC LIMIT ?1",
         )?;
         let r = st.query_map(params![limit, now()], |r| r.get(0))?;
         Ok(r.collect::<rusqlite::Result<_>>()?)
@@ -623,7 +687,7 @@ impl Store {
         let tx = self.tx()?;
         let n = tx
             .prepare_cached(
-                "UPDATE pages SET base=?2,fetched=?3,error='' WHERE id=?1 AND local IS NULL AND pushed IS NULL",
+                "UPDATE pages SET base=?2,seen=NULL,fetched=?3,error='' WHERE id=?1 AND local IS NULL AND pushed IS NULL",
             )?
             .execute(params![id, html, modified])?;
         if n == 0 {
@@ -675,17 +739,17 @@ impl Store {
         let Some(pushed) = pushed else { return Ok(()) };
         let sent: Doc = serde_json::from_str(&pushed)?;
         let local: Option<Doc> = local.map(|l| serde_json::from_str(&l)).transpose()?;
-        let (base, local) = match local.filter(|l| *l != sent) {
-            None => (html.to_string(), None),
+        let (base, seen, local) = match local.filter(|l| *l != sent) {
+            None => (html.to_string(), None, None),
             Some(l) => {
                 let (b, l) = merge::rebase(&sent, &l, &fresh);
-                (json(&b)?, Some(l))
+                (json(&b)?, Some(html), Some(l))
             }
         };
         tx.execute(
-            "UPDATE pages SET base=?2,local=?3,pushed=NULL,sent_over=NULL,acked=0,fetched=modified,retry_at=0,error=''
+            "UPDATE pages SET base=?2,seen=?4,local=?3,pushed=NULL,sent_over=NULL,acked=0,fetched=modified,retry_at=0,error=''
              WHERE id=?1",
-            params![id, base, local.as_ref().map(json).transpose()?],
+            params![id, base, local.as_ref().map(json).transpose()?, seen],
         )?;
         Self::index(&tx, id, local.as_ref().unwrap_or(&fresh))?;
         Ok(tx.commit()?)
@@ -698,12 +762,16 @@ impl Store {
         tx.execute("DELETE FROM search WHERE rowid=(SELECT pk FROM pages WHERE id=?1)", [new])?;
         tx.execute("DELETE FROM pages WHERE id=?1", [new])?;
         tx.execute("UPDATE pages SET id=?2,modified=?3 WHERE id=?1", params![old, new, modified])?;
+        tx.execute("UPDATE OR REPLACE kept SET id=?2 WHERE id=?1", [old, new])?;
         Ok(tx.commit()?)
     }
 
     /// Whether handwriting on this page can be changed: only pages that OpenNote
     /// wrote itself can be written again without losing anything.
     pub fn can_ink(&self, id: &str) -> Result<bool> {
+        if self.is_kept(id)? {
+            return Ok(false);
+        }
         Ok(id.starts_with(LOCAL)
             || is_own(id)
             || self
@@ -804,6 +872,14 @@ impl Store {
         Ok(Some(new))
     }
 
+    /// What Microsoft had when a page was last read.
+    #[cfg(feature = "desktop")]
+    pub(crate) fn seen(&self, id: &str) -> Result<Option<String>> {
+        let r =
+            self.db.prepare_cached("SELECT COALESCE(seen,base) FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0));
+        Ok(r.optional()?.flatten())
+    }
+
     /// The timestamp of a page that OpenNote wrote, to see if it changed since.
     pub fn owned(&self, id: &str) -> Result<String> {
         let r = self.db.prepare_cached("SELECT owned FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0));
@@ -844,7 +920,7 @@ impl Store {
     pub fn page_by_title(&self, title: &str) -> Result<Option<String>> {
         Ok(self
             .db
-            .prepare_cached("SELECT id FROM pages WHERE deleted=0 AND title=?1 COLLATE NOCASE ORDER BY opened DESC,pk")?
+            .prepare_cached("SELECT id FROM pages WHERE deleted=0 AND id NOT IN (SELECT id FROM kept) AND title=?1 COLLATE NOCASE ORDER BY opened DESC,pk")?
             .query_row([title], |r| r.get(0))
             .optional()?)
     }
@@ -860,7 +936,7 @@ impl Store {
     fn recent(&self, limit: u32) -> Result<Vec<Hit>> {
         let mut st = self.db.prepare_cached(
             "SELECT p.id,p.section,p.title,COALESCE(n.name,'') FROM pages p LEFT JOIN nodes n ON n.id=p.section
-             WHERE p.deleted=0 AND p.opened>0 ORDER BY p.opened DESC LIMIT ?1",
+             WHERE p.deleted=0 AND p.id NOT IN (SELECT id FROM kept) AND p.opened>0 ORDER BY p.opened DESC LIMIT ?1",
         )?;
         let r = st.query_map([limit], |r| {
             Ok(Hit { id: r.get(0)?, section: r.get(1)?, title: r.get(2)?, snippet: r.get(3)? })
@@ -885,6 +961,7 @@ impl Store {
         let tx = self.tx()?;
         tx.execute("DELETE FROM search WHERE rowid=(SELECT pk FROM pages WHERE id=?1)", [id])?;
         tx.execute("DELETE FROM pages WHERE id=?1", [id])?;
+        tx.execute("DELETE FROM kept WHERE id=?1", [id])?;
         Ok(tx.commit()?)
     }
 
@@ -900,12 +977,13 @@ impl Store {
     }
 
     /// Forget everything that belongs to the Microsoft account. Our own
-    /// notebooks stay.
+    /// notebooks stay, and what `keep_unsent` kept.
     pub fn wipe(&mut self) -> Result<()> {
         self.db.execute_batch(
-            "BEGIN; DELETE FROM past WHERE section NOT LIKE 'own:%'; DELETE FROM nodes WHERE id NOT LIKE 'own:%';
+            "BEGIN; DELETE FROM past WHERE section NOT LIKE 'own:%' AND deleted<>3; DELETE FROM nodes WHERE id NOT LIKE 'own:%';
              DELETE FROM search WHERE rowid IN (SELECT pk FROM pages WHERE id NOT LIKE 'own:%');
-             DELETE FROM pages WHERE id NOT LIKE 'own:%'; COMMIT;",
+             DELETE FROM pages WHERE id NOT LIKE 'own:%'; DELETE FROM kept;
+             DELETE FROM own_state WHERE key LIKE 'replaced:%'; COMMIT;",
         )?;
         self.sweep_files(std::time::Duration::ZERO)
     }
@@ -916,7 +994,7 @@ impl Store {
     fn tagged(&self, tag: Option<&str>, within: &str, limit: usize) -> Result<Vec<Hit>> {
         let mut st = self.db.prepare_cached(
             "WITH RECURSIVE w(id) AS (SELECT ?1 UNION SELECT n.id FROM nodes n JOIN w ON n.parent=w.id)
-             SELECT id,section FROM pages WHERE deleted=0 AND (?1='' OR section IN w) AND (base LIKE '%data-tag%' OR
+             SELECT id,section FROM pages WHERE deleted=0 AND id NOT IN (SELECT id FROM kept) AND (?1='' OR section IN w) AND (base LIKE '%data-tag%' OR
                COALESCE(local,pushed,base) LIKE '%\"tag\":\"_%' OR EXISTS(SELECT 1 FROM records r
                  WHERE r.page=pages.id AND r.kind=3 AND r.gone=0 AND r.value LIKE '%\"tag\":\"_%')) ORDER BY MAX(modified,edited_at) DESC",
         )?;
@@ -987,7 +1065,7 @@ impl Store {
             "WITH RECURSIVE w(id) AS (SELECT ?3 UNION SELECT n.id FROM nodes n JOIN w ON n.parent=w.id)
              SELECT p.id,p.section,p.title,snippet(search,1,'','','…',12)
              FROM search JOIN pages p ON p.pk=search.rowid
-             WHERE search MATCH ?1 AND p.deleted=0 AND (?3='' OR p.section IN w) ORDER BY bm25(search,8.0,1.0) LIMIT ?2",
+             WHERE search MATCH ?1 AND p.deleted=0 AND p.id NOT IN (SELECT id FROM kept) AND (?3='' OR p.section IN w) ORDER BY bm25(search,8.0,1.0) LIMIT ?2",
         )?;
         let r = st.query_map(params![q.join(" "), limit, within], |r| {
             Ok(Hit {
