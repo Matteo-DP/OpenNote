@@ -42,6 +42,29 @@ The imitation is in `onenote/`: `state.rs` is what it remembers, `routes.rs` wha
 A new kind of trouble is a value in `faults.rs` and the route that it changes.
 What it does was seen on the real service. Do not make it do what you only expect.
 
+## Diagrams of what happened
+
+A test that fails prints the path of a sequence diagram in `target/test-diagrams`: every request, what was answered, what
+the sync waited for, and what the test did as another app. `OPENNOTE_DIAGRAMS=all` writes one for every test, also for
+those that pass:
+
+    OPENNOTE_DIAGRAMS=all cargo test -p opennote-core --test sync a_page_moves
+
+Tests that use `Rig`, the devices of `devices.rs` or a contract check need no code for it. The drawing is
+[Mermaid](https://mermaid.js.org) in Markdown, which GitHub and most editors show. The `.json` next to it has all steps with
+their full addresses. Neither has tokens, headers or text from notes.
+
+The parts know nothing of each other but the data between them:
+
+| Part | Does |
+|---|---|
+| `core/src/observe.rs` | tells observers about requests and notes, after taking out ids and secrets; the log is one observer |
+| `testkit/src/trace.rs` | an observer that collects them as a `Trace`, and writes it when a test ends |
+| `testkit/src/tidy.rs` | gives ids names such as `page 1`, and makes one loop of what repeats |
+| `testkit/src/diagram.rs` | draws a `Trace`; another format is one more `Renderer` |
+
+Something else that makes requests needs `observers.add(recorder.between("Its name", "Whom it asks"))`.
+
 ## Tests on Microsoft's service
 
 The checks in `crates/testkit/src/contract.rs` run on the imitation with every `scripts/check.sh`, and on the real

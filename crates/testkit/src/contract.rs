@@ -6,6 +6,7 @@
 use crate::{
     fixture::{line, stroke},
     onenote::Rig,
+    trace::{Recorder, Recording},
 };
 use opennote_core::{
     Error,
@@ -19,6 +20,7 @@ use opennote_core::{
 use std::time::{Duration, Instant};
 
 pub struct Place {
+    pub rec: Recorder,
     pub w: Worker,
     /// Address of the interface, up to the version.
     pub graph: String,
@@ -68,10 +70,16 @@ pub const CHECKS: &[Named] = &[
 ];
 
 impl Place {
+    /// Run one of `CHECKS`. If it fails, there is a diagram of it.
+    pub fn run(&mut self, name: &str, check: fn(&mut Place) -> Check) -> Check {
+        Recording::of(name, self.rec.clone(), || check(self))
+    }
+
     /// The imitation, which answers at once.
     pub fn imitated(r: &Rig) -> Place {
         r.srv.lock().unwrap().stuck_dates = true;
         Place {
+            rec: r.rec.recorder.clone(),
             w: r.worker(),
             db: r.dir.join("db"),
             graph: format!("{}/v1.0", r.url),
@@ -237,6 +245,7 @@ impl Place {
     /// Change the title as another program would.
     fn elsewhere(&self, id: &str, title: &str) -> Check {
         let op = Op { target: "title".into(), action: "replace", position: None, content: title.into() };
+        self.rec.note("OpenNote", "the next request stands for another app");
         self.ask(|c| c.patch(id, std::slice::from_ref(&op), &[]))?;
         // Not its date: that can stay as it was.
         self.until("the new title shows", |p| Ok(p.read(id)?.title == title))

@@ -8,10 +8,11 @@ publish = false
 
 [features]
 # The imitation of OneNote and its contract. They need what only a desktop has.
-onenote = ["opennote-core/desktop", "dep:image", "dep:serde_json"]
+onenote = ["opennote-core/desktop", "dep:image"]
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 opennote-core = { path = "../core", default-features = false }
 rusqlite = "0.44"
-serde_json = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

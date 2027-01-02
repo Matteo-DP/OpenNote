@@ -1,6 +1,9 @@
 //! A store with notes, and a worker that syncs it with the imitation.
 use super::{Fault, On, Server, http};
-use crate::fixture::{self, Folder};
+use crate::{
+    fixture::{self, Folder},
+    trace::{Recorder, Recording},
+};
 use opennote_core::{
     auth::Tokens,
     doc::{Doc, Line},
@@ -15,7 +18,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// Names in diagrams.
+pub const US: &str = "OpenNote";
+pub const ONENOTE: &str = "OneNote";
+pub const OTHERS: &str = "Another app";
+
 pub struct Rig {
+    pub rec: Recording,
     pub srv: Arc<Mutex<Server>>,
     pub w: Worker,
     pub dir: Folder,
@@ -26,13 +35,15 @@ pub struct Rig {
 pub const BODY: &str = "<p id=\"a\">one</p><p id=\"b\">two</p><table id=\"t\"><tr><td>x</td></tr></table>";
 
 /// Secrets that can be recognised wherever they turn up.
-fn client(url: &str, dir: &Path) -> Client {
-    Client::with_urls("SECRET-client", Tokens::file_only(dir.into()), &format!("{url}/v1.0"), url)
+fn client(url: &str, dir: &Path, rec: &Recorder) -> Client {
+    let c = Client::with_urls("SECRET-client", Tokens::file_only(dir.into()), &format!("{url}/v1.0"), url);
+    c.observers.add(rec.between(US, ONENOTE));
+    c
 }
 
 /// It waits for nothing, unlike in the application.
-fn worker(url: &str, dir: &Path, store: Store) -> Worker {
-    let mut w = Worker::new(Arc::new(client(url, dir)), store, dir.into(), Arc::new(|_| {}));
+fn worker(url: &str, dir: &Path, store: Store, rec: &Recorder) -> Worker {
+    let mut w = Worker::new(Arc::new(client(url, dir, rec)), store, dir.into(), Arc::new(|_| {}));
     w.ink_quiet = 0;
     w.sending.shows_up = 0;
     w
@@ -47,9 +58,11 @@ pub fn rig(name: &str, body: &str) -> Rig {
         (format!("<html><head><title>T</title></head><body><div id=\"d\">{body}</div></body></html>"), 1),
     );
     let url = http::serve(srv.clone());
-    let w = worker(&url, &dir, Store::open(&dir.join("db")).unwrap());
-    let mut r = Rig { srv, w, dir, url };
+    let rec = Recording::new(name, Recorder::default());
+    let w = worker(&url, &dir, Store::open(&dir.join("db")).unwrap(), &rec.recorder);
+    let mut r = Rig { rec, srv, w, dir, url };
     r.w.refresh().unwrap();
+    r.rec.recorder.take(); // the same in every test
     r
 }
 
@@ -67,11 +80,11 @@ impl Rig {
 
     /// Another sign-in with the same account.
     pub fn client(&self) -> Client {
-        client(&self.url, &self.dir)
+        client(&self.url, &self.dir, &self.rec.recorder)
     }
     /// Another worker with the same store.
     pub fn worker(&self) -> Worker {
-        worker(&self.url, &self.dir, self.w.store.sibling().unwrap())
+        worker(&self.url, &self.dir, self.w.store.sibling().unwrap(), &self.rec.recorder)
     }
     pub fn doc(&self, id: &str) -> Doc {
         self.w.store.page(id).unwrap().unwrap()
@@ -84,6 +97,7 @@ impl Rig {
         html::parse(&h).units().flat_map(|u| u.lines()).map(Line::text).collect()
     }
     pub fn server_edit(&self, from: &str, to: &str) {
+        self.rec.recorder.act(OTHERS, ONENOTE, "changes page p");
         let mut s = self.srv.lock().unwrap();
         let p = s.pages.get_mut("p").unwrap();
         assert!(p.0.contains(from));
@@ -102,10 +116,12 @@ impl Rig {
         self.w.refresh().unwrap();
     }
     pub fn edit(&mut self, id: &str, f: impl FnOnce(&mut Doc)) {
+        self.rec.recorder.note(US, &format!("the user edits page {id}"));
         fixture::edit(&mut self.w.store, id, f);
     }
     pub fn draw(&mut self, id: &str, f: impl FnOnce(&mut Vec<Stroke>)) {
-        self.edit(id, |d| f(&mut d.ink));
+        self.rec.recorder.note(US, &format!("the user writes on page {id}"));
+        fixture::edit(&mut self.w.store, id, |d| f(&mut d.ink));
     }
     /// Change what the store remembers, such as to let time pass.
     pub fn sql(&self, what: &str) {
@@ -121,12 +137,14 @@ impl Rig {
     }
     /// Someone else changes the title.
     pub fn edit_elsewhere(&self, id: &str) {
+        self.rec.recorder.act(OTHERS, ONENOTE, &format!("changes the title of page {id}"));
         let mut s = self.srv.lock().unwrap();
         let p = s.pages.get_mut(id).unwrap();
         *p = (p.0.replace("</title>", " edited</title>"), p.1 + 1);
     }
     /// Someone else adds a line, and leaves the title.
     pub fn server_write(&self, id: &str, text: &str) {
+        self.rec.recorder.act(OTHERS, ONENOTE, &format!("adds a line to page {id}"));
         let op =
             serde_json::json!([{"target": "body", "action": "append", "content": format!("<div><p>{text}</p></div>")}]);
         self.srv.lock().unwrap().patch(id, op);

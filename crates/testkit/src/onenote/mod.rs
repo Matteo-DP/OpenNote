@@ -8,5 +8,5 @@ mod rig;
 mod routes;
 mod state;
 pub use faults::{Fault, On};
-pub use rig::{BODY, Rig, rig};
+pub use rig::{BODY, ONENOTE, OTHERS, Rig, US, rig};
 pub use state::Server;

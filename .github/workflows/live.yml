@@ -43,3 +43,12 @@ jobs:
           printf %s "$TOKEN" > "$OPENNOTE_LIVE_DIR/token"
           unset CLIENT_ID TOKEN
           cargo +stable test --locked -p opennote-core --features rusqlite/bundled --test live -- --ignored
+      # What went over the network in the checks that failed, without tokens,
+      # ids or text: see docs/testing.md.
+      - name: Keep the diagrams
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagrams
+          path: target/test-diagrams
+          if-no-files-found: ignore

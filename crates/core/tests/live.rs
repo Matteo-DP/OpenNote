@@ -14,6 +14,8 @@ use opennote_core::{
 use opennote_testkit::{
     contract::{CHECKS, Place},
     fixture::Folder,
+    onenote::{ONENOTE, US},
+    trace::Recorder,
 };
 use std::{
     sync::{Arc, Mutex},
@@ -48,6 +50,8 @@ fn set_up(tmp: &Folder) -> Result<Place, String> {
     let dir = live::folder().map_err(|e| e.to_string())?;
     let (id, tenant) = live::app(&dir).map_err(|e| e.to_string())?;
     let client = Client::with_urls(&id, Tokens::file_only(dir), GRAPH, &auth::authority(&tenant));
+    let rec = Recorder::default();
+    client.observers.add(rec.between(US, ONENOTE));
     let mut nodes = client.nodes(Interactive).map_err(|e| match e {
         Error::SignedOut => "SIGN IN AGAIN: the sign-in of the test account has expired or was withdrawn".into(),
         e => format!("the account cannot be read: {e}"),
@@ -66,6 +70,7 @@ fn set_up(tmp: &Folder) -> Result<Place, String> {
     let mut w = Worker::new(Arc::new(client), store, tmp.to_path_buf(), Arc::new(|_| {}));
     w.ink_quiet = 0;
     let p = Place {
+        rec,
         w,
         db: tmp.join("db"),
         graph: GRAPH.into(),
@@ -92,7 +97,7 @@ fn main() {
             let p = place.get_or_insert_with(|| set_up(&tmp)).as_mut().map_err(|e| e.clone())?;
             // One that is stuck must fail only its own check.
             p.start_over();
-            Ok(check(p)?)
+            Ok(p.run(name, *check)?)
         });
         t.with_ignored_flag(true)
     });

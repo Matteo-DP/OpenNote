@@ -10,7 +10,10 @@ use opennote_core::{
     wire::Put,
 };
 use opennote_server::db::Db;
-use opennote_testkit::fixture::{self, Folder};
+use opennote_testkit::{
+    fixture::{self, Folder},
+    trace::{Recorder, Recording},
+};
 use std::{
     collections::HashSet,
     path::PathBuf,
@@ -19,13 +22,14 @@ use std::{
 };
 
 struct Server {
+    rec: Recording,
     run: Option<tokio::runtime::Runtime>,
     dir: PathBuf,
     port: u16,
 }
 impl Server {
     fn start(dir: PathBuf) -> Server {
-        let mut s = Server { run: None, dir, port: 0 };
+        let mut s = Server { rec: Recording::new("server", Recorder::default()), run: None, dir, port: 0 };
         s.up();
         s
     }
@@ -58,6 +62,8 @@ impl Server {
 }
 
 struct Device {
+    rec: Recorder,
+    name: String,
     w: Worker,
     link: Arc<Link>,
     events: Arc<Mutex<Vec<Event>>>,
@@ -67,11 +73,13 @@ impl Device {
     fn new(s: &Server, name: &str, test: &str) -> Device {
         let dir = Folder::new(&format!("{test}-{name}"));
         let link = Arc::new(Link::new(&s.url(), &s.device(name)).unwrap());
+        link.observers.add(s.rec.recorder.between(name, "Our server"));
         let events = Arc::new(Mutex::new(vec![]));
         let e = events.clone();
         let store = Store::open(&dir.join("notes.db")).unwrap();
         let w = Worker::new(link.clone(), store, Arc::new(move |x| e.lock().unwrap().push(x)));
-        Device { w, link, events, _dir: dir }
+        let (rec, name) = (s.rec.recorder.clone(), name.to_string());
+        Device { rec, name, w, link, events, _dir: dir }
     }
     fn sync(&mut self) {
         self.w.push().unwrap();
@@ -81,6 +89,7 @@ impl Device {
         self.w.store.page(id).unwrap().unwrap()
     }
     fn edit(&mut self, id: &str, f: impl FnOnce(&mut Doc)) {
+        self.rec.note(&self.name, &format!("the user edits page {id}"));
         fixture::edit(&mut self.w.store, id, f);
     }
 }
@@ -96,7 +105,7 @@ fn stroke(n: i32) -> Stroke {
 
 /// Two devices that have the same notebook with one page.
 fn pair(s: &Server, test: &str) -> (Device, Device, String, String) {
-    let (mut a, mut b) = (Device::new(s, "a", test), Device::new(s, "b", test));
+    let (mut a, mut b) = (Device::new(s, "Laptop", test), Device::new(s, "Tablet", test));
     let book = a.w.store.add_own_node(NodeKind::Notebook, "", "Book").unwrap().id;
     let sec = a.w.store.add_own_node(NodeKind::Section, &book, "Section").unwrap().id;
     let id = a.w.store.create_page(&sec, "Page").unwrap();
@@ -241,7 +250,9 @@ fn only_known_devices_get_in() {
         assert!(matches!(l.file(&"ab".repeat(32)), Err(Error::SignedOut)));
     }
     let db = Db::open(&s.dir).unwrap();
-    assert!(db.add_device("a").is_err() && db.remove_device("a").unwrap() && !db.remove_device("a").unwrap());
+    assert!(
+        db.add_device("Laptop").is_err() && db.remove_device("Laptop").unwrap() && !db.remove_device("Laptop").unwrap()
+    );
     assert!(matches!(a.w.pull(0), Err(Error::SignedOut)));
     let raw = std::fs::read(s.dir.join("opennote.db")).unwrap();
     let token = s.device("c");

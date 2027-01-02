@@ -1345,6 +1345,7 @@ dependencies = [
  "image",
  "opennote-core",
  "rusqlite",
+ "serde",
  "serde_json",
 ]
 
