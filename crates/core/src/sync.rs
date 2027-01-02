@@ -58,6 +58,8 @@ const LONG_QUIET: i64 = 600;
 /// How long an update may take to show up before it is sent again.
 const SHOWS_UP: i64 = 60;
 const RELIST: i64 = 30 * 60;
+/// A page that is opened is read again after this time, whatever its date.
+const LOOK_AGAIN: Duration = Duration::from_secs(120);
 /// How long a replaced page may take to get its title. After that it is shown
 /// as any other page, and never deleted by itself.
 const NAMING: i64 = 24 * 3600;
@@ -164,11 +166,19 @@ pub struct Sending {
     /// Replaced pages go to a section of their own.
     pub apart: Arc<AtomicBool>,
     filling: HashMap<String, Filling>,
+    /// When open pages were last read.
+    looked: HashMap<String, Instant>,
 }
 
 impl Default for Sending {
     fn default() -> Sending {
-        Sending { shows_up: SHOWS_UP, at_once: PICTURES, apart: Arc::default(), filling: HashMap::new() }
+        Sending {
+            shows_up: SHOWS_UP,
+            at_once: PICTURES,
+            apart: Arc::default(),
+            filling: HashMap::new(),
+            looked: HashMap::new(),
+        }
     }
 }
 
@@ -206,7 +216,50 @@ pub fn compare(sent: &Doc, got: &Doc) -> String {
     if v.is_empty() { "nothing differs".into() } else { v.join("; ") }
 }
 
+/// What became of a page that we knew.
+enum Look {
+    Gone,
+    Changed,
+    /// Nobody changed it. This is its content.
+    Same(String),
+}
+
+/// Nobody changed the page `was` into `is`, as far as the service shows.
+fn untouched(was: &Doc, is: &Doc) -> bool {
+    was.same(is) && was.has_hidden == is.has_hidden && was.attachments().len() == is.attachments().len()
+}
+
 impl Worker {
+    /// Read a page once more before it is replaced or deleted. Its date alone
+    /// says nothing: at times the service leaves it as it was when a page
+    /// changes. So its content decides, and a new date is one more reason to
+    /// leave it alone, since some handwriting is not shown to us.
+    fn look(&self, id: &str, date: &str, known: Option<&Doc>) -> Result<Look> {
+        // The content last, right before whatever is done to the page.
+        let read = self.client.stamp(id).and_then(|s| Ok((s, self.client.content(Priority::Interactive, id)?)));
+        let (stamp, html) = match read {
+            Err(Error::Http(404, _)) => return Ok(Look::Gone),
+            r => r?,
+        };
+        let is = html::parse(&html);
+        let why = match known {
+            None => "it is not known how it was".into(),
+            Some(was) if !untouched(was, &is) => format!("it changed: {}", compare(was, &is)),
+            Some(_) if date.is_empty() || stamp != date => format!("its date is {stamp} instead of {date}"),
+            Some(_) => return Ok(Look::Same(html)),
+        };
+        log::write(Level::Info, || format!("page {id} is left alone, {why}"));
+        Ok(Look::Changed)
+    }
+
+    /// The same for the page that `p` replaces.
+    fn look_at_old(&self, p: &Pending) -> Result<Look> {
+        // A page that moved still has a row of its own.
+        let was = self.store.seen(&p.supersedes)?.or_else(|| p.seen.clone());
+        let was = was.as_deref().map(parse_base).transpose()?;
+        self.look(&p.supersedes, &p.replaced_at, was.as_ref())
+    }
+
     fn check_live(&self) -> Result<()> {
         if self.signed_in.load(Ordering::Relaxed) { Ok(()) } else { Err(Error::SignedOut) }
     }
@@ -355,10 +408,15 @@ impl Worker {
     }
 
     fn open(&mut self, id: &str) -> Result<()> {
-        if id.starts_with("local:") || self.store.is_current(id)? {
+        // The date in the list can stay the same when a page changes, so it only
+        // says that a page is old, never that it is current.
+        let lately = self.sending.looked.get(id).is_some_and(|t| t.elapsed() < LOOK_AGAIN);
+        if id.starts_with("local:") || (lately && self.store.is_current(id)?) {
             return Ok(());
         }
-        self.fetch(Priority::Interactive, id)
+        self.fetch(Priority::Interactive, id)?;
+        self.sending.looked.insert(id.into(), Instant::now());
+        Ok(())
     }
 
     /// Cut a page that holds more than the service can store. The first part
@@ -616,7 +674,7 @@ impl Worker {
                 return self.store.forget_page(id);
             }
             // A moved page: if the original changed elsewhere since, keep it.
-            if !p.supersedes.is_empty() && self.client.stamp(&p.supersedes)? != p.replaced_at {
+            if !p.supersedes.is_empty() && !matches!(self.look_at_old(&p)?, Look::Same(_)) {
                 self.store.set_supersedes(id, "", "")?;
                 self.status("The page also changed on another device, so the original was kept");
             }
@@ -637,11 +695,13 @@ impl Worker {
         }
         // Someone else may have added ink the service does not show us, so
         // this page can no longer be rewritten safely.
-        if !p.owned.is_empty() && self.client.stamp(id)? != p.owned {
-            self.store.set_owned(id, "")?;
-        }
+        let dated = p.owned.is_empty() || self.client.stamp(id)? == p.owned;
         let fresh_html = self.client.content(Priority::Interactive, id)?;
         let fresh = html::parse(&fresh_html);
+        let seen = p.seen.as_deref().map(parse_base).transpose()?;
+        if !p.owned.is_empty() && !(dated && seen.is_some_and(|s| untouched(&s, &fresh))) {
+            self.store.set_owned(id, "")?;
+        }
         let ops = merge::plan(&base, &local, &fresh);
         log::write(Level::Info, || {
             let all: Vec<_> = ops.iter().map(|o| format!("{} {}", o.action, o.target)).collect();
@@ -701,7 +761,17 @@ impl Worker {
         if quiet < wait {
             return self.store.defer(&p.id, wait - quiet, "");
         }
-        let current = self.client.stamp(&p.id)? == p.owned;
+        let seen = p.seen.as_deref().map(parse_base).transpose()?;
+        let current = match self.look(&p.id, &p.owned, seen.as_ref())? {
+            Look::Gone => return Err(Error::Http(404, "this page was deleted on another device".into())),
+            Look::Changed => false,
+            // `base` still lacks what was added elsewhere during the last
+            // send, and so does `local`.
+            Look::Same(h) => {
+                let base = p.base.as_deref().map(parse_base).transpose()?.unwrap_or_default();
+                base.words() == html::parse(&h).words()
+            }
+        };
         if !current && !local.title.ends_with("(OpenNote)") {
             // Changed elsewhere: leave that version alone and keep both.
             let was = local.clone();
@@ -733,41 +803,36 @@ impl Worker {
         }
         // The copy is what is kept.
         let keep = !self.store.is_kept(&p.id)? && !self.store.kept_today(&p.id)?;
-        // Before its date, so that this is what has that date.
-        let html = match keep.then(|| self.client.content(Priority::Interactive, old)) {
-            Some(Ok(h)) => Some(h),
-            None | Some(Err(Error::Http(..))) => None,
-            Some(Err(e)) => return Err(e),
-        };
-        let unchanged = match self.client.stamp(old) {
+        let look = self.look_at_old(p)?;
+        let section = self.store.section_of(old)?.unwrap_or_else(|| p.section.clone());
+        let html = match look {
             // Deleted already, perhaps by us before a crash.
-            Err(Error::Http(404, _)) => {
+            Look::Gone => {
                 self.store.set_supersedes(&p.id, "", "")?;
                 return self.store.forget_page(old);
             }
-            r => r? == p.replaced_at,
+            Look::Changed => {
+                self.store.set_supersedes(&p.id, "", "")?;
+                self.status("This page also changed on another device. Both versions were kept");
+                // Lists left it out so far.
+                return self.list(Priority::Interactive, &section, "");
+            }
+            Look::Same(h) => h,
         };
-        let section = self.store.section_of(old)?.unwrap_or_else(|| p.section.clone());
-        if !unchanged {
-            self.store.set_supersedes(&p.id, "", "")?;
-            self.status("This page also changed on another device. Both versions were kept");
-            // Lists left it out so far.
-            return self.list(Priority::Interactive, &section, "");
-        }
         if !keep {
             self.client.delete(Priority::AtOnce, old)?;
             self.store.set_supersedes(&p.id, "", "")?;
             return self.store.forget_page(old);
         }
-        let doc = html.as_deref().map(html::parse).filter(|d| d.portable());
-        if let Some(d) = doc.filter(|_| self.sending.apart.load(Ordering::Relaxed))
+        if self.sending.apart.load(Ordering::Relaxed)
+            && html::parse(&html).portable()
             && let Some(to) = self.section_apart(&section)?
         {
-            self.store.keep_copy(&p.id, old, &p.replaced_at, &to, &d)?;
+            self.store.keep_copy(&p.id, old, &p.replaced_at, &to, &html)?;
             (self.notify)(Event::Pages(to));
             return Ok(());
         }
-        self.store.keep_in_place(&p.id, old, &p.replaced_at, html.as_deref())?;
+        self.store.keep_in_place(&p.id, old, &p.replaced_at, &html)?;
         (self.notify)(Event::Pages(section));
         Ok(())
     }
@@ -829,14 +894,9 @@ impl Worker {
             let lost = now() - k.at > 600;
             return self.store.kept_state(&k.id, if lost { TO_NAME } else { NAMED }, if lost { 600 } else { 30 });
         }
-        let same = k.doc.as_ref().is_some_and(|d| {
-            d.words() == got.words()
-                && d.attachments().len() == got.attachments().len()
-                && ink::covers(&got.ink, &d.ink)
-                && ink::covers(&d.ink, &got.ink)
-        });
-        match same {
-            true => self.store.settle_kept(&k.id, &stamp),
+        let was = k.doc.clone().map(|d| Doc { title, ..d });
+        match was.is_some_and(|d| untouched(&d, &got)) {
+            true => self.store.settle_kept(&k.id, &stamp, &got),
             // Someone wrote on it just now, or nobody knows how it was.
             false => {
                 self.store.release_kept(&k.id)?;
@@ -850,17 +910,13 @@ impl Worker {
     fn expire(&mut self) -> Result<()> {
         for k in self.store.kept_over()? {
             let section = self.store.section_of(&k.id)?.unwrap_or_default();
-            let stamp = match self.client.stamp(&k.id) {
-                Err(Error::Http(404, _)) => None,
-                r => Some(r?),
-            };
-            match stamp {
-                None => self.store.forget_page(&k.id)?,
-                Some(s) if s == k.stamp && !s.is_empty() => {
+            match self.look(&k.id, &k.stamp, k.doc.as_ref())? {
+                Look::Gone => self.store.forget_page(&k.id)?,
+                Look::Same(_) => {
                     self.client.delete(Priority::AtOnce, &k.id)?;
                     self.store.forget_page(&k.id)?;
                 }
-                Some(_) => {
+                Look::Changed => {
                     self.store.release_kept(&k.id)?;
                     self.status(format!("“{}” changed since it was replaced, so it stays", k.title));
                 }
@@ -928,7 +984,7 @@ impl Worker {
                 self.retire(p)?;
             }
             match self.store.is_kept(&p.id)? {
-                true => self.store.settle_kept(&p.id, &stamp)?,
+                true => self.store.settle_kept(&p.id, &stamp, &got)?,
                 false => self.store.set_owned(&p.id, &stamp)?,
             }
         } else if landed && !p.owned.is_empty() {

@@ -5,7 +5,10 @@
 //! Such a page is an ordinary row of `pages`, and has one here too. It is left
 //! out of lists, search and downloads, and cannot be edited.
 #![cfg_attr(not(feature = "desktop"), allow(dead_code))]
-use super::*;
+use super::{
+    past::{pack, unpack},
+    *,
+};
 
 /// How long they stay at Microsoft.
 pub const KEPT_DAYS: i64 = 30;
@@ -18,7 +21,7 @@ const SECTION: &str = "replaced:";
 pub(crate) const TO_NAME: i64 = 0;
 /// Its new title was sent. Its date is not known before that shows.
 pub(crate) const NAMED: i64 = 1;
-/// It has a date. If that changes, someone else uses the page.
+/// We know how it is. If that changes, someone else uses the page.
 const SETTLED: i64 = 2;
 /// A copy that is on its way.
 const COPY: i64 = 3;
@@ -27,8 +30,8 @@ pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS kept(
   id TEXT PRIMARY KEY, lineage INTEGER NOT NULL, section TEXT NOT NULL, title TEXT NOT NULL,
   day TEXT NOT NULL, at INTEGER NOT NULL, state INTEGER NOT NULL, stamp TEXT NOT NULL DEFAULT '',
-  -- doc: how it was, until that was compared.
-  doc TEXT, retry_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+  -- doc: how it is there, compressed. Without it the page is never deleted.
+  doc BLOB, retry_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 ";
 
 pub(crate) struct Kept {
@@ -91,7 +94,7 @@ impl Store {
         tx.execute(
             "INSERT OR REPLACE INTO kept(id,lineage,section,title,day,at,state,doc)
              SELECT ?1,pk,?3,?4,date('now','localtime'),?5,?6,?7 FROM pages WHERE id=?2",
-            params![id, page, section, title, now(), state, doc.map(json).transpose()?],
+            params![id, page, section, title, now(), state, doc.map(pack).transpose()?],
         )?;
         let day = tx.query_row("SELECT day FROM kept WHERE id=?1", [id], |r| r.get(0))?;
         let (id, section, title) = (id.into(), section.into(), title.into());
@@ -99,17 +102,15 @@ impl Store {
     }
 
     /// Keep `old`, which `page` replaces, where it is. From here on nothing
-    /// waits to delete it. `html` is its content, if it could be read.
-    pub(crate) fn keep_in_place(&mut self, page: &str, old: &str, stamp: &str, html: Option<&str>) -> Result<()> {
-        let title = self.title(page)?.unwrap_or_default();
-        let doc = html.map(html::parse);
-        let title = doc.as_ref().map_or(title, |d| d.title.clone());
+    /// waits to delete it. `html` is its content.
+    pub(crate) fn keep_in_place(&mut self, page: &str, old: &str, stamp: &str, html: &str) -> Result<()> {
+        let doc = html::parse(html);
         let section = self.section_of(old)?.or(self.section_of(page)?).unwrap_or_default();
         let tx = self.tx()?;
-        let k = Self::row(&tx, old, page, &section, &title, TO_NAME, doc.as_ref())?;
+        let k = Self::row(&tx, old, page, &section, &doc.title, TO_NAME, Some(&doc))?;
         tx.execute(
             "INSERT INTO pages(id,section,title,ord,modified,fetched,base,created)
-             SELECT ?1,?2,?3,ord,?4,CASE WHEN ?5 IS NULL THEN '' ELSE ?4 END,?5,created FROM pages WHERE id=?6
+             SELECT ?1,?2,?3,ord,?4,?4,?5,created FROM pages WHERE id=?6
              ON CONFLICT(id) DO UPDATE SET title=?3,owned=''",
             params![old, section, k.name(), stamp, html, page],
         )?;
@@ -117,19 +118,20 @@ impl Store {
         Ok(tx.commit()?)
     }
 
-    /// Keep a copy of `old`, with the content `d`, in another section. Once it
+    /// Keep a copy of `old`, whose content is `html`, in another section. Once it
     /// is complete there it replaces `old`, instead of `page`.
-    pub(crate) fn keep_copy(&mut self, page: &str, old: &str, stamp: &str, to: &str, d: &Doc) -> Result<()> {
+    pub(crate) fn keep_copy(&mut self, page: &str, old: &str, stamp: &str, to: &str, html: &str) -> Result<()> {
+        let d = html::parse(html);
         let section = self.section_of(old)?.or(self.section_of(page)?).unwrap_or_default();
         let id = local_id()?;
         let tx = self.tx()?;
         let k = Self::row(&tx, &id, page, &section, &d.title, COPY, None)?;
-        let d = Doc { title: k.name(), has_hidden: false, ..d.clone() };
+        let d = Doc { title: k.name(), has_hidden: false, ..d };
         tx.execute(
-            "INSERT INTO pages(id,section,title,ord,local,created,supersedes,replaced_at)
-             SELECT ?1,?2,?3,(SELECT COALESCE(MAX(ord),0)+1 FROM pages WHERE section=?2),?4,created,?5,?6
+            "INSERT INTO pages(id,section,title,ord,local,created,supersedes,replaced_at,seen)
+             SELECT ?1,?2,?3,(SELECT COALESCE(MAX(ord),0)+1 FROM pages WHERE section=?2),?4,created,?5,?6,?8
              FROM pages WHERE id=?7",
-            params![id, to, d.title, json(&d)?, old, stamp, page],
+            params![id, to, d.title, json(&d)?, old, stamp, page, html],
         )?;
         tx.execute("UPDATE pages SET supersedes='',replaced_at='' WHERE id=?1", [page])?;
         Ok(tx.commit()?)
@@ -157,11 +159,12 @@ impl Store {
                 stamp: r.get(6)?,
                 doc: None,
             };
-            Ok((k, r.get::<_, Option<String>>(7)?))
+            // Text is from before this was compressed: as good as nothing.
+            Ok((k, r.get_ref(7)?.as_blob().ok().map(<[u8]>::to_vec)))
         })?;
         rows.map(|r| {
             let (k, d) = r?;
-            Ok(Kept { doc: d.map(|d| serde_json::from_str(&d)).transpose()?, ..k })
+            Ok(Kept { doc: d.map(|d| unpack(&d)).transpose()?, ..k })
         })
         .collect()
     }
@@ -171,9 +174,10 @@ impl Store {
         Ok(())
     }
 
-    /// It is as it should be at Microsoft, with this date.
-    pub(crate) fn settle_kept(&self, id: &str, stamp: &str) -> Result<()> {
-        self.db.execute("UPDATE kept SET state=?2,stamp=?3,doc=NULL WHERE id=?1", params![id, SETTLED, stamp])?;
+    /// It is as it should be at Microsoft: `d`, with this date.
+    pub(crate) fn settle_kept(&self, id: &str, stamp: &str, d: &Doc) -> Result<()> {
+        let sql = "UPDATE kept SET state=?2,stamp=?3,doc=?4 WHERE id=?1";
+        self.db.execute(sql, params![id, SETTLED, stamp, pack(d)?])?;
         Ok(())
     }
 

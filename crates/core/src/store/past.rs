@@ -32,12 +32,12 @@ pub struct Past {
     pub unsent: bool,
 }
 
-fn pack(d: &Doc) -> Result<Vec<u8>> {
+pub(super) fn pack(d: &Doc) -> Result<Vec<u8>> {
     let mut e = DeflateEncoder::new(vec![], Compression::fast());
     e.write_all(json(d)?.as_bytes())?;
     Ok(e.finish()?)
 }
-fn unpack(b: &[u8]) -> Result<Doc> {
+pub(super) fn unpack(b: &[u8]) -> Result<Doc> {
     let mut s = String::new();
     DeflateDecoder::new(b).read_to_string(&mut s)?;
     Ok(serde_json::from_str(&s)?)

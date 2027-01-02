@@ -8,6 +8,7 @@ fn the_imitation_does_what_opennote_relies_on() {
     let mut failed = vec![];
     for (n, (name, check)) in CHECKS.iter().enumerate() {
         let r = rig(&format!("contract{n}"), BODY);
+        r.srv.lock().unwrap().stuck_dates = true;
         let mut p = Place {
             w: r.worker(),
             db: r.dir.join("db"),

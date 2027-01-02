@@ -14,9 +14,11 @@ fn sql(r: &Rig, what: &str) {
 fn days_pass(r: &Rig, n: i64) {
     sql(r, &format!("UPDATE kept SET at=at-{n}*86400, day=date(day,'-{n} days')"));
 }
-/// A page on the service with one stroke, called made1.
+/// A page on the service with one stroke, called made1. Dates do not move when
+/// it changes, as on the service.
 fn lecture(name: &str) -> Rig {
     let mut r = rig(name, BODY);
+    r.srv.lock().unwrap().stuck_dates = true;
     let id = r.w.store.create_page("s", "Lecture").unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
     r.sync();
@@ -184,6 +186,93 @@ fn a_replaced_page_that_someone_uses_is_never_deleted() {
     days_pass(&r, KEPT_DAYS + 1);
     refresh(&mut r);
     assert!(!r.w.store.is_kept("made1").unwrap() && shown(&r, "s") == ["made2", "p"]);
+}
+
+/// Some handwriting is not shown to us. Then a new date is the only sign.
+#[test]
+fn a_replaced_page_with_a_new_date_stays_too() {
+    let mut r = lecture("kept-date");
+    write_on(&mut r, "made1", 2000);
+    r.srv.lock().unwrap().stuck_dates = false;
+    r.srv.lock().unwrap().pages.get_mut("made1").unwrap().1 = 7;
+    days_pass(&r, KEPT_DAYS + 1);
+    refresh(&mut r);
+    assert_eq!(r.all_ids(), ["made1", "made2", "p"]);
+}
+
+/// Each with a change elsewhere that leaves the date as it was.
+#[test]
+fn nothing_is_deleted_on_the_word_of_a_date() {
+    let wrote = |r: &Rig, id: &str| r.srv.lock().unwrap().pages.get(id).is_some_and(|p| p.0.contains("from elsewhere"));
+    // The second version of a day, which would be deleted at once.
+    let mut r = lecture("date-second");
+    write_on(&mut r, "made1", 2000);
+    r.draw("made2", |i| i.push(stroke(3000)));
+    r.w.push_all().unwrap(); // the third is made from the second
+    r.server_write("made2", "from elsewhere");
+    r.sync();
+    assert!(wrote(&r, "made2"));
+    assert_eq!(shown(&r, "s"), ["made2", "made3", "p"], "both are shown");
+
+    // Before anything was sent: ours becomes a page beside it.
+    let mut r = lecture("date-before");
+    r.server_write("made1", "from elsewhere");
+    write_on(&mut r, "made1", 2000);
+    assert!(wrote(&r, "made1"));
+    assert_eq!((title(&r, "made1").as_str(), title(&r, "made2").as_str()), ("Lecture", "Lecture (OpenNote)"));
+
+    // Handwriting is a change as well.
+    let mut r = lecture("date-ink");
+    let more = opennote_core::ink::render(&[stroke(100), stroke(7000)]);
+    r.srv.lock().unwrap().ink.insert("made1".into(), more);
+    write_on(&mut r, "made1", 2000);
+    assert_eq!((r.server_ink("made1"), title(&r, "made1").as_str()), (2, "Lecture"));
+
+    // The original of a page that moves, also if an older one was kept today.
+    let mut r = lecture("date-moved");
+    write_on(&mut r, "made1", 2000);
+    r.w.store.move_page("made2", "s2").unwrap().unwrap();
+    r.server_write("made2", "from elsewhere");
+    r.sync();
+    assert!(wrote(&r, "made2") && shown(&r, "s").contains(&"made2".into()));
+}
+
+/// Text from elsewhere arrives together with ours, while someone goes on
+/// writing by hand. The page that is made next does not have it.
+#[test]
+fn text_that_came_during_a_send_is_not_replaced_away() {
+    let mut r = lecture("date-unmerged");
+    let was = r.doc("made1");
+    let mut d = was.clone();
+    d.items[0].units[0].body = line("typed here");
+    r.w.store.save_local("made1", &was, &d).unwrap();
+    r.w.push_all().unwrap(); // sent, and not yet seen to arrive
+    r.server_write("made1", "from elsewhere");
+    r.draw("made1", |i| i.push(stroke(2000)));
+    r.sync();
+    r.sync();
+    let s = r.srv.lock().unwrap();
+    let (t, h) = (&s.pages["made1"].0, opennote_core::html::parse(&s.pages["made1"].0));
+    assert!(t.contains("from elsewhere") && !h.title.contains("replaced"), "{}", h.title);
+}
+
+/// Someone who writes on while a page is being sent gets no second page.
+#[test]
+fn writing_on_during_a_send_is_not_taken_for_a_change_elsewhere() {
+    let mut r = lecture("date-busy");
+    for k in 0..4 {
+        let id = shown(&r, "s").into_iter().find(|i| i != "p").unwrap();
+        r.draw(&id, |i| i.push(stroke(2000 + k * 1500)));
+        r.w.push_all().unwrap();
+        let id = shown(&r, "s").into_iter().find(|i| i != "p").unwrap();
+        r.draw(&id, |i| i.push(stroke(2700 + k * 1500)));
+        r.w.push_all().unwrap();
+    }
+    r.sync();
+    r.sync();
+    assert_eq!((shown(&r, "s").len(), r.all_ids().len()), (2, 3), "{:?}", r.all_ids());
+    let id = shown(&r, "s").into_iter().find(|i| i != "p").unwrap();
+    assert_eq!((r.server_ink(&id), title(&r, &id).as_str()), (9, "Lecture"));
 }
 
 #[test]

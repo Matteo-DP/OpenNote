@@ -71,6 +71,8 @@ pub struct Pending {
     pub id: String,
     pub section: String,
     pub base: Option<String>,
+    /// What Microsoft had when it was last read. Unlike `base` never merged.
+    pub seen: Option<String>,
     pub local: Option<Doc>,
     pub pushed: Option<Doc>,
     pub pushed_at: i64,
@@ -167,6 +169,8 @@ impl Store {
             "owned TEXT NOT NULL DEFAULT ''",
             "supersedes TEXT NOT NULL DEFAULT ''",
             "replaced_at TEXT NOT NULL DEFAULT ''",
+            // seen: what Microsoft had last, if that is not exactly `base`.
+            "seen TEXT",
             "edited_at INTEGER NOT NULL DEFAULT 0",
             // Addresses for the browser and for the OneNote apps.
             "web TEXT NOT NULL DEFAULT ''",
@@ -622,7 +626,7 @@ impl Store {
 
     pub fn pending(&self) -> Result<Vec<Pending>> {
         let mut st = self.db.prepare_cached(
-            "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at,replaced_at FROM pages
+            "SELECT id,section,base,local,pushed,pushed_at,acked,deleted,sent_over,owned,supersedes,edited_at,replaced_at,COALESCE(seen,base) FROM pages
              WHERE (local IS NOT NULL OR pushed IS NOT NULL OR deleted=1) AND retry_at<=?1
              AND section NOT LIKE 'local:%' AND id NOT LIKE 'own:%'
              AND id NOT IN (SELECT supersedes FROM pages WHERE supersedes<>'') ORDER BY pk",
@@ -643,6 +647,7 @@ impl Store {
                     supersedes: r.get(10)?,
                     edited_at: r.get(11)?,
                     replaced_at: r.get(12)?,
+                    seen: r.get(13)?,
                 },
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, Option<String>>(4)?,
@@ -682,7 +687,7 @@ impl Store {
         let tx = self.tx()?;
         let n = tx
             .prepare_cached(
-                "UPDATE pages SET base=?2,fetched=?3,error='' WHERE id=?1 AND local IS NULL AND pushed IS NULL",
+                "UPDATE pages SET base=?2,seen=NULL,fetched=?3,error='' WHERE id=?1 AND local IS NULL AND pushed IS NULL",
             )?
             .execute(params![id, html, modified])?;
         if n == 0 {
@@ -734,17 +739,17 @@ impl Store {
         let Some(pushed) = pushed else { return Ok(()) };
         let sent: Doc = serde_json::from_str(&pushed)?;
         let local: Option<Doc> = local.map(|l| serde_json::from_str(&l)).transpose()?;
-        let (base, local) = match local.filter(|l| *l != sent) {
-            None => (html.to_string(), None),
+        let (base, seen, local) = match local.filter(|l| *l != sent) {
+            None => (html.to_string(), None, None),
             Some(l) => {
                 let (b, l) = merge::rebase(&sent, &l, &fresh);
-                (json(&b)?, Some(l))
+                (json(&b)?, Some(html), Some(l))
             }
         };
         tx.execute(
-            "UPDATE pages SET base=?2,local=?3,pushed=NULL,sent_over=NULL,acked=0,fetched=modified,retry_at=0,error=''
+            "UPDATE pages SET base=?2,seen=?4,local=?3,pushed=NULL,sent_over=NULL,acked=0,fetched=modified,retry_at=0,error=''
              WHERE id=?1",
-            params![id, base, local.as_ref().map(json).transpose()?],
+            params![id, base, local.as_ref().map(json).transpose()?, seen],
         )?;
         Self::index(&tx, id, local.as_ref().unwrap_or(&fresh))?;
         Ok(tx.commit()?)
@@ -865,6 +870,13 @@ impl Store {
         self.set_supersedes(&new, id, &stamp)?;
         self.db.execute("DELETE FROM search WHERE rowid=(SELECT pk FROM pages WHERE id=?1)", [id])?;
         Ok(Some(new))
+    }
+
+    /// What Microsoft had when a page was last read.
+    pub(crate) fn seen(&self, id: &str) -> Result<Option<String>> {
+        let r =
+            self.db.prepare_cached("SELECT COALESCE(seen,base) FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0));
+        Ok(r.optional()?.flatten())
     }
 
     /// The timestamp of a page that OpenNote wrote, to see if it changed since.

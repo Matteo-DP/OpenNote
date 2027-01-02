@@ -917,3 +917,21 @@ fn our_own_server_cannot_delete_at_microsoft() {
     r.sync();
     assert!(r.srv.lock().unwrap().pages.contains_key("p"));
 }
+
+#[test]
+fn an_opened_page_is_read_again_even_if_its_date_did_not_change() {
+    use opennote_core::sync::Cmd;
+    let r = rig("reopen", BODY);
+    r.srv.lock().unwrap().stuck_dates = true;
+    r.server_write("p", "from elsewhere");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let client = Client::with_urls("x", Tokens::file_only(r.dir.clone()), &format!("{}/v1.0", r.url), &r.url);
+    let notify = std::sync::Arc::new(move |e| drop(tx.send(e)));
+    let e = opennote_core::sync::Engine::start(client, &r.w.store, r.dir.join("cache"), notify).unwrap();
+    e.send(Cmd::Open("p".into()));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !r.texts("p").iter().any(|t| t.contains("from elsewhere")) {
+        assert!(std::time::Instant::now() < end, "the change is not here");
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(50));
+    }
+}

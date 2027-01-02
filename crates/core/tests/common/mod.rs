@@ -49,6 +49,9 @@ pub struct Server {
     /// Earlier states of each page. As in OneNote they belong to the page, and
     /// go with it. The interface does not show them.
     pub history: HashMap<String, Vec<String>>,
+    /// Dates of pages stay as they are when a page changes, as seen on the
+    /// service on 2027-01-02.
+    pub stuck_dates: bool,
     /// Refuse updates of pages, or accept them and do nothing.
     pub refuse_patch: bool,
     pub ignore_patch: bool,
@@ -59,6 +62,9 @@ pub struct Server {
 
 impl Server {
     /// Give elements without an id a fresh one, as the service does.
+    fn date(&self, n: u32) -> String {
+        if self.stuck_dates { "1".into() } else { n.to_string() }
+    }
     pub fn with_ids(&mut self, s: &str) -> String {
         let mut out = String::new();
         let mut rest = s;
@@ -190,7 +196,7 @@ impl Server {
                     .filter(|(id, _)| self.homes.get(*id).map_or("s", |h| h) == *sec)
                     .map(|(id, p)| {
                         serde_json::json!({"links": {"oneNoteWebUrl": {"href": format!("https://web/{id}")}}, "id": id, "createdDateTime": "2026-01-02T03:04:05Z", "title": html::parse(&p.0).title, "level": 0, "order": 0,
-                                           "lastModifiedDateTime": p.1.to_string()})
+                                           "lastModifiedDateTime": self.date(p.1)})
                     })
                     .collect();
                 let v: Vec<serde_json::Value> = v;
@@ -224,7 +230,7 @@ impl Server {
                 None => (404, "{}".into()),
             },
             ("GET", ["pages", id, ..]) => match self.pages.get(*id) {
-                Some(p) => (200, serde_json::json!({"id": id, "lastModifiedDateTime": p.1.to_string()}).to_string()),
+                Some(p) => (200, serde_json::json!({"id": id, "lastModifiedDateTime": self.date(p.1)}).to_string()),
                 None => (404, "{}".into()),
             },
             ("PATCH", ["pages", id, "content"]) => {
