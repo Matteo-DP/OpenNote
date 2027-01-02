@@ -87,6 +87,7 @@ fn the_service_does_what_opennote_relies_on() {
         println!("...  {name}");
         let start = Instant::now();
         let r = check(&mut p);
+        p.start_over();
         failed += r.is_err() as u32;
         let (word, why) = r.map_or_else(|e| ("FAIL", format!(": {e}")), |_| ("ok  ", String::new()));
         println!("{word} {name} ({} s){why}", start.elapsed().as_secs());

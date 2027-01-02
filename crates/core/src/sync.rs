@@ -643,6 +643,10 @@ impl Worker {
         let fresh_html = self.client.content(Priority::Interactive, id)?;
         let fresh = html::parse(&fresh_html);
         let ops = merge::plan(&base, &local, &fresh);
+        log::write(Level::Info, || {
+            let all: Vec<_> = ops.iter().map(|o| format!("{} {}", o.action, o.target)).collect();
+            format!("page {id}: {} changes: {}", ops.len(), all.join(", "))
+        });
         // Once the server differs from the pre-update copy, we have landed.
         self.store.mark_pushed(id, Some(&fresh_html), &local)?;
         if ops.is_empty() {

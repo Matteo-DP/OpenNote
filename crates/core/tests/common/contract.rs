@@ -186,6 +186,12 @@ impl Place {
         self.find(&self.section, title)
     }
 
+    /// Forget all pages here, so that one that is stuck fails only its own check.
+    #[allow(dead_code)] // the imitation is a new one for every check
+    pub fn start_over(&self) {
+        self.sql("DELETE FROM pages; DELETE FROM kept; DELETE FROM search").unwrap();
+    }
+
     fn sql(&self, what: &str) -> Check {
         rusqlite::Connection::open(&self.db).and_then(|c| c.execute_batch(what)).map_err(|e| e.to_string())
     }
