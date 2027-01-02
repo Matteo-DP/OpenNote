@@ -394,7 +394,8 @@ fn the_original_stays_until_its_copy_is_complete() {
     let stamp = r.srv.lock().unwrap().pages["made1"].1.to_string();
     let sent = serde_json::to_string(&r.doc("made2")).unwrap();
     r.sql(&format!(
-        "UPDATE pages SET supersedes='made1',replaced_at='{stamp}',pushed='{sent}',acked=1 WHERE id='made2'"
+        "UPDATE pages SET supersedes='made1',replaced_at='{stamp}',pushed='{sent}',acked=1,
+         seen=(SELECT seen FROM pages WHERE supersedes='made1') WHERE id='made2'"
     ));
     r.fault(On::NewPage, Fault::Status(403));
     r.sync();

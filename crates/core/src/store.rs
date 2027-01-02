@@ -873,6 +873,7 @@ impl Store {
     }
 
     /// What Microsoft had when a page was last read.
+    #[cfg(feature = "desktop")]
     pub(crate) fn seen(&self, id: &str) -> Result<Option<String>> {
         let r =
             self.db.prepare_cached("SELECT COALESCE(seen,base) FROM pages WHERE id=?1")?.query_row([id], |r| r.get(0));
