@@ -1,5 +1,5 @@
 //! What the imitation answers to each request.
-use super::{Server, multipart::parts};
+use super::{Fault, On, Server, multipart::parts};
 use opennote_core::html;
 use serde_json::{Value, json};
 
@@ -18,6 +18,21 @@ fn gone() -> Answer {
     (404, "{}".into())
 }
 
+/// What a fault can be asked for.
+fn kind(method: &str, at: &[&str], query: &str) -> On {
+    match (method, at) {
+        ("POST", ["sections", _, "pages"]) => On::NewPage,
+        ("POST", _) => On::NewNode,
+        ("PATCH", _) => On::Update,
+        ("DELETE", _) => On::Delete,
+        (_, ["pages", id, "content"]) => On::Read(id.to_string()),
+        (_, ["pages", ..]) => On::Date,
+        (_, ["resources", ..]) => On::File,
+        _ if query.contains("links") => On::ListWithLinks,
+        _ => On::List,
+    }
+}
+
 impl Server {
     /// `host` is where the request came in, for addresses in answers.
     pub fn handle(&mut self, method: &str, host: &str, path: &str, body: &str) -> Answer {
@@ -27,36 +42,34 @@ impl Server {
             return error(413, "too large");
         }
         if path.ends_with("/token") {
-            return self.sign_in();
-        }
-        if let Some(f) = self.fail_once.take().or(self.fail) {
-            return error(f, "nope");
+            self.tokens += 1;
+            return match self.faults.hit(&On::SignIn) {
+                Some(Fault::Status(s)) => (s, json!({"error": "invalid_grant"}).to_string()),
+                _ => ok(json!({"access_token": "SECRET-access", "expires_in": 3600})),
+            };
         }
         let path = path.split_once("/me/onenote/").unwrap().1;
+        let (at, query) = path.split_once('?').unwrap_or((path, ""));
+        let parts: Vec<_> = at.split('/').collect();
+        let fault = self.faults.hit(&kind(method, &parts, query));
+        if let Some(Fault::Status(s)) = fault {
+            return error(s, "nope");
+        }
         if path.matches("$expand").count() > 2 {
             return error(400, "The result of parsing $expand was too deep");
         }
-        let (at, query) = path.split_once('?').unwrap_or((path, ""));
-        match (method, &at.split('/').collect::<Vec<_>>()[..]) {
+        match (method, &parts[..]) {
             ("GET", ["notebooks"]) => self.notebooks(),
             ("GET", ["sectionGroups", group, "sectionGroups"]) => Self::groups_in(group),
             ("POST", ["notebooks" | "sectionGroups", ..]) => self.make_node(at, body),
             ("GET", ["sections", section, "pages"]) => self.list(host, path, section, query),
-            ("POST", ["sections", section, "pages"]) => self.make_page(host, section, body),
+            ("POST", ["sections", section, "pages"]) => self.make_page(host, section, body, fault),
             ("GET", ["pages", id]) => self.date(id),
-            ("GET", ["pages", id, "content"]) => self.content(id),
-            ("PATCH", ["pages", id, "content"]) => self.update(host, id, body),
+            ("GET", ["pages", id, "content"]) => self.content(id, fault),
+            ("PATCH", ["pages", id, "content"]) => self.update(host, id, body, fault),
             ("DELETE", ["pages", id]) => self.delete(id),
             ("GET", ["resources", id, ..]) => self.resource(id),
             _ => panic!("the imitation does not know {method} {path}"),
-        }
-    }
-
-    fn sign_in(&mut self) -> Answer {
-        self.tokens += 1;
-        match self.revoked {
-            true => (400, json!({"error": "invalid_grant"}).to_string()),
-            false => ok(json!({"access_token": "SECRET-access", "expires_in": 3600})),
         }
     }
 
@@ -93,9 +106,6 @@ impl Server {
     }
 
     fn make_node(&mut self, at: &str, body: &str) -> Answer {
-        if self.refuse_nodes {
-            return error(403, "no sections");
-        }
         let name = serde_json::from_str::<Value>(body).unwrap()["displayName"].as_str().unwrap().to_string();
         let new = (at.to_string(), name.clone());
         if self.nodes.contains(&new) {
@@ -111,9 +121,6 @@ impl Server {
     // ---- pages ----
 
     fn list(&self, host: &str, path: &str, section: &str, query: &str) -> Answer {
-        if self.no_links && query.contains("links") {
-            return (400, "{}".into());
-        }
         let here = self.pages.iter().filter(|(id, _)| self.homes.get(*id).map_or("s", |h| h) == section);
         let all: Vec<_> = here
             .map(|(id, p)| {
@@ -140,13 +147,10 @@ impl Server {
         ok(json!({"id": id, "lastModifiedDateTime": p.1.to_string()}))
     }
 
-    fn content(&mut self, id: &str) -> Answer {
-        if self.locked.as_deref() == Some(id) {
-            return error(403, "locked");
-        }
+    fn content(&mut self, id: &str, fault: Option<Fault>) -> Answer {
         let Some(p) = self.pages.get_mut(id) else { return gone() };
         let html = p.0.clone();
-        if self.edited_after_read.take_if(|e| e == id).is_some() {
+        if fault == Some(Fault::EditedAfter) {
             *p = (p.0.replace("</title>", " edited</title>"), p.1 + 1);
         }
         let Some(ink) = self.ink.get(id) else { return (200, html) };
@@ -161,25 +165,24 @@ impl Server {
         url
     }
 
-    fn update(&mut self, host: &str, id: &str, body: &str) -> Answer {
-        if self.refuse_patch {
-            return error(403, "no updates");
-        }
-        if self.ignore_patch {
-            return (204, String::new());
-        }
+    fn update(&mut self, host: &str, id: &str, body: &str, fault: Option<Fault>) -> Answer {
+        let most = match fault {
+            Some(Fault::Ignored) => return (204, String::new()),
+            Some(Fault::Files(n)) => n,
+            _ => usize::MAX,
+        };
         if !self.pages.contains_key(id) {
             return gone();
         }
         let parts = parts(body);
         let mut json = parts.first().map_or(body, |p| p.1).to_string();
-        for (name, data) in parts.iter().skip(1).take(self.most_parts.unwrap_or(usize::MAX)) {
+        for (name, data) in parts.iter().skip(1).take(most) {
             self.made += 1;
             let url = self.keep(host, format!("{id}-x{}", self.made), data);
             json = json.replace(&format!("name:{name}"), &url);
         }
         let mut ops: Vec<Value> = serde_json::from_str(&json).unwrap();
-        if self.most_parts.is_some() {
+        if most < usize::MAX {
             // What it did not take changes nothing.
             ops.retain(|o| !o["content"].as_str().unwrap().contains("name:"));
         }
@@ -187,10 +190,7 @@ impl Server {
         (204, String::new())
     }
 
-    fn make_page(&mut self, host: &str, section: &str, body: &str) -> Answer {
-        if self.fail_new {
-            return error(403, "no pages");
-        }
+    fn make_page(&mut self, host: &str, section: &str, body: &str, fault: Option<Fault>) -> Answer {
         self.made += 1;
         let id = format!("made{}", self.made);
         self.homes.insert(id.clone(), section.into());
@@ -200,7 +200,7 @@ impl Server {
             if let Some(n) = name.strip_prefix("part") {
                 let url = self.keep(host, format!("{id}-{n}"), data);
                 html = html.replace(&format!("name:{name}\""), &format!("{url}\""));
-            } else if *name == "presentation-onenote-inkml" && !self.drop_ink {
+            } else if *name == "presentation-onenote-inkml" && fault != Some(Fault::NoInk) {
                 self.ink.insert(id.clone(), data.to_string());
             }
         }

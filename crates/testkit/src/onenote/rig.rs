@@ -1,5 +1,5 @@
 //! A store with notes, and a worker that syncs it with the imitation.
-use super::{Server, http};
+use super::{Fault, On, Server, http};
 use crate::fixture::{self, Folder};
 use opennote_core::{
     auth::Tokens,
@@ -54,6 +54,17 @@ pub fn rig(name: &str, body: &str) -> Rig {
 }
 
 impl Rig {
+    /// From now on this goes wrong, until `mend`.
+    pub fn fault(&self, on: On, what: Fault) {
+        self.srv.lock().unwrap().faults.add(on, what, false);
+    }
+    pub fn fault_once(&self, on: On, what: Fault) {
+        self.srv.lock().unwrap().faults.add(on, what, true);
+    }
+    pub fn mend(&self) {
+        self.srv.lock().unwrap().faults.clear();
+    }
+
     /// Another sign-in with the same account.
     pub fn client(&self) -> Client {
         client(&self.url, &self.dir)

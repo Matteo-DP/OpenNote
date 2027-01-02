@@ -1,42 +1,33 @@
 //! What the imitation remembers, and how an update changes a page.
+use super::faults::Faults;
 use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct Server {
+    /// What a test wants to go wrong.
+    pub faults: Faults,
     pub pages: HashMap<String, (String, u32)>, // html, version
-    pub next_id: u32,
-    pub patches: Vec<serde_json::Value>,
-    pub fail: Option<u16>,
-    pub fail_once: Option<u16>,
-    pub revoked: bool,
-    pub tokens: usize,
-    pub paged: bool,
-    pub requests: usize,
     pub ink: HashMap<String, String>,
     pub files: HashMap<String, String>,
-    pub file_reads: usize,
-    pub drop_ink: bool,
-    /// Data parts it takes in one update, if limited; ignores the others.
-    pub most_parts: Option<usize>,
-    pub largest: usize,
-    pub made: usize,
     /// Sections of pages outside "s".
     pub homes: HashMap<String, String>,
+    /// Notebooks, groups and sections that were made: where, and the name.
     pub nodes: Vec<(String, String)>,
-    pub no_links: bool,
-    /// A page whose content it does not hand out.
-    pub locked: Option<String>,
-    /// A page that someone else edits right after it was read.
-    pub edited_after_read: Option<String>,
     /// Earlier states of each page. As in OneNote they belong to the page, and
     /// go with it. The interface does not show them.
     pub history: HashMap<String, Vec<String>>,
-    /// Refuse updates of pages, or accept them and do nothing.
-    pub refuse_patch: bool,
-    pub ignore_patch: bool,
-    /// Refuse new pages, and new notebooks and sections.
-    pub fail_new: bool,
-    pub refuse_nodes: bool,
+    /// Lists of pages come in two parts.
+    pub paged: bool,
+
+    // What was asked of it.
+    pub requests: usize,
+    pub tokens: usize,
+    pub file_reads: usize,
+    pub largest: usize,
+    pub patches: Vec<serde_json::Value>,
+
+    pub(super) made: usize,
+    next_id: u32,
 }
 
 impl Server {

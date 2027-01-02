@@ -160,10 +160,10 @@ fn a_replaced_page_that_someone_uses_is_never_deleted() {
     // While it gets its title: the change is not taken for our own.
     let mut r = lecture("kept-used2");
     r.draw("made1", |i| i.push(stroke(2000)));
-    r.srv.lock().unwrap().refuse_patch = true;
+    r.fault(On::Update, Fault::Status(403));
     r.sync();
     assert!(!is_marked(&title(&r, "made1")) && shown(&r, "s") == ["made2", "p"]);
-    r.srv.lock().unwrap().refuse_patch = false;
+    r.mend();
     r.server_write("made1", "written elsewhere");
     r.sql("UPDATE kept SET retry_at=0");
     r.sync();
@@ -187,9 +187,11 @@ fn being_cut_off_never_costs_a_page() {
     for sent in [false, true] {
         let mut r = lecture(&format!("kept-cut{sent}"));
         r.draw("made1", |i| i.push(stroke(2000)));
-        r.srv.lock().unwrap().refuse_patch = !sent;
+        if !sent {
+            r.fault(On::Update, Fault::Status(403));
+        }
         r.sync();
-        r.srv.lock().unwrap().refuse_patch = false;
+        r.mend();
         assert!(r.all_ids().contains(&"made1".into()));
         r.sql("UPDATE kept SET state=0, stamp='', retry_at=0");
         r.sync();
@@ -201,7 +203,7 @@ fn being_cut_off_never_costs_a_page() {
 
     // The title never arrives: after a day it is a page like any other.
     let mut r = lecture("kept-unnamed");
-    r.srv.lock().unwrap().ignore_patch = true;
+    r.fault(On::Update, Fault::Ignored);
     write_on(&mut r, "made1", 2000);
     r.sql("UPDATE kept SET retry_at=0");
     r.sync();
@@ -226,7 +228,7 @@ fn being_cut_off_never_costs_a_page() {
     let mut r = lecture("kept-offline");
     r.draw("made1", |i| i.push(stroke(2000)));
     for _ in 0..12 {
-        r.srv.lock().unwrap().fail_once = Some(500);
+        r.fault_once(On::Anything, Fault::Status(500));
         let _ = r.w.push_all();
         r.sql("UPDATE pages SET retry_at=0; UPDATE kept SET retry_at=0");
         r.w.push_all().unwrap();
@@ -288,7 +290,7 @@ fn the_original_stays_until_its_copy_is_complete() {
     r.draw("made1", |i| i.push(stroke(2000)));
     r.w.push_all().unwrap(); // the new version is made
     r.w.push_all().unwrap(); // and verified; the copy waits
-    r.srv.lock().unwrap().drop_ink = true;
+    r.fault(On::NewPage, Fault::NoInk);
     r.sync();
     assert_eq!(r.server_ink("made1"), 1);
     assert_eq!(r.w.store.pending_count().unwrap(), 1);
@@ -305,7 +307,7 @@ fn the_original_stays_until_its_copy_is_complete() {
     r.sql(&format!(
         "UPDATE pages SET supersedes='made1',replaced_at='{stamp}',pushed='{sent}',acked=1 WHERE id='made2'"
     ));
-    r.srv.lock().unwrap().fail_new = true;
+    r.fault(On::NewPage, Fault::Status(403));
     r.sync();
     assert!(r.all_ids().contains(&"made1".into()));
 
@@ -324,7 +326,7 @@ fn the_original_stays_until_its_copy_is_complete() {
     // No section can be made: then in its place.
     let mut r = lecture("kept-nosection");
     r.w.sending.apart.store(true, Relaxed);
-    r.srv.lock().unwrap().refuse_nodes = true;
+    r.fault(On::NewNode, Fault::Status(403));
     write_on(&mut r, "made1", 2000);
     assert!(is_marked(&title(&r, "made1")));
     assert_eq!(r.all_ids(), ["made1", "made2", "p"]);

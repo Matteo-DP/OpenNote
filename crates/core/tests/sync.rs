@@ -121,7 +121,7 @@ fn failures_keep_the_edit_and_do_not_hammer() {
     let mut d = prev.clone();
     d.items[0].units[0].body = line("kept");
     r.w.store.save_local("p", &prev, &d).unwrap();
-    r.srv.lock().unwrap().fail = Some(400);
+    r.fault(On::Anything, Fault::Status(400));
     r.w.push_all().unwrap();
     let n = r.srv.lock().unwrap().requests;
     r.w.push_all().unwrap();
@@ -129,7 +129,7 @@ fn failures_keep_the_edit_and_do_not_hammer() {
     assert_eq!(r.texts("p"), ["kept", "two"]);
     // Rate limited: requests stop until the pause is over.
     r.w.store.save_local("p", &prev, &d).unwrap();
-    r.srv.lock().unwrap().fail = Some(429);
+    r.fault(On::Anything, Fault::Status(429));
     assert!(r.w.push_all().is_err());
     let n = r.srv.lock().unwrap().requests;
     assert!(r.w.push_all().is_err());
@@ -180,7 +180,7 @@ fn lost_ink_never_deletes_the_old_page_or_the_local_copy() {
     let id = r.w.store.create_page("s", "Lecture").unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
     r.sync();
-    r.srv.lock().unwrap().drop_ink = true;
+    r.fault(On::NewPage, Fault::NoInk);
     r.draw("made1", |i| i.push(stroke(2000)));
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
@@ -251,9 +251,9 @@ fn an_edit_during_verification_is_kept() {
     let id = r.w.store.create_page("s", "Lecture").unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
     r.w.push_all().unwrap();
-    r.srv.lock().unwrap().edited_after_read = Some("made1".into());
+    r.fault_once(On::Read("made1".into()), Fault::EditedAfter);
     r.sync();
-    assert!(r.srv.lock().unwrap().edited_after_read.is_none());
+    assert!(r.srv.lock().unwrap().faults.is_empty());
     r.draw("made1", |i| i.push(stroke(2000)));
     r.sync();
     assert_eq!(r.server_ids(), ["made1", "made2", "p"]);
@@ -282,10 +282,10 @@ fn long_page_lists_arrive_in_parts() {
 fn an_expired_token_is_renewed_and_a_revoked_one_signs_out() {
     let mut r = rig("token", BODY);
     let before = r.srv.lock().unwrap().tokens;
-    r.srv.lock().unwrap().fail_once = Some(401);
+    r.fault_once(On::Anything, Fault::Status(401));
     r.w.refresh().unwrap();
     assert_eq!(r.srv.lock().unwrap().tokens, before + 1);
-    r.srv.lock().unwrap().revoked = true;
+    r.fault(On::SignIn, Fault::Status(400));
     r.w.client.forget_access();
     assert!(matches!(r.w.refresh(), Err(opennote_core::Error::SignedOut)));
     assert!(!r.dir.join("token").exists());
@@ -487,11 +487,11 @@ fn an_imported_notebook_is_made_on_the_server_with_its_pages() {
 fn a_notebook_the_server_refuses_stays_here_and_says_why() {
     let mut r = rig("import-refused", BODY);
     let i = opennote_core::onenote::import(&mut r.w.store, "", &sample()).unwrap();
-    r.srv.lock().unwrap().fail = Some(403);
+    r.fault(On::Anything, Fault::Status(403));
     let _ = r.w.push_all();
     assert!(r.w.store.errors().unwrap().unwrap().contains("nope"));
     assert!(r.w.store.nodes().unwrap().iter().any(|n| n.id == i.node.id));
-    r.srv.lock().unwrap().fail = None;
+    r.mend();
     let before = r.srv.lock().unwrap().requests;
     let _ = r.w.push_all();
     assert_eq!(r.srv.lock().unwrap().requests, before, "not again at once");
@@ -554,7 +554,7 @@ fn a_long_pdf_is_one_page_that_is_sent_in_steps() {
 #[test]
 fn a_service_that_takes_fewer_pictures_gets_them_in_more_steps() {
     let mut r = rig("fewer", BODY);
-    r.srv.lock().unwrap().most_parts = Some(6);
+    r.fault(On::Update, Fault::Files(6));
     let (_, data) = slides(&mut r, 40, 400);
     for _ in 0..12 {
         r.w.push_all().unwrap();
@@ -571,7 +571,7 @@ fn pictures_that_never_arrive_delete_nothing() {
         r.w.push_all().unwrap();
     }
     assert_eq!(r.server_pictures("made1"), data);
-    r.srv.lock().unwrap().most_parts = Some(0);
+    r.fault(On::Update, Fault::Files(0));
     r.draw("made1", |i| i.push(stroke(9000)));
     for _ in 0..10 {
         r.w.push_all().unwrap();
@@ -600,7 +600,7 @@ fn only_what_the_service_cannot_hold_becomes_two_pages() {
 fn page_addresses_are_read_and_not_required() {
     let r = rig("links", BODY);
     assert_eq!(r.w.store.links("p").unwrap().0, "https://web/p");
-    r.srv.lock().unwrap().no_links = true;
+    r.fault(On::ListWithLinks, Fault::Status(400));
     r.server_edit("one", "1");
     r.w.client.pages(opennote_core::graph::Priority::Interactive, "s").unwrap();
 }
@@ -712,7 +712,7 @@ fn a_page_that_is_too_large_stays_here_and_says_why() {
     let mut r = rig("large", BODY);
     let id = r.w.store.create_page("s", "Big").unwrap();
     r.draw(&id, |i| i.push(stroke(100)));
-    r.srv.lock().unwrap().fail = Some(413);
+    r.fault(On::Anything, Fault::Status(413));
     r.w.push_all().unwrap();
     assert!(r.w.store.errors().unwrap().unwrap().contains("upload limit"));
     assert_eq!(r.doc(&id).ink.len(), 1);
@@ -803,7 +803,7 @@ fn a_onenote_notebook_is_copied_to_our_own() {
     });
     r.w.store.want_copy("n").unwrap();
     // The service has trouble halfway; what was done stays done.
-    r.srv.lock().unwrap().fail_once = Some(500);
+    r.fault_once(On::Anything, Fault::Status(500));
     assert!(r.w.copy_waiting().is_err());
     r.w.copy_waiting().unwrap();
     let made = done.lock().unwrap().remove(0);
@@ -858,7 +858,7 @@ fn a_copy_says_which_pages_are_missing() {
         let mut s = r.srv.lock().unwrap();
         let page = s.pages["p"].clone();
         s.pages.insert("q".into(), page);
-        s.locked = Some("q".into());
+        s.faults.add(On::Read("q".into()), Fault::Status(403), false);
     }
     let done = Arc::new(Mutex::new(vec![]));
     let d = done.clone();

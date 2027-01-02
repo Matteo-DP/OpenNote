@@ -35,9 +35,11 @@ Tests never use the network, the system keyring or your notes. The one exception
 |---|---|
 | A folder that goes away, strokes, lines, an edit as the editor makes it | `fixture` |
 | A store that syncs with an imitation of OneNote | `onenote::rig(name, BODY)`; `r.w` is the worker, `r.srv` the imitation |
+| Something that goes wrong there, once or until `r.mend()` | `r.fault(On::Update, Fault::Status(500))`, `r.fault_once(…)` |
 | A behaviour of OneNote that OpenNote relies on | a function in `contract.rs`, and a line in `CHECKS` |
 
 The imitation is in `onenote/`: `state.rs` is what it remembers, `routes.rs` what it answers, `http.rs` the web server.
+A new kind of trouble is a value in `faults.rs` and the route that it changes.
 What it does was seen on the real service. Do not make it do what you only expect.
 
 ## Tests on Microsoft's service
