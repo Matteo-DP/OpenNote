@@ -5,7 +5,7 @@
 - A OneNote page is read again before it is replaced or deleted. Microsoft's date of the last change can stay the same when a
   page changes, so a change from another device could be lost.
 - Opening a OneNote page checks for changes, even if its date is the same.
-- `OPENNOTE_LOG=error`, `info` or `debug` shows what the sync with OneNote does, without tokens, ids or text from notes.
+- `OPENNOTE_LOG=error`, `info` or `debug` shows what the sync with OneNote and with our own server does, without tokens, ids or text from notes.
 - A OneNote page that is replaced, as every change to handwriting does, is no longer lost with its version history. The first
   of each day stays in OneNote for 30 days. **File › OneNote pages…** shows these pages, in grey, or has them copied to a
   section named "Replaced".

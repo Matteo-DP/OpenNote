@@ -1,7 +1,6 @@
 //! Sync engine. Two worker threads share one client and one request budget:
 //! one serves the user (open, send, images), one keeps the store up to date.
 pub use crate::event::{Event, Notify};
-use crate::log::{self, Level};
 use crate::{
     Error, Result,
     auth::Tokens,
@@ -9,6 +8,7 @@ use crate::{
     fetch::{self, Queue},
     graph::{Client, Priority},
     html, ink, merge,
+    observe::Level,
     onenote::good_name,
     split,
     store::{Kept, LOCAL, NAMED, Node, NodeKind, Pending, REPLACED, Store, TO_NAME, local_id, now, parse_base},
@@ -257,7 +257,7 @@ impl Worker {
             Some(_) if date.is_empty() || stamp != date => format!("its date is {stamp} instead of {date}"),
             Some(_) => return Ok(Look::Same(html)),
         };
-        log::write(Level::Info, || format!("page {id} is left alone, {why}"));
+        self.client.observers.note(Level::Info, || format!("page {id} is left alone, {why}"));
         Ok(Look::Changed)
     }
 
@@ -472,7 +472,7 @@ impl Worker {
             }
         }
         let html = html::render_page_from(d, created, &|k| !now[k]);
-        log::write(Level::Info, || {
+        self.client.observers.note(Level::Info, || {
             let (words, n) = (d.words().len(), now.iter().filter(|n| **n).count());
             format!("new page: {} strokes, {words} words, {n} of {} files and pictures", ink.len(), now.len())
         });
@@ -637,7 +637,7 @@ impl Worker {
             let id = p.id.clone();
             match self.push(p) {
                 Err(Error::Http(code, m)) => {
-                    log::write(Level::Error, || format!("page {id} waits after error {code}: {m}"));
+                    self.client.observers.note(Level::Error, || format!("page {id} waits after error {code}: {m}"));
                     self.store.unmark_pushed(&id)?;
                     // A page that is too large will not shrink by itself.
                     self.store.defer(&id, if code == 413 { 3600 } else { 300 }, &m)?;
@@ -712,7 +712,7 @@ impl Worker {
             self.store.set_owned(id, "")?;
         }
         let ops = merge::plan(&base, &local, &fresh);
-        log::write(Level::Info, || {
+        self.client.observers.note(Level::Info, || {
             let all: Vec<_> = ops.iter().map(|o| format!("{} {}", o.action, o.target)).collect();
             format!("page {id}: {} changes: {}", ops.len(), all.join(", "))
         });
@@ -948,7 +948,7 @@ impl Worker {
         let (stamp, html) = match read {
             // A page that was just created may not be readable yet.
             Err(Error::Http(404, _)) if p.acked && now() - p.pushed_at < 120 => {
-                log::write(Level::Info, || format!("page {} cannot be read yet", p.id));
+                self.client.observers.note(Level::Info, || format!("page {} cannot be read yet", p.id));
                 return self.store.defer(&p.id, 5, "");
             }
             r => r?,
@@ -971,7 +971,9 @@ impl Worker {
                 || got.words() != sent.words()
                 || got.attachments().len() != sent.attachments().len()
             {
-                log::write(Level::Info, || format!("page {} after {age} s: {}", p.id, compare(sent, &got)));
+                self.client
+                    .observers
+                    .note(Level::Info, || format!("page {} after {age} s: {}", p.id, compare(sent, &got)));
                 return if age < 300 {
                     self.store.defer(&p.id, (age / 2).clamp(3, 60), "")
                 } else {
@@ -999,7 +1001,7 @@ impl Worker {
         } else if landed && !p.owned.is_empty() {
             self.store.set_owned(&p.id, &stamp)?;
         }
-        log::write(Level::Info, || {
+        self.client.observers.note(Level::Info, || {
             let what = if landed { "complete" } else { "the change does not show yet" };
             format!("page {} after {age} s: {what}, date {stamp}", p.id)
         });

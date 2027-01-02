@@ -3,8 +3,8 @@ use crate::{
     Error, Result,
     auth::{self, Tokens},
     ink::{self, Stroke},
-    log::{self, Level},
     merge::Op,
+    observe::{Level, Observers, ShownAs},
     store::{Node, NodeKind, PageMeta},
 };
 use serde::Deserialize;
@@ -63,6 +63,7 @@ struct Token {
 }
 
 pub struct Client {
+    pub observers: Observers,
     http: ureq::Agent,
     base: String,
     authority: String,
@@ -174,7 +175,9 @@ impl Client {
     }
 
     pub fn with_urls(client_id: &str, tokens: Tokens, base: &str, authority: &str) -> Client {
+        let observers = Observers::log();
         let http = ureq::Agent::config_builder()
+            .middleware(observers.clone())
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_global(Some(Duration::from_secs(90)))
@@ -182,6 +185,7 @@ impl Client {
             .build()
             .into();
         Client {
+            observers,
             http,
             base: base.into(),
             authority: authority.into(),
@@ -220,18 +224,18 @@ impl Client {
         let mut r = self
             .http
             .post(format!("{}/token", self.authority))
+            // Nothing of what is sent or answered here, apart from the kind of error.
+            .extension(ShownAs(format!("(sign-in, {})", form[0].1)))
             .send_form(f)
             .map_err(|e| Error::Offline(e.to_string()))?;
         let status = r.status().as_u16();
-        // Nothing of what is sent or answered here, apart from the kind of error.
-        log::write(Level::Debug, || format!("POST (sign-in, {}) -> {status}", form[0].1));
         let body = r.body_mut().read_to_string().map_err(|e| Error::Offline(e.to_string()))?;
         if status >= 500 || status == 429 {
             return Err(Error::Offline(format!("sign-in service returned {status}")));
         }
         let r: Reply = serde_json::from_str(&body)?;
         if let Some(e) = &r.error {
-            log::write(Level::Error, || format!("sign-in refused: {e}"));
+            self.observers.note(Level::Error, || format!("sign-in refused: {e}"));
         }
         match (r.access_token, r.error.as_deref()) {
             (Some(a), _) => {
@@ -312,7 +316,7 @@ impl Client {
                         } else {
                             "our own limit on requests"
                         };
-                        log::write(Level::Info, || {
+                        self.observers.note(Level::Info, || {
                             format!(
                                 "{method} {path} not sent: {why}, {} s left, {} requests this hour",
                                 d.as_secs(),
@@ -324,16 +328,7 @@ impl Client {
                 }
             }
             let auth = self.bearer()?;
-            let start = Instant::now();
-            let mut r = send(&self.http, &auth).map_err(|e| {
-                log::write(Level::Error, || format!("{method} {path} -> no answer: {e}"));
-                Error::Offline(e.to_string())
-            })?;
-            log::write(Level::Debug, || {
-                let head = |n: &str| r.headers().get(n).and_then(|h| h.to_str().ok()).unwrap_or("-").to_string();
-                let (size, took) = (head("content-length"), start.elapsed().as_secs_f32());
-                format!("{method} {path} -> {} in {took:.2} s, {size} bytes", r.status().as_u16())
-            });
+            let mut r = send(&self.http, &auth).map_err(|e| Error::Offline(e.to_string()))?;
             match r.status().as_u16() {
                 200..=299 => {
                     self.budget.lock().unwrap().backoff = 0;
@@ -354,15 +349,14 @@ impl Client {
                     drop(b);
                     let status = r.status().as_u16();
                     let (_, code) = reason(&r.body_mut().read_to_string().unwrap_or_default());
-                    log::write(Level::Error, || {
-                        format!("{method} {path} -> {status} {code}: pause of {secs} s, after {n} requests this hour")
-                    });
+                    let why = format!("{status} {code}: pause of {secs} s, after {n} requests this hour");
+                    self.observers.refused(method, path, &why);
                     return Err(Error::Budget);
                 }
                 s => {
                     let body = r.body_mut().read_to_string().unwrap_or_default();
                     let (msg, code) = reason(&body);
-                    log::write(Level::Error, || format!("{method} {path} -> {s} {code}: {msg}"));
+                    self.observers.refused(method, path, &format!("{s} {code}: {msg}"));
                     return Err(if s >= 500 { Error::Offline(format!("{s} {msg}")) } else { Error::Http(s, msg) });
                 }
             }

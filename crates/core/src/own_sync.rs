@@ -6,6 +6,7 @@ use crate::{
     Error, Result,
     event::{Event, Notify},
     fetch,
+    observe::Observers,
     records::Record,
     store::{Store, Touched, files_in},
     wire::{Done, Hello, News, Push, Pushed, Put, VERSION},
@@ -52,6 +53,7 @@ pub fn good_address(s: &str) -> Result<String> {
 
 /// One server, and the right to use it.
 pub struct Link {
+    pub observers: Observers,
     http: ureq::Agent,
     address: String,
     token: String,
@@ -61,7 +63,9 @@ type Answer = std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>
 
 impl Link {
     pub fn new(address: &str, token: &str) -> Result<Link> {
+        let observers = Observers::log();
         let http = ureq::Agent::config_builder()
+            .middleware(observers.clone())
             .http_status_as_error(false)
             // The token goes to this server only.
             .max_redirects(0)
@@ -69,7 +73,7 @@ impl Link {
             .user_agent("opennote")
             .build()
             .into();
-        Ok(Link { http, address: good_address(address)?, token: token.trim().into() })
+        Ok(Link { observers, http, address: good_address(address)?, token: token.trim().into() })
     }
 
     fn url(&self, path: &str) -> String {

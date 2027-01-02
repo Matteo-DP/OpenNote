@@ -7,7 +7,7 @@ use opennote_core::{
     Error,
     auth::{self, Tokens},
     graph::{Client, GRAPH, Priority::Interactive},
-    live, log,
+    live, log, observe,
     store::{Node, NodeKind, Store},
     sync::Worker,
 };
@@ -101,7 +101,7 @@ fn main() {
         clean(p);
         println!("{} requests in the last hour", p.w.client.requests());
     }
-    if done.has_failed() && !log::on(log::Level::Info) {
+    if done.has_failed() && !log::on(observe::Level::Info) {
         println!("For more, run this again with OPENNOTE_LOG=info, or debug for every request");
     }
     // `exit` drops nothing.

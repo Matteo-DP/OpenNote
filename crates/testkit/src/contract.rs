@@ -167,7 +167,7 @@ impl Place {
     fn stuck(&self) -> String {
         let mut out = String::new();
         for id in self.waiting().unwrap_or_default() {
-            out += &format!("\n       page {}: ", opennote_core::log::safe(&id));
+            out += &format!("\n       page {}: ", opennote_core::observe::safe(&id));
             if id.starts_with("local:") {
                 out += "was never made on the service";
                 continue;
