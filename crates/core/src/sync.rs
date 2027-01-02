@@ -93,14 +93,11 @@ impl Engine {
         let (back, brx) = channel();
         let ready = Arc::new(AtomicBool::new(true));
         let apart = Arc::new(AtomicBool::new(false));
-        let mk = |store: Store| Worker {
-            client: client.clone(),
-            store,
-            cache: cache.clone(),
-            notify: notify.clone(),
-            signed_in: ready.clone(),
-            ink_quiet: INK_QUIET,
-            sending: Sending { apart: apart.clone(), ..Sending::default() },
+        let mk = |store: Store| {
+            let mut w = Worker::new(client.clone(), store, cache.clone(), notify.clone());
+            w.signed_in = ready.clone();
+            w.sending.apart = apart.clone();
+            w
         };
         let (mut a, mut b) = (mk(store.sibling()?), mk(store.sibling()?));
         let wake = back.clone();
@@ -207,6 +204,18 @@ pub fn compare(sent: &Doc, got: &Doc) -> String {
 }
 
 impl Worker {
+    pub fn new(client: Arc<Client>, store: Store, cache: PathBuf, notify: Notify) -> Worker {
+        Worker {
+            client,
+            store,
+            cache,
+            notify,
+            signed_in: Arc::new(AtomicBool::new(true)),
+            ink_quiet: INK_QUIET,
+            sending: Sending::default(),
+        }
+    }
+
     fn check_live(&self) -> Result<()> {
         if self.signed_in.load(Ordering::Relaxed) { Ok(()) } else { Err(Error::SignedOut) }
     }

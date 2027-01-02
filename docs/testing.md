@@ -5,7 +5,7 @@
 | Subject | Where |
 |---|---|
 | HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
-| Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service (`tests/common/mod.rs`) |
+| Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service (`crates/testkit`) |
 | Replaced pages: kept, renamed, copied, deleted after 30 days, and every way that can be cut off | `crates/core/tests/kept.rs` |
 | What OpenNote relies on at Microsoft | `crates/core/tests/contract.rs` on the imitation, `live.rs` on the real service |
 | Records, places in a list, conflicts, own notebooks in the store | unit tests in `crates/core/src` |
@@ -27,9 +27,22 @@ fills a slide with 6000 strokes and prints how long turning and saving take.
 The PDF tests need `poppler`. The interface tests use GTK's Broadway backend, so `gtk4-broadwayd` must be installed (it is part of GTK 4).
 Tests never use the network, the system keyring or your notes. The one exception is `live.rs`, which runs only when asked.
 
+## The testkit
+
+`crates/testkit` is what tests share, and never part of a program. A test needs few lines of its own:
+
+| To have | Use |
+|---|---|
+| A folder that goes away, strokes, lines, an edit as the editor makes it | `fixture` |
+| A store that syncs with an imitation of OneNote | `onenote::rig(name, BODY)`; `r.w` is the worker, `r.srv` the imitation |
+| A behaviour of OneNote that OpenNote relies on | a function in `contract.rs`, and a line in `CHECKS` |
+
+The imitation is in `onenote/`: `state.rs` is what it remembers, `routes.rs` what it answers, `http.rs` the web server.
+What it does was seen on the real service. Do not make it do what you only expect.
+
 ## Tests on Microsoft's service
 
-The checks in `crates/core/tests/common/contract.rs` run on the imitation with every `scripts/check.sh`, and on the real
+The checks in `crates/testkit/src/contract.rs` run on the imitation with every `scripts/check.sh`, and on the real
 service every Monday (`.github/workflows/live.yml`). If one fails on the service only, the imitation is wrong: teach it
 the same behaviour, then fix the code, and correct `service.md`.
 

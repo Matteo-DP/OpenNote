@@ -1,18 +1,13 @@
 //! Replaced pages stay at Microsoft for a while, with their history.
-mod common;
-use common::*;
 use opennote_core::{auth::Tokens, doc::*, sync::sign_out};
+use opennote_testkit::{fixture::*, onenote::*};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// As the documentation promises, whatever the code says.
 const KEPT_DAYS: i64 = 30;
 
-/// Change what the store remembers, such as to let time pass.
-fn sql(r: &Rig, what: &str) {
-    rusqlite::Connection::open(r.dir.join("db")).unwrap().execute_batch(what).unwrap();
-}
 fn days_pass(r: &Rig, n: i64) {
-    sql(r, &format!("UPDATE kept SET at=at-{n}*86400, day=date(day,'-{n} days')"));
+    r.sql(&format!("UPDATE kept SET at=at-{n}*86400, day=date(day,'-{n} days')"));
 }
 /// A page on the service with one stroke, called made1.
 fn lecture(name: &str) -> Rig {
@@ -87,7 +82,7 @@ fn one_is_kept_each_day_and_for_thirty_days() {
     refresh(&mut r);
     assert_eq!(r.all_ids().len(), 4, "not yet");
     days_pass(&r, 1);
-    sql(&r, "UPDATE kept SET at=at-60");
+    r.sql("UPDATE kept SET at=at-60");
     refresh(&mut r);
     assert_eq!(r.all_ids(), ["made2", "made4", "p"], "the older one is over");
     days_pass(&r, 1);
@@ -141,7 +136,7 @@ fn replaced_pages_stay_out_of_the_way() {
 
     // Signing out forgets which they were. They are pages like any other then.
     let cache = r.dir.join("cache");
-    sign_out(&Tokens::file_only(r.dir.clone()), &cache, &mut r.w.store, None).unwrap();
+    sign_out(&Tokens::file_only(r.dir.to_path_buf()), &cache, &mut r.w.store, None).unwrap();
     std::fs::write(r.dir.join("token"), "refresh").unwrap();
     r.w.refresh().unwrap();
     assert_eq!(shown(&r, "s").len(), 4);
@@ -170,7 +165,7 @@ fn a_replaced_page_that_someone_uses_is_never_deleted() {
     assert!(!is_marked(&title(&r, "made1")) && shown(&r, "s") == ["made2", "p"]);
     r.srv.lock().unwrap().refuse_patch = false;
     r.server_write("made1", "written elsewhere");
-    sql(&r, "UPDATE kept SET retry_at=0");
+    r.sql("UPDATE kept SET retry_at=0");
     r.sync();
     assert_eq!(shown(&r, "s"), ["made1", "made2", "p"]);
     days_pass(&r, KEPT_DAYS + 1);
@@ -196,7 +191,7 @@ fn being_cut_off_never_costs_a_page() {
         r.sync();
         r.srv.lock().unwrap().refuse_patch = false;
         assert!(r.all_ids().contains(&"made1".into()));
-        sql(&r, "UPDATE kept SET state=0, stamp='', retry_at=0");
+        r.sql("UPDATE kept SET state=0, stamp='', retry_at=0");
         r.sync();
         r.sync();
         assert!(!sent || title(&r, "made1").matches("replaced").count() == 1, "one title, not two");
@@ -208,11 +203,11 @@ fn being_cut_off_never_costs_a_page() {
     let mut r = lecture("kept-unnamed");
     r.srv.lock().unwrap().ignore_patch = true;
     write_on(&mut r, "made1", 2000);
-    sql(&r, "UPDATE kept SET retry_at=0");
+    r.sql("UPDATE kept SET retry_at=0");
     r.sync();
     assert!(r.w.store.is_kept("made1").unwrap());
     days_pass(&r, 2);
-    sql(&r, "UPDATE kept SET retry_at=0");
+    r.sql("UPDATE kept SET retry_at=0");
     r.sync();
     assert_eq!(shown(&r, "s"), ["made1", "made2", "p"]);
     days_pass(&r, KEPT_DAYS);
@@ -222,7 +217,7 @@ fn being_cut_off_never_costs_a_page() {
     // Without a date nothing is deleted, however old.
     let mut r = lecture("kept-undated");
     write_on(&mut r, "made1", 2000);
-    sql(&r, "UPDATE kept SET stamp=''");
+    r.sql("UPDATE kept SET stamp=''");
     days_pass(&r, KEPT_DAYS + 1);
     refresh(&mut r);
     assert_eq!(r.all_ids().len(), 3);
@@ -233,9 +228,9 @@ fn being_cut_off_never_costs_a_page() {
     for _ in 0..12 {
         r.srv.lock().unwrap().fail_once = Some(500);
         let _ = r.w.push_all();
-        sql(&r, "UPDATE pages SET retry_at=0; UPDATE kept SET retry_at=0");
+        r.sql("UPDATE pages SET retry_at=0; UPDATE kept SET retry_at=0");
         r.w.push_all().unwrap();
-        sql(&r, "UPDATE pages SET retry_at=0; UPDATE kept SET retry_at=0");
+        r.sql("UPDATE pages SET retry_at=0; UPDATE kept SET retry_at=0");
         assert!(r.all_ids().contains(&"made1".into()));
     }
     assert!(is_marked(&title(&r, "made1")));
@@ -276,7 +271,7 @@ fn replaced_pages_can_go_to_a_section_of_their_own() {
     assert_eq!(r.srv.lock().unwrap().nodes.len(), 1);
     assert_eq!(r.w.store.pages_and_kept("node1").unwrap().len(), 2);
     days_pass(&r, KEPT_DAYS);
-    sql(&r, "UPDATE kept SET at=at-60");
+    r.sql("UPDATE kept SET at=at-60");
     refresh(&mut r);
     assert_eq!(r.all_ids().len(), 2, "both are over: {:?}", r.all_ids());
 
@@ -307,10 +302,9 @@ fn the_original_stays_until_its_copy_is_complete() {
     r.w.push_all().unwrap();
     let stamp = r.srv.lock().unwrap().pages["made1"].1.to_string();
     let sent = serde_json::to_string(&r.doc("made2")).unwrap();
-    sql(
-        &r,
-        &format!("UPDATE pages SET supersedes='made1',replaced_at='{stamp}',pushed='{sent}',acked=1 WHERE id='made2'"),
-    );
+    r.sql(&format!(
+        "UPDATE pages SET supersedes='made1',replaced_at='{stamp}',pushed='{sent}',acked=1 WHERE id='made2'"
+    ));
     r.srv.lock().unwrap().fail_new = true;
     r.sync();
     assert!(r.all_ids().contains(&"made1".into()));

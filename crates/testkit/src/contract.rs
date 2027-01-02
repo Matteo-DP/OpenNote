@@ -1,9 +1,9 @@
-//! What OpenNote relies on, as checks that run on the imitation (`contract.rs`)
-//! and on Microsoft's service (`live.rs`). One that passes on the first and
+//! What OpenNote relies on, as checks that run on the imitation (`core/tests/contract.rs`)
+//! and on Microsoft's service (`core/tests/live.rs`). One that passes on the first and
 //! fails on the second shows what the imitation has wrong.
 //!
 //! They write only in the two sections they are given.
-use super::stroke;
+use crate::fixture::{line, stroke};
 use opennote_core::{
     Error,
     doc::*,
@@ -179,7 +179,7 @@ impl Place {
     /// A page on the service with a line of text and this ink.
     fn make(&mut self, title: &str, ink: &[Stroke]) -> Result<String, String> {
         let mut d = Doc::blank(title);
-        d.items[0].units[0].body = super::line("first line");
+        d.items[0].units[0].body = line("first line");
         d.ink = ink.to_vec();
         self.w.store.add_pages(&self.section, &[d]).map_err(|e| e.to_string())?;
         self.send()?;
@@ -187,7 +187,6 @@ impl Place {
     }
 
     /// Forget all pages here, so that one that is stuck fails only its own check.
-    #[allow(dead_code)] // the imitation is a new one for every check
     pub fn start_over(&self) {
         self.sql("DELETE FROM pages; DELETE FROM kept; DELETE FROM search").unwrap();
     }
@@ -257,8 +256,8 @@ fn text(p: &mut Place) -> Check {
     let was = p.ask(|c| c.stamp(&id))?;
     p.edit(&id, |d| {
         d.title = "Text & more".into();
-        d.items[0].units[0].body = super::line("changed line");
-        d.items[0].units.push(Unit { id: "new:1".into(), body: super::line("second line") });
+        d.items[0].units[0].body = line("changed line");
+        d.items[0].units.push(Unit { id: "new:1".into(), body: line("second line") });
     })?;
     p.send()?;
     p.until("the text shows", |p| {
@@ -322,7 +321,7 @@ fn replaced(p: &mut Place) -> Check {
 /// the page, so check all that says that this is still the same page.
 fn history(p: &mut Place) -> Check {
     let old = p.make("History", &[stroke(100), stroke(900)])?;
-    p.edit(&old, |d| d.items[0].units[0].body = super::line("changed line"))?;
+    p.edit(&old, |d| d.items[0].units[0].body = line("changed line"))?;
     p.send()?;
     p.until("the text shows", |p| Ok(has(&p.read(&old)?, "changed line")))?;
     let meta = |p: &Place| -> Result<_, String> {

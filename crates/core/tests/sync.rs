@@ -1,15 +1,12 @@
 //! End-to-end sync against an in-process imitation of the OneNote endpoints.
-mod common;
-use common::*;
 use opennote_core::{
     auth::Tokens,
     doc::*,
-    graph::Client,
-    html,
     ink::{self, Stroke},
     store::{NodeKind, OWN, is_own},
     sync::*,
 };
+use opennote_testkit::{fixture::*, onenote::*};
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -300,7 +297,7 @@ fn signing_out_removes_the_sign_in_and_all_notes() {
     let cache = r.dir.join("cache");
     std::fs::create_dir(&cache).unwrap();
     std::fs::write(cache.join("x"), "picture").unwrap();
-    sign_out(&Tokens::file_only(r.dir.clone()), &cache, &mut r.w.store, None).unwrap();
+    sign_out(&Tokens::file_only(r.dir.to_path_buf()), &cache, &mut r.w.store, None).unwrap();
     assert!(!r.dir.join("token").exists() && !cache.join("x").exists());
     assert!(r.w.store.page("p").unwrap().is_none() && r.w.store.nodes().unwrap().is_empty());
 }
@@ -309,7 +306,7 @@ fn signing_out_removes_the_sign_in_and_all_notes() {
 fn signing_out_keeps_what_was_not_sent() {
     let mut r = rig("signout-unsent", BODY);
     let cache = r.dir.join("cache");
-    let tokens = Tokens::file_only(r.dir.clone());
+    let tokens = Tokens::file_only(r.dir.to_path_buf());
     r.srv.lock().unwrap().files.insert("p-x".into(), "PICTURE".into());
     let img = format!("<p id=\"b\">two</p><img id=\"i\" src=\"{}/v1.0/me/onenote/resources/p-x/$value\" />", r.url);
     r.server_edit("<p id=\"b\">two</p>", &img);
@@ -517,16 +514,6 @@ fn slides(r: &mut Rig, count: usize, bytes: usize) -> (String, Vec<String>) {
     (r.w.store.add_pages("s", &[d]).unwrap().remove(0), data)
 }
 
-impl Rig {
-    /// Data of the pictures on a page of the server, from top to bottom.
-    fn server_pictures(&self, id: &str) -> Vec<String> {
-        let s = self.srv.lock().unwrap();
-        let slides = opennote_core::deck::slides(&html::parse(&s.pages[id].0));
-        let key = |src: &str| src.split("/resources/").nth(1).unwrap().split('/').next().unwrap().to_string();
-        slides.iter().map(|p| s.files[&key(&p.src)].clone()).collect()
-    }
-}
-
 #[test]
 fn a_long_pdf_is_one_page_that_is_sent_in_steps() {
     let mut r = rig("steps", BODY);
@@ -648,7 +635,7 @@ fn engine_downloads_attachments_and_stops_when_dropped() {
     let r = rig("engine", BODY);
     r.srv.lock().unwrap().files.insert("1".into(), "PICTURE".into());
     let (tx, rx) = mpsc::channel();
-    let client = Client::with_urls("id", Tokens::file_only(r.dir.clone()), &format!("{}/v1.0", r.url), &r.url);
+    let client = r.client();
     let cache = r.dir.join("cache");
     let tx = Mutex::new(tx);
     let notify: Notify = Arc::new(move |e| drop(tx.lock().unwrap().send(e)));
@@ -854,7 +841,7 @@ fn a_onenote_notebook_is_copied_to_our_own() {
     assert_eq!((s.patches.len(), s.pages.len(), s.nodes.len()), requests, "nothing of ours was sent");
     drop(s);
     assert_eq!(r.doc(&id), after);
-    let tokens = Tokens::file_only(r.dir.clone());
+    let tokens = Tokens::file_only(r.dir.to_path_buf());
     let cache = r.dir.join("cache");
     sign_out(&tokens, &cache, &mut r.w.store, None).unwrap();
     assert_eq!((r.doc(&id), r.w.store.nodes().unwrap().len()), (after, 5));

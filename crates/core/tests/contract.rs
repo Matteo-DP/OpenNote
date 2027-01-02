@@ -1,6 +1,8 @@
 //! The checks for the real service, on the imitation.
-mod common;
-use common::{BODY, contract::*, rig};
+use opennote_testkit::{
+    contract::*,
+    onenote::{BODY, rig},
+};
 use std::time::Duration;
 
 #[test]

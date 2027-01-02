@@ -1,7 +1,7 @@
 //! Several devices and a real server, over the network of this computer.
 use opennote_core::{
     Error,
-    doc::{Body, Doc, Line, Style, Unit, View, fresh_id},
+    doc::{Body, Doc, Unit, View, fresh_id},
     event::Event,
     ink::Stroke,
     own_sync::{Link, OwnEngine, Worker},
@@ -10,25 +10,13 @@ use opennote_core::{
     wire::Put,
 };
 use opennote_server::db::Db;
+use opennote_testkit::fixture::{self, Folder};
 use std::{
     collections::HashSet,
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
-
-struct Folder(PathBuf);
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn folder(name: &str) -> Folder {
-    let d = std::env::temp_dir().join(format!("opennote-server-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    Folder(d)
-}
 
 struct Server {
     run: Option<tokio::runtime::Runtime>,
@@ -77,11 +65,11 @@ struct Device {
 }
 impl Device {
     fn new(s: &Server, name: &str, test: &str) -> Device {
-        let dir = folder(&format!("{test}-{name}"));
+        let dir = Folder::new(&format!("{test}-{name}"));
         let link = Arc::new(Link::new(&s.url(), &s.device(name)).unwrap());
         let events = Arc::new(Mutex::new(vec![]));
         let e = events.clone();
-        let store = Store::open(&dir.0.join("notes.db")).unwrap();
+        let store = Store::open(&dir.join("notes.db")).unwrap();
         let w = Worker::new(link.clone(), store, Arc::new(move |x| e.lock().unwrap().push(x)));
         Device { w, link, events, _dir: dir }
     }
@@ -93,17 +81,12 @@ impl Device {
         self.w.store.page(id).unwrap().unwrap()
     }
     fn edit(&mut self, id: &str, f: impl FnOnce(&mut Doc)) {
-        let was = self.page(id);
-        let mut d = was.clone();
-        f(&mut d);
-        assert!(self.w.store.save_local(id, &was, &d).unwrap());
+        fixture::edit(&mut self.w.store, id, f);
     }
 }
 
 fn text(t: &str) -> Unit {
-    let mut l = Line::default();
-    l.push(t, Style::default());
-    Unit { id: fresh_id("new:"), body: Body::Text(l) }
+    Unit { id: fresh_id("new:"), body: fixture::line(t) }
 }
 fn stroke(n: i32) -> Stroke {
     let pts = (0..20).map(|i| (n * 40 + i * 10, 3000 + i, 9000)).collect();
@@ -142,8 +125,8 @@ fn agree(a: &mut Device, b: &mut Device) {
 
 #[test]
 fn what_one_writes_the_other_reads() {
-    let dir = folder("basic");
-    let s = Server::start(dir.0.clone());
+    let dir = Folder::new("basic");
+    let s = Server::start(dir.to_path_buf());
     let (mut a, mut b, sec, id) = pair(&s, "basic");
     assert_eq!(b.w.store.pages(&sec).unwrap()[0].title, "Page");
     // On both at once, without a connection.
@@ -191,8 +174,8 @@ fn what_one_writes_the_other_reads() {
 
 #[test]
 fn files_come_before_what_needs_them() {
-    let dir = folder("files");
-    let s = Server::start(dir.0.clone());
+    let dir = Folder::new("files");
+    let s = Server::start(dir.to_path_buf());
     let (mut a, mut b, _, id) = pair(&s, "files");
     let src = a.w.store.keep_file(b"a picture").unwrap();
     let v = View::Image { src: src.clone(), w: 10.0, h: 10.0, alt: String::new() };
@@ -204,20 +187,20 @@ fn files_come_before_what_needs_them() {
     assert_eq!(std::fs::read(&path).unwrap(), b"a picture");
     assert!(b.events.lock().unwrap().contains(&Event::Resource { url: src.clone(), path }));
     // Damaged on the way, or not a file at all.
-    let wrong = dir.0.join("wrong");
+    let wrong = dir.join("wrong");
     std::fs::write(&wrong, b"something else").unwrap();
     let name = "ab".repeat(32);
     assert!(matches!(a.link.send_file(&name, &wrong), Err(Error::Http(400, _))));
     assert!(matches!(a.link.file(&name), Err(Error::Http(404, _))));
     assert!(matches!(a.link.file("..%2f..%2fopennote.db"), Err(Error::Http(404, _))));
-    let left = std::fs::read_dir(dir.0.join("files/ab")).unwrap().count();
+    let left = std::fs::read_dir(dir.join("files/ab")).unwrap().count();
     assert_eq!(left, 0, "no pieces stay behind");
 }
 
 #[test]
 fn files_that_no_page_uses_are_removed_in_the_end() {
-    let dir = folder("sweep");
-    let s = Server::start(dir.0.clone());
+    let dir = Folder::new("sweep");
+    let s = Server::start(dir.to_path_buf());
     let (mut a, mut b, _, id) = pair(&s, "sweep");
     let src = a.w.store.keep_file(b"a picture").unwrap();
     let name = src.trim_start_matches("opennote:").to_string();
@@ -226,8 +209,8 @@ fn files_that_no_page_uses_are_removed_in_the_end() {
     let (first, again) = (unit.clone(), Unit { id: fresh_id("new:"), ..unit });
     a.edit(&id, |d| d.items[0].units.push(first));
     agree(&mut a, &mut b);
-    let there = dir.0.join("files").join(&name[..2]).join(&name);
-    let mut db = Db::open(&dir.0).unwrap();
+    let there = dir.join("files").join(&name[..2]).join(&name);
+    let mut db = Db::open(&dir).unwrap();
     assert_eq!((db.sweep(0).unwrap(), there.exists()), (0, true), "a page uses it");
     a.edit(&id, |d| drop(d.items[0].units.pop()));
     agree(&mut a, &mut b);
@@ -247,8 +230,8 @@ fn files_that_no_page_uses_are_removed_in_the_end() {
 
 #[test]
 fn only_known_devices_get_in() {
-    let dir = folder("tokens");
-    let s = Server::start(dir.0.clone());
+    let dir = Folder::new("tokens");
+    let s = Server::start(dir.to_path_buf());
     let (mut a, ..) = pair(&s, "tokens");
     for bad in ["", "x", &"0".repeat(64)] {
         let l = Link::new(&s.url(), bad).unwrap();
@@ -267,20 +250,20 @@ fn only_known_devices_get_in() {
 
 #[test]
 fn a_backup_can_be_put_back() {
-    let (dir, copy) = (folder("backup"), folder("backup-copy"));
-    let mut s = Server::start(dir.0.clone());
+    let (dir, copy) = (Folder::new("backup"), Folder::new("backup-copy"));
+    let mut s = Server::start(dir.to_path_buf());
     let (mut a, mut b, _, id) = pair(&s, "backup");
     let src = a.w.store.keep_file(b"kept").unwrap();
     let v = View::Image { src, w: 1.0, h: 1.0, alt: String::new() };
     a.edit(&id, |d| d.items[0].units.push(Unit { id: fresh_id("new:"), body: Body::Opaque(v) }));
     a.sync();
-    let db = Db::open(&dir.0).unwrap();
-    assert_eq!((db.backup(&copy.0).unwrap(), db.backup(&copy.0).unwrap()), (1, 0));
+    let db = Db::open(&dir).unwrap();
+    assert_eq!((db.backup(&copy).unwrap(), db.backup(&copy).unwrap()), (1, 0));
     // Written after the backup, and known to both devices.
     a.edit(&id, |d| d.ink.push(stroke(1)));
     agree(&mut a, &mut b);
     s.down();
-    s.dir = copy.0.clone();
+    s.dir = copy.to_path_buf();
     s.up();
     // The connections they had are gone.
     let _ = (a.w.pull(0), b.w.pull(0));
@@ -293,7 +276,7 @@ fn a_backup_can_be_put_back() {
     again(&mut b);
     agree(&mut a, &mut b);
     assert_eq!(a.page(&id).ink.len(), 1);
-    assert!(Db::open(&copy.0).unwrap().since(0).unwrap().records.len() >= 6, "the server has everything again");
+    assert!(Db::open(&copy).unwrap().since(0).unwrap().records.len() >= 6, "the server has everything again");
 }
 
 /// A page as a device would send it.
@@ -305,8 +288,8 @@ const PAGE: &str = r#"{"title":"T","section":"own:s","level":0,"created":""}"#;
 
 #[test]
 fn the_server_takes_only_sound_records() {
-    let dir = folder("sound");
-    let s = Server::start(dir.0.clone());
+    let dir = Folder::new("sound");
+    let s = Server::start(dir.to_path_buf());
     let link = Link::new(&s.url(), &s.device("a")).unwrap();
     let refused = |p: Put| matches!(link.push(vec![p]), Err(Error::Http(400, _)));
     assert!(refused(page_put("1-of-onenote", PAGE)) && refused(page_put("", PAGE)));
@@ -327,8 +310,8 @@ fn the_server_takes_only_sound_records() {
 
 #[test]
 fn one_unreadable_record_does_not_stop_the_rest() {
-    let dir = folder("unread");
-    let s = Server::start(dir.0.clone());
+    let dir = Folder::new("unread");
+    let s = Server::start(dir.to_path_buf());
     let (mut a, mut b, sec, id) = pair(&s, "unread");
     // Perhaps from a newer version: a paragraph of a kind unknown here.
     let was = b.page(&id).items[0].units[0].id.clone();
@@ -369,8 +352,8 @@ fn one_unreadable_record_does_not_stop_the_rest() {
 /// Random edits on two devices, with answers that get lost and a server that
 /// restarts. In the end both have the same, and no writing is lost.
 fn storm(seed: u64) {
-    let dir = folder(&format!("storm{seed}"));
-    let mut s = Server::start(dir.0.clone());
+    let dir = Folder::new(&format!("storm{seed}"));
+    let mut s = Server::start(dir.to_path_buf());
     let (a, b, _, id) = pair(&s, &format!("storm{seed}"));
     let mut both = [a, b];
     let mut state = seed;
@@ -456,8 +439,8 @@ fn nothing_is_lost_in_a_storm() {
 
 #[test]
 fn live() {
-    let dir = folder("live");
-    let mut s = Server::start(dir.0.clone());
+    let dir = Folder::new("live");
+    let mut s = Server::start(dir.to_path_buf());
     let (mut a, b, _, id) = pair(&s, "live");
     let (tell, news) = mpsc::channel();
     let tell = Mutex::new(tell);
@@ -504,13 +487,13 @@ fn live() {
 #[test]
 fn a_new_folder_can_be_opened_twice_at_once() {
     for n in 0..20 {
-        let dir = folder(&format!("twice-{n}"));
+        let dir = Folder::new(&format!("twice-{n}"));
         let start = std::sync::Barrier::new(4);
         std::thread::scope(|s| {
             for _ in 0..4 {
                 s.spawn(|| {
                     start.wait();
-                    Db::open(&dir.0).unwrap();
+                    Db::open(&dir).unwrap();
                 });
             }
         });

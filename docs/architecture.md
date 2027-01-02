@@ -29,6 +29,7 @@ Related: [storage](storage.md), [sync with the OpenNote server](sync.md), [sync 
       event.rs    what the threads tell the interface
       demo.rs     sample notebook and generated data
     crates/server the server for our own notebooks; db.rs is what it stores
+    crates/testkit what tests share, such as an imitation of OneNote
     crates/app    the GTK 4 interface
       editor.rs   one text outline; table.rs is a table in it, with an outline per cell
       ink.rs      the handwriting layer

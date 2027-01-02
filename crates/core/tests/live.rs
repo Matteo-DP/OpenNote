@@ -1,8 +1,6 @@
 //! The checks on Microsoft's service, with a test account. See `docs/testing.md`.
 //!
 //!     OPENNOTE_LIVE_DIR=… cargo test -p opennote-core --test live -- --ignored --nocapture
-mod common;
-use common::contract::*;
 use opennote_core::{
     Error,
     auth::{self, Tokens},
@@ -11,8 +9,9 @@ use opennote_core::{
     store::{Node, NodeKind, Store},
     sync::Worker,
 };
+use opennote_testkit::contract::*;
 use std::{
-    sync::{Arc, atomic::AtomicBool},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -62,16 +61,10 @@ fn the_service_does_what_opennote_relies_on() {
     std::fs::create_dir_all(&tmp).unwrap();
     let mut store = Store::open(&tmp.join("db")).unwrap();
     store.set_nodes(&nodes).unwrap();
+    let mut w = Worker::new(Arc::new(client), store, tmp.clone(), Arc::new(|_| {}));
+    w.ink_quiet = 0;
     let mut p = Place {
-        w: Worker {
-            client: Arc::new(client),
-            store,
-            cache: tmp.clone(),
-            notify: Arc::new(|_| {}),
-            signed_in: Arc::new(AtomicBool::new(true)),
-            ink_quiet: 0,
-            sending: Default::default(),
-        },
+        w,
         db: tmp.join("db"),
         graph: GRAPH.into(),
         notebook: book.id,
