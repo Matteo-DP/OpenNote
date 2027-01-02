@@ -16,6 +16,9 @@ pub struct Server {
     /// Earlier states of each page. As in OneNote they belong to the page, and
     /// go with it. The interface does not show them.
     pub history: HashMap<String, Vec<String>>,
+    /// Dates of pages stay as they are when a page changes, as seen on the
+    /// service on 2027-01-02.
+    pub stuck_dates: bool,
     /// Lists of pages come in two parts.
     pub paged: bool,
 
@@ -31,6 +34,9 @@ pub struct Server {
 }
 
 impl Server {
+    pub(super) fn date(&self, version: u32) -> String {
+        if self.stuck_dates { "1".into() } else { version.to_string() }
+    }
     /// Give elements without an id a fresh one, as the service does.
     pub fn with_ids(&mut self, s: &str) -> String {
         let mut out = String::new();

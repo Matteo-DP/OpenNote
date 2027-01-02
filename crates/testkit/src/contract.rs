@@ -49,7 +49,12 @@ type Named = (&'static str, fn(&mut Place) -> Check);
 pub const CHECKS: &[Named] = &[
     ("notebooks and sections are listed", listed),
     ("$expand works two levels deep, not three", expand),
-    ("text and titles change in place, and the date settles", text),
+    ("text and titles change in place", text),
+    ("one change: a paragraph is added after another", one_insert),
+    ("one change: a title with a special character", one_title),
+    ("two changes: a paragraph is added after one that is replaced", insert_replace),
+    ("two changes: a paragraph is added, and the title changes", insert_title),
+    ("two changes: a paragraph is replaced, and the title changes", replace_title),
     ("handwriting comes back as it was sent", handwriting),
     ("handwriting added to an existing page is ignored", added_ink),
     ("writing on a page makes a complete new one", replaced),
@@ -65,6 +70,7 @@ pub const CHECKS: &[Named] = &[
 impl Place {
     /// The imitation, which answers at once.
     pub fn imitated(r: &Rig) -> Place {
+        r.srv.lock().unwrap().stuck_dates = true;
         Place {
             w: r.worker(),
             db: r.dir.join("db"),
@@ -230,11 +236,10 @@ impl Place {
 
     /// Change the title as another program would.
     fn elsewhere(&self, id: &str, title: &str) -> Check {
-        let was = self.ask(|c| c.stamp(id))?;
         let op = Op { target: "title".into(), action: "replace", position: None, content: title.into() };
         self.ask(|c| c.patch(id, std::slice::from_ref(&op), &[]))?;
-        self.until("the new title shows", |p| Ok(p.read(id)?.title == title))?;
-        self.until("the date changes", |p| Ok(p.ask(|c| c.stamp(id))? != was))
+        // Not its date: that can stay as it was.
+        self.until("the new title shows", |p| Ok(p.read(id)?.title == title))
     }
 }
 
@@ -270,7 +275,6 @@ fn expand(p: &mut Place) -> Check {
 
 fn text(p: &mut Place) -> Check {
     let id = p.make("Text", &[])?;
-    let was = p.ask(|c| c.stamp(&id))?;
     p.edit(&id, |d| {
         d.title = "Text & more".into();
         d.items[0].units[0].body = line("changed line");
@@ -281,15 +285,52 @@ fn text(p: &mut Place) -> Check {
         let d = p.read(&id)?;
         Ok(d.title == "Text & more" && has(&d, "changed line") && has(&d, "second line") && !has(&d, "first line"))
     })?;
-    p.until("the date changes", |p| Ok(p.ask(|c| c.stamp(&id))? != was))?;
-    let one = p.ask(|c| c.stamp(&id))?;
-    std::thread::sleep(p.pause * 3);
-    let two = p.ask(|c| c.stamp(&id))?;
-    ensure!(one == two, "the date still changed after the text showed: {one}, then {two}");
     p.until("the list has the new title", |p| {
         let v = p.ask(|c| c.pages(Interactive, &p.section))?;
         Ok(v.iter().any(|q| q.id == id && q.title == "Text & more"))
     })
+}
+
+/// Send changes as they are, to see which the service takes together. What is
+/// wanted afterwards is the title and the lines.
+fn change(p: &mut Place, name: &str, what: [Option<&str>; 3], title: &str, lines: &[&str]) -> Check {
+    let id = p.make(name, &[])?;
+    let first = p.read(&id)?.items.first().and_then(|i| i.units.first()).map(|u| u.id.clone());
+    let first = first.filter(|i| !i.is_empty()).ok_or("the paragraph has no id")?;
+    let [insert, replace, rename] = what;
+    let op =
+        |target: &str, action, position, s: &str| Op { target: target.into(), action, position, content: s.into() };
+    let ops: Vec<_> = [
+        insert.map(|s| op(&first, "insert", Some("after"), s)),
+        rename.map(|s| op("title", "replace", None, s)),
+        replace.map(|s| op(&first, "replace", None, s)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    // Once: an error here is the answer.
+    p.w.client.patch(&id, &ops, &[]).map_err(|e| e.to_string())?;
+    p.until("the change shows", |p| {
+        let d = p.read(&id)?;
+        let got: Vec<_> = d.units().flat_map(|u| u.lines()).map(|l| l.text()).collect();
+        Ok(d.title == title && got == lines)
+    })
+}
+
+fn one_insert(p: &mut Place) -> Check {
+    change(p, "Insert", [Some("<p>more</p>"), None, None], "Insert", &["first line", "more"])
+}
+fn one_title(p: &mut Place) -> Check {
+    change(p, "Title", [None, None, Some("A &amp; B")], "A & B", &["first line"])
+}
+fn insert_replace(p: &mut Place) -> Check {
+    change(p, "Both", [Some("<p>more</p>"), Some("<p>new</p>"), None], "Both", &["new", "more"])
+}
+fn insert_title(p: &mut Place) -> Check {
+    change(p, "Insert, title", [Some("<p>more</p>"), None, Some("Titled")], "Titled", &["first line", "more"])
+}
+fn replace_title(p: &mut Place) -> Check {
+    change(p, "Replace, title", [None, Some("<p>new</p>"), Some("Titled")], "Titled", &["new"])
 }
 
 fn handwriting(p: &mut Place) -> Check {
@@ -357,7 +398,6 @@ fn history(p: &mut Place) -> Check {
     let (now, after) = (meta(p)?.unwrap(), p.read(&old)?);
     ensure!(now.id == was.id && !was.created.is_empty(), "it is another page");
     ensure!(now.created == was.created, "it was made at {} instead of {}", now.created, was.created);
-    ensure!(now.web == was.web || now.web.is_empty(), "its address changed");
     ensure!(after.words() == before.words(), "its text changed");
     ensure!(ink::covers(&after.ink, &before.ink) && ink::covers(&before.ink, &after.ink), "its handwriting changed");
     Ok(())

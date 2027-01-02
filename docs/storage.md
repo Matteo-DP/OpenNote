@@ -71,12 +71,13 @@ story is in [onenote-sync.md](onenote-sync.md):
 | Column | Format | Meaning |
 |---|---|---|
 | `base` | page HTML with InkML after it, or a JSON page | what Microsoft last had |
+| `seen` | page HTML | what Microsoft had when last read, if `base` is not exactly that |
 | `local` | JSON page | edits that were not sent yet |
 | `pushed` | JSON page | what was sent and not yet confirmed |
 | `sent_over` | page HTML | Microsoft's copy just before an update |
 | `owned` | time | set if OpenNote wrote the whole page, so that it may replace it |
 | `supersedes` | page id | old version to keep for a while, or delete, once this one is verified |
-| `replaced_at` | time | date of that old version; it is touched only if this is still its date |
+| `replaced_at` | time | date of that old version; it is touched only if this is still its date and its content did not change |
 
 The page shown is the first of `local`, `pushed` and `base` that is filled in. For an OpenNote page these columns are empty and
 its content is in `records`; its rows in `nodes`, `pages` and `search` are derived from there.
@@ -93,7 +94,7 @@ itself. Signing out empties this table.
 | `day`, `at` | local day, and the time from which 30 days count |
 | `state` | 0 its title must be sent, 1 the title was sent, 2 settled, 3 a copy on its way to the "Replaced" section |
 | `stamp` | its date at Microsoft once settled; it is deleted only if this is still its date |
-| `doc` | how it was, to compare until it is settled |
+| `doc` | how it is there, compressed; it is deleted only if it is still like that |
 | `retry_at` | not before this time |
 
 ### `records`

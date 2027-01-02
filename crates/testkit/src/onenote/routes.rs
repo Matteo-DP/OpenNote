@@ -64,7 +64,7 @@ impl Server {
             ("POST", ["notebooks" | "sectionGroups", ..]) => self.make_node(at, body),
             ("GET", ["sections", section, "pages"]) => self.list(host, path, section, query),
             ("POST", ["sections", section, "pages"]) => self.make_page(host, section, body, fault),
-            ("GET", ["pages", id]) => self.date(id),
+            ("GET", ["pages", id]) => self.page(id),
             ("GET", ["pages", id, "content"]) => self.content(id, fault),
             ("PATCH", ["pages", id, "content"]) => self.update(host, id, body, fault),
             ("DELETE", ["pages", id]) => self.delete(id),
@@ -126,7 +126,7 @@ impl Server {
             .map(|(id, p)| {
                 json!({
                     "id": id, "title": html::parse(&p.0).title, "level": 0, "order": 0,
-                    "createdDateTime": "2026-01-02T03:04:05Z", "lastModifiedDateTime": p.1.to_string(),
+                    "createdDateTime": "2026-01-02T03:04:05Z", "lastModifiedDateTime": self.date(p.1),
                     "links": {"oneNoteWebUrl": {"href": format!("https://web/{id}")}}
                 })
             })
@@ -142,9 +142,9 @@ impl Server {
         }
     }
 
-    fn date(&self, id: &str) -> Answer {
+    fn page(&self, id: &str) -> Answer {
         let Some(p) = self.pages.get(id) else { return gone() };
-        ok(json!({"id": id, "lastModifiedDateTime": p.1.to_string()}))
+        ok(json!({"id": id, "lastModifiedDateTime": self.date(p.1)}))
     }
 
     fn content(&mut self, id: &str, fault: Option<Fault>) -> Answer {
