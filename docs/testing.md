@@ -75,7 +75,7 @@ and look at the difference:
     UPDATE_EXPECT=1 cargo test -p opennote-core --test flows
     UPDATE_EXPECT=1 cargo test -p opennote-server --test devices two_devices
 
-For another one, write a test that ends with `compare(…, expect_file!["…/docs/flows/name.md"], title, text)`, run it with
+For another one, write a test that ends with `compare(&recorder, "name", title, text)`, run it with
 `UPDATE_EXPECT=1`, and link to the file. Times are left out, and polling is one loop, so the files stay the same on every
 computer.
 

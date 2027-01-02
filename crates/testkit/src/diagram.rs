@@ -3,7 +3,6 @@ use crate::{
     tidy::tidy,
     trace::{Recorder, Step, Trace},
 };
-pub use expect_test::expect_file;
 
 pub trait Renderer {
     fn render(&self, t: &Trace) -> String;
@@ -119,10 +118,12 @@ fn for_docs(t: &Trace, text: &str) -> String {
     markdown(&t.title, text, &Mermaid::default().render(&t))
 }
 
-/// What was recorded so far must be the diagram in `file`. With
+/// What was recorded so far must be the diagram `docs/flows/{name}.md`. With
 /// `UPDATE_EXPECT=1` the file is written instead.
-pub fn compare(r: &Recorder, file: expect_test::ExpectFile, title: &str, text: &str) {
-    file.assert_eq(&for_docs(&Trace { title: title.into(), steps: r.steps() }, text));
+pub fn compare(r: &Recorder, name: &str, title: &str, text: &str) {
+    // In full: a path from here would be looked for in the outermost checkout.
+    let file = format!("{}/../../docs/flows/{name}.md", env!("CARGO_MANIFEST_DIR"));
+    expect_test::expect_file![file].assert_eq(&for_docs(&Trace { title: title.into(), steps: r.steps() }, text));
 }
 
 /// With times, and only the end of what is long: that is where it failed.

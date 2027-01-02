@@ -11,7 +11,7 @@ use opennote_core::{
 };
 use opennote_server::db::Db;
 use opennote_testkit::{
-    diagram::{compare, expect_file},
+    diagram::compare,
     fixture::{self, Folder},
     trace::{Recorder, Recording},
 };
@@ -531,7 +531,7 @@ fn two_devices_write_on_one_page() {
     }
     compare(
         &s.rec.recorder,
-        expect_file!["../../../docs/flows/two-devices.md"],
+        "two-devices",
         "Two devices write on the same page",
         "With our own server. Each device sends only its own changes and then asks for what is new since the last time. \
          In the application the second request waits at the server until there is news.",

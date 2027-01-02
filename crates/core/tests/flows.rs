@@ -1,11 +1,7 @@
 //! The diagrams in `docs/flows`. Each is made from what happens here, so it
 //! cannot fall behind the code. After a change that is meant:
 //! `UPDATE_EXPECT=1 cargo test -p opennote-core --test flows`.
-use opennote_testkit::{
-    diagram::{compare, expect_file},
-    fixture::*,
-    onenote::*,
-};
+use opennote_testkit::{diagram::compare, fixture::*, onenote::*};
 use std::sync::atomic::Ordering::Relaxed;
 
 fn says(r: &Rig, what: &str) {
@@ -36,7 +32,7 @@ fn a_text_edit() {
     assert_eq!(r.server_texts("p")[0], "changed");
     compare(
         &r.rec.recorder,
-        expect_file!["../../../docs/flows/text-edit.md"],
+        "text-edit",
         "A text edit",
         "Text is changed in place. OpenNote reads the page first, so that it sends only what differs, and afterwards, \
          to see that the change arrived.",
@@ -54,7 +50,7 @@ fn a_conflict() {
     says(&r, "both versions of the paragraph are on the page");
     compare(
         &r.rec.recorder,
-        expect_file!["../../../docs/flows/conflict.md"],
+        "conflict",
         "The same paragraph changed on both sides",
         "OpenNote reads the page right before it sends, and so sees what the other app did. Theirs stays, and ours is \
          added after it.",
@@ -69,7 +65,7 @@ fn handwriting() {
     says(&r, "page made1 stays for 30 days, with its history");
     compare(
         &r.rec.recorder,
-        expect_file!["../../../docs/flows/handwriting.md"],
+        "handwriting",
         "Handwriting",
         "OneNote takes handwriting only with a new page. Page 2 is that new page. Page 1 is the one before; only when \
          page 2 is complete, and nobody else changed page 1, does it get a title that says it was replaced.",
@@ -86,7 +82,7 @@ fn the_section_for_replaced_pages() {
     says(&r, "page made3 is the copy, in the section Replaced");
     compare(
         &r.rec.recorder,
-        expect_file!["../../../docs/flows/replaced-section.md"],
+        "replaced-section",
         "Handwriting, with replaced pages in a section of their own",
         "As [without that section](handwriting.md), but page 1 is then copied to the section “Replaced” as page 3. \
          Page 1 is deleted only when page 3 is complete.",
@@ -105,7 +101,7 @@ fn a_replaced_page_expires() {
     assert!(!r.all_ids().contains(&"made1".into()));
     compare(
         &r.rec.recorder,
-        expect_file!["../../../docs/flows/expiry.md"],
+        "expiry",
         "A replaced page after 30 days",
         "OpenNote reads the page once more, and deletes it only if it is still as OpenNote left it. If someone changed \
          it, it becomes an ordinary page again.",
