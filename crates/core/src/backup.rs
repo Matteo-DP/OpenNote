@@ -60,8 +60,15 @@ fn private(dir: &Path) -> Result<()> {
 /// One at a time, also between programs. Free again when it is dropped.
 fn alone(to: &Path) -> Result<File> {
     let f = File::create(to.join("lock"))?;
-    f.try_lock().map_err(|_| Error::Other("another backup is being made".into()))?;
-    Ok(f)
+    // A program that is just being started holds a copy of all open files for a
+    // moment, and so the lock of the backup before. Give that time to pass.
+    for _ in 0..20 {
+        if f.try_lock().is_ok() {
+            return Ok(f);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(Error::Other("another backup is being made".into()))
 }
 
 fn is_hash(name: &str) -> bool {
