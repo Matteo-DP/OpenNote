@@ -185,9 +185,7 @@ pub fn plan(base: &Doc, local: &Doc, fresh: &Doc) -> Vec<Op> {
     let mut inserts = vec![];
     let mut replaces = vec![];
     if local.title != base.title {
-        let mut content = String::new();
-        html::escape(&local.title, &mut content);
-        replaces.push(Op { target: "title".into(), action: "replace", position: None, content });
+        replaces.push(Op::title(&local.title));
     }
     let map = align(base, fresh, false);
     let empty = Item::default();
@@ -268,9 +266,26 @@ pub fn plan(base: &Doc, local: &Doc, fresh: &Doc) -> Vec<Op> {
             });
         }
     }
+    // The service refuses to add something beside a block that it replaces in
+    // the same update, so then the replacement brings that along.
+    inserts.retain(|i: &Op| {
+        let Some(r) = replaces.iter_mut().find(|r| r.target == i.target && i.action == "insert") else { return true };
+        match i.position {
+            Some("before") => r.content.insert_str(0, &i.content),
+            _ => r.content.push_str(&i.content),
+        }
+        false
+    });
     // Inserts first: they refer to ids that a replace may retire.
     inserts.extend(replaces);
     inserts
+}
+
+impl Op {
+    /// The service takes a title as plain text, unlike all other content.
+    pub fn title(t: &str) -> Op {
+        Op { target: "title".into(), action: "replace", position: None, content: t.into() }
+    }
 }
 
 fn render_all(us: &[&Unit]) -> String {
@@ -346,12 +361,18 @@ mod tests {
         assert_eq!(
             brief(&plan(&b, &l, &b)),
             [
-                "insert before a <p>zero</p>",
-                "insert after b <p>y</p>",
-                "replace - a <p>one</p>",
-                "replace - b <p>x</p>",
+                // Nothing is added beside a block that is replaced.
+                "replace - a <p>zero</p><p>one</p>",
+                "replace - b <p>x</p><p>y</p>",
             ]
         );
+    }
+
+    #[test]
+    fn titles_are_sent_as_plain_text() {
+        let b = page(&p("a", "1"));
+        let l = Doc { title: "A & B <c>".into(), ..b.clone() };
+        assert_eq!(brief(&plan(&b, &l, &b)), ["replace - title A & B <c>"]);
     }
 
     #[test]

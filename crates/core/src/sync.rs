@@ -732,6 +732,12 @@ impl Worker {
             .collect::<Result<Vec<_>>>()?;
         match self.client.patch(id, &ops, &files) {
             Ok(()) => self.store.mark_acked(id),
+            // Not the connection but this change, so others can go on. It may
+            // have arrived all the same: `confirm` finds out, and else sends it
+            // again. Not soon, as that may well fail again.
+            Err(Error::Offline(m)) if m.starts_with("500") => {
+                self.store.defer(id, 300, "Microsoft did not take this change; it is tried again every few minutes")
+            }
             // The request may have arrived; `confirm` finds out.
             Err(e @ Error::Offline(_)) => Err(e),
             Err(e) => {
@@ -889,10 +895,7 @@ impl Worker {
         }
         let title = k.name();
         if k.state == TO_NAME {
-            let mut content = String::new();
-            html::escape(&title, &mut content);
-            let op = merge::Op { target: "title".into(), action: "replace", position: None, content };
-            self.client.patch(&k.id, &[op], &[])?;
+            self.client.patch(&k.id, &[merge::Op::title(&title)], &[])?;
             // Not at once: the date can follow later than the title.
             return self.store.kept_state(&k.id, NAMED, self.sending.shows_up.min(10));
         }

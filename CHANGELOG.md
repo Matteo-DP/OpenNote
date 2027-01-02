@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Adding a paragraph next to one that you changed reaches OneNote again. Microsoft refused the two together, over and over.
+- Titles with `&`, `<` or `>` are sent as they are when you change them.
+- A change that Microsoft refuses says so, and no longer holds up other pages.
 - A OneNote page is read again before it is replaced or deleted. Microsoft's date of the last change can stay the same when a
   page changes, so a change from another device could be lost.
 - Opening a OneNote page checks for changes, even if its date is the same.

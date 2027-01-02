@@ -186,7 +186,11 @@ impl Server {
             // What it did not take changes nothing.
             ops.retain(|o| !o["content"].as_str().unwrap().contains("name:"));
         }
-        self.patch(id, ops.into());
+        let ops = ops.into();
+        if Self::refuses(&ops) {
+            return error(500, "Something failed");
+        }
+        self.patch(id, ops);
         (204, String::new())
     }
 

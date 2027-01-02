@@ -28,7 +28,8 @@ fn edits_reach_the_server_as_small_patches() {
     assert_eq!(r.w.store.pending_count().unwrap(), 0);
     let s = r.srv.lock().unwrap();
     assert_eq!(s.patches.len(), 1);
-    assert_eq!(s.patches[0].as_array().unwrap().len(), 3);
+    // The title, and the changed paragraph together with the one after it.
+    assert_eq!(s.patches[0].as_array().unwrap().len(), 2);
     assert!(s.pages["p"].0.contains("<table id=\"t\"><tr><td>x</td></tr></table>"));
 }
 
@@ -921,4 +922,22 @@ fn an_opened_page_is_read_again_even_if_its_date_did_not_change() {
         assert!(std::time::Instant::now() < end, "the change is not here");
         let _ = rx.recv_timeout(std::time::Duration::from_millis(50));
     }
+}
+
+#[test]
+fn a_change_that_is_refused_says_so_and_holds_up_no_other_page() {
+    let mut r = rig("refused", BODY);
+    let other = r.w.store.create_page("s", "Other").unwrap();
+    edit(&mut r.w.store, "p", |d| d.title = "Changed".into());
+    r.fault(On::Update, Fault::Status(500));
+    r.w.push_all().unwrap();
+    assert!(r.w.store.errors().unwrap().unwrap().contains("did not take this change"));
+    assert!(r.w.store.section_of(&other).unwrap().is_none(), "the other page was sent");
+    r.srv.lock().unwrap().faults.clear();
+    // It is sent again later, and nothing was lost.
+    r.sql("UPDATE pages SET retry_at=0,pushed_at=pushed_at-300");
+    r.sync();
+    r.sync();
+    assert_eq!((r.w.store.pending_count().unwrap(), r.w.store.errors().unwrap()), (0, None));
+    assert!(r.srv.lock().unwrap().pages["p"].0.contains("<title>Changed</title>"));
 }

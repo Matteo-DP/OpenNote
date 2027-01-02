@@ -467,3 +467,16 @@ fn a_replaced_page_with_pictures_is_copied_whole() {
     assert_eq!(opennote_core::html::parse(&html).attachments().len(), 9);
     assert!(!html.contains("on its way") && !r.all_ids().contains(&"made1".into()));
 }
+
+#[test]
+fn a_title_with_special_characters_is_kept_too() {
+    let mut r = rig("kept-title", BODY);
+    let id = r.w.store.create_page("s", "Q & A <1>").unwrap();
+    r.draw(&id, |i| i.push(stroke(100)));
+    r.sync();
+    write_on(&mut r, "made1", 2000);
+    assert!(title(&r, "made1").starts_with("Q & A <1> (replaced 20"), "{}", title(&r, "made1"));
+    days_pass(&r, KEPT_DAYS + 1);
+    refresh(&mut r);
+    assert_eq!(r.all_ids(), ["made2", "p"], "it was recognised, and deleted after its time");
+}

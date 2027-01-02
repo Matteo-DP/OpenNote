@@ -59,16 +59,28 @@ impl Server {
         }
         out + rest
     }
+    /// The service refuses an update that adds something beside a block and
+    /// replaces that block too.
+    pub fn refuses(ops: &serde_json::Value) -> bool {
+        let all = || ops.as_array().into_iter().flatten();
+        let to = |action: &'static str| all().filter(move |o| o["action"] == action).map(|o| &o["target"]);
+        to("insert").any(|t| to("replace").any(|r| r == t))
+    }
+
     pub fn patch(&mut self, id: &str, ops: serde_json::Value) {
         let mut h = self.pages[id].0.clone();
         for o in ops.as_array().unwrap() {
             let (t, action) = (o["target"].as_str().unwrap(), o["action"].as_str().unwrap());
-            let content = self.with_ids(o["content"].as_str().unwrap());
+            let content = o["content"].as_str().unwrap();
             if t == "title" {
                 let (a, b) = (h.find("<title>").unwrap() + 7, h.find("</title>").unwrap());
-                h.replace_range(a..b, &content);
+                // Titles are plain text, not HTML.
+                let mut text = String::new();
+                opennote_core::html::escape(content, &mut text);
+                h.replace_range(a..b, &text);
                 continue;
             }
+            let content = self.with_ids(content);
             if t == "body" {
                 let end = h.find("</body>").unwrap();
                 h.insert_str(end, &content);

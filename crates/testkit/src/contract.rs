@@ -54,7 +54,8 @@ pub const CHECKS: &[Named] = &[
     ("text and titles change in place", text),
     ("one change: a paragraph is added after another", one_insert),
     ("one change: a title with a special character", one_title),
-    ("two changes: a paragraph is added after one that is replaced", insert_replace),
+    ("one change: a paragraph is replaced by two", replace_more),
+    ("two changes: a paragraph is added after one that is replaced, which fails", insert_replace),
     ("two changes: a paragraph is added, and the title changes", insert_title),
     ("two changes: a paragraph is replaced, and the title changes", replace_title),
     ("handwriting comes back as it was sent", handwriting),
@@ -319,21 +320,31 @@ fn change(p: &mut Place, name: &str, what: [Option<&str>; 3], title: &str, lines
     .collect();
     // Once: an error here is the answer.
     p.w.client.patch(&id, &ops, &[]).map_err(|e| e.to_string())?;
-    p.until("the change shows", |p| {
+    let look = |p: &Place| -> Result<(String, Vec<String>), String> {
         let d = p.read(&id)?;
-        let got: Vec<_> = d.units().flat_map(|u| u.lines()).map(|l| l.text()).collect();
-        Ok(d.title == title && got == lines)
-    })
+        let got = d.units().flat_map(|u| u.lines()).map(|l| l.text()).collect();
+        Ok((d.title, got))
+    };
+    let shows = p.until("the change shows", |p| look(p).map(|g| g.0 == title && g.1 == lines));
+    shows.map_err(|e| format!("{e}; instead there is {:?}", look(p)))
 }
 
 fn one_insert(p: &mut Place) -> Check {
     change(p, "Insert", [Some("<p>more</p>"), None, None], "Insert", &["first line", "more"])
 }
 fn one_title(p: &mut Place) -> Check {
-    change(p, "Title", [None, None, Some("A &amp; B")], "A & B", &["first line"])
+    change(p, "Title", [None, None, Some("A & B < C")], "A & B < C", &["first line"])
 }
+fn replace_more(p: &mut Place) -> Check {
+    change(p, "More", [None, Some("<p>new</p><p>more</p>"), None], "More", &["new", "more"])
+}
+/// Why `merge::plan` puts both in one replacement.
 fn insert_replace(p: &mut Place) -> Check {
-    change(p, "Both", [Some("<p>more</p>"), Some("<p>new</p>"), None], "Both", &["new", "more"])
+    match change(p, "Both", [Some("<p>more</p>"), Some("<p>new</p>"), None], "Both", &["new", "more"]) {
+        Err(e) if e.contains("500") => Ok(()),
+        Err(e) => Err(e),
+        Ok(()) => Err("this is taken now: the plan could be simpler".into()),
+    }
 }
 fn insert_title(p: &mut Place) -> Check {
     change(p, "Insert, title", [Some("<p>more</p>"), None, Some("Titled")], "Titled", &["first line", "more"])
