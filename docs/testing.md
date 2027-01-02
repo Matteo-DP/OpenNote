@@ -7,6 +7,7 @@
 | HTML, InkML, merging, store, search, sign-in, token files, request budget | unit tests in `crates/core/src` |
 | Sync end to end: edits, conflicts, handwriting, pictures, failures, paging, sign-out, threads | `crates/core/tests/sync.rs`, against an imitation of the service (`crates/testkit`) |
 | Replaced pages: kept, renamed, copied, deleted after 30 days, and every way that can be cut off | `crates/core/tests/kept.rs` |
+| The diagrams in `docs/flows` | `crates/core/tests/flows.rs` |
 | What OpenNote relies on at Microsoft | `crates/core/tests/contract.rs` on the imitation, `live.rs` on the real service |
 | Records, places in a list, conflicts, own notebooks in the store | unit tests in `crates/core/src` |
 | Backups: thinning, damage, writing meanwhile, restoring after being cut off | unit tests in `crates/core/src/backup.rs` |
@@ -64,6 +65,19 @@ The parts know nothing of each other but the data between them:
 | `testkit/src/diagram.rs` | draws a `Trace`; another format is one more `Renderer` |
 
 Something else that makes requests needs `observers.add(recorder.between("Its name", "Whom it asks"))`.
+
+### Diagrams in the documentation
+
+`docs/flows` has diagrams of the most important flows. They are made by tests (`crates/core/tests/flows.rs`, and the last one
+of `devices.rs`), which fail when the code does something else than the file shows. If the change is meant, renew the files
+and look at the difference:
+
+    UPDATE_EXPECT=1 cargo test -p opennote-core --test flows
+    UPDATE_EXPECT=1 cargo test -p opennote-server --test devices two_devices
+
+For another one, write a test that ends with `compare(…, expect_file!["…/docs/flows/name.md"], title, text)`, run it with
+`UPDATE_EXPECT=1`, and link to the file. Times are left out, and polling is one loop, so the files stay the same on every
+computer.
 
 ## Tests on Microsoft's service
 

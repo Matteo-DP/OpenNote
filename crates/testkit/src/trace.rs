@@ -55,6 +55,9 @@ impl Recorder {
         self.add(Step::Note { who: who.into(), text: text.into() });
     }
 
+    pub fn steps(&self) -> Vec<Step> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
     /// What was recorded since the last time.
     pub fn take(&self) -> Vec<Step> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))

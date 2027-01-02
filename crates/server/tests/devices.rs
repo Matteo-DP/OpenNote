@@ -11,6 +11,7 @@ use opennote_core::{
 };
 use opennote_server::db::Db;
 use opennote_testkit::{
+    diagram::{compare, expect_file},
     fixture::{self, Folder},
     trace::{Recorder, Recording},
 };
@@ -509,4 +510,30 @@ fn a_new_folder_can_be_opened_twice_at_once() {
             }
         });
     }
+}
+
+/// The diagram in `docs/flows`. After a change that is meant:
+/// `UPDATE_EXPECT=1 cargo test -p opennote-server --test devices two_devices`.
+#[test]
+fn two_devices_write_on_one_page() {
+    let dir = Folder::new("flow");
+    let s = Server::start(dir.to_path_buf());
+    let (mut a, mut b, _, id) = pair(&s, "flow");
+    s.rec.recorder.take();
+    a.edit(&id, |d| d.ink.push(stroke(1)));
+    b.edit(&id, |d| d.ink.push(stroke(2)));
+    a.sync();
+    b.sync();
+    a.sync();
+    assert_eq!((a.page(&id).ink.len(), b.page(&id).ink.len()), (2, 2));
+    for who in ["Laptop", "Tablet"] {
+        s.rec.recorder.note(who, "has both strokes");
+    }
+    compare(
+        &s.rec.recorder,
+        expect_file!["../../../docs/flows/two-devices.md"],
+        "Two devices write on the same page",
+        "With our own server. Each device sends only its own changes and then asks for what is new since the last time. \
+         In the application the second request waits at the server until there is news.",
+    );
 }

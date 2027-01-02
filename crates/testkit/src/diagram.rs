@@ -1,8 +1,9 @@
 //! Shows a trace. Another format is one more `Renderer`.
 use crate::{
     tidy::tidy,
-    trace::{Step, Trace},
+    trace::{Recorder, Step, Trace},
 };
+pub use expect_test::expect_file;
 
 pub trait Renderer {
     fn render(&self, t: &Trace) -> String;
@@ -113,9 +114,15 @@ fn markdown(title: &str, text: &str, diagram: &str) -> String {
 }
 
 /// For `docs/flows`: the same on every run.
-pub fn for_docs(t: &Trace, text: &str) -> String {
+fn for_docs(t: &Trace, text: &str) -> String {
     let t = tidy(t, false);
     markdown(&t.title, text, &Mermaid::default().render(&t))
+}
+
+/// What was recorded so far must be the diagram in `file`. With
+/// `UPDATE_EXPECT=1` the file is written instead.
+pub fn compare(r: &Recorder, file: expect_test::ExpectFile, title: &str, text: &str) {
+    file.assert_eq(&for_docs(&Trace { title: title.into(), steps: r.steps() }, text));
 }
 
 /// With times, and only the end of what is long: that is where it failed.

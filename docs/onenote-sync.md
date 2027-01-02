@@ -40,6 +40,8 @@ An edit is stored within about 400 ms. Every 20 seconds at most, `sync-user` sen
 
 ### Update: text, tables, pictures between paragraphs
 
+As a diagram: [a text edit](flows/text-edit.md), and [a conflict](flows/conflict.md).
+
 1. Download the page as it is now.
 2. Compare three versions: `base` (what Microsoft had), `local` (ours) and the fresh one. Plan the fewest replacements and insertions.
 3. Store the page as `pushed` and the fresh copy as `sent_over`, then send a `PATCH`.
@@ -49,6 +51,8 @@ If a paragraph changed on both sides, both versions stay. Blocks that OpenNote d
 Paragraphs cannot be deleted through this interface, only emptied.
 
 ### Replacement: handwriting, moving or adding boxes
+
+As a diagram: [handwriting](flows/handwriting.md).
 
 The service takes ink only with a new page, so the page is written again:
 
@@ -78,6 +82,8 @@ For the same reason a page is read again when you open it, unless that was done 
 that are not opened are only noticed by their date.
 
 ### Replaced pages
+
+As a diagram: [after 30 days](flows/expiry.md), and [a section of their own](flows/replaced-section.md).
 
 OneNote's version history belongs to a page, so it lasts as long as the page does. The table `kept` therefore remembers one
 replaced page for each page and day. OpenNote's own versions cover the states in between.
