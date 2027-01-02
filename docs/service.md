@@ -27,8 +27,8 @@ day is given.
 | A page made with a `created` date gets that as its `lastModifiedDateTime` too | live, 2027-01-02 |
 | The web address of a page changes with its title | live, 2027-01-02 |
 | An update that adds something beside a block and replaces that block too gives error 500 (19999) and changes nothing. Each alone works, also together with a new title | live, 2027-01-02 |
-| A block can be replaced by several, which is what OpenNote does instead | assumed; checked by the live tests |
-| The title in an update is plain text; `&amp;` does not become `&` | the second part live, 2027-01-02; the first assumed |
+| A block can be replaced by several, which is what OpenNote does instead | live, 2027-01-02 |
+| The title in an update is plain text; `&amp;` does not become `&` | live, 2027-01-02 |
 | Older versions of a page are still there after its title was changed through the interface | live, 2026-12-31, by hand in OneNote |
 | Older versions cannot be read or listed through the interface | doc |
 | Pages deleted through the interface do not go to the recycle bin | reported by others; not tried |

@@ -38,7 +38,8 @@ fn nothing_private() {
     for what in ["GET /", "POST /", "PATCH /", "DELETE /", "(sign-in, refresh_token) -> 200", "new page: 3 strokes"] {
         assert!(log.contains(what), "{what} is not in\n{log}");
     }
-    let files: Vec<_> = std::fs::read_dir(dir.join("test-diagrams")).unwrap().map(|f| f.unwrap().path()).collect();
+    let files: Vec<_> =
+        std::fs::read_dir(dir.join("test-diagrams/contract")).unwrap().map(|f| f.unwrap().path()).collect();
     assert_eq!(files.len(), 2 * CHECKS.len(), "one diagram for each check, and its trace: {files:?}");
     let mut shown: Vec<_> = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
     shown.push(log);

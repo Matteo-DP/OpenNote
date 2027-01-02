@@ -145,10 +145,18 @@ impl Drop for Recording {
     }
 }
 
+/// One for each test program: the checks have the same names on the imitation
+/// and on the real service, and a run of one must not remove those of the other.
 fn folder() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let exe = exe.file_stem().unwrap_or_default().to_string_lossy();
+    let program = exe.rsplit_once('-').map_or(&*exe, |e| e.0); // without the hash
     let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
     let target = target.filter(|t| t.is_absolute());
-    target.unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../target").into()).join("test-diagrams")
+    target
+        .unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../target").into())
+        .join("test-diagrams")
+        .join(program)
 }
 
 /// The diagram, and next to it everything as it was. If it is not wanted, that

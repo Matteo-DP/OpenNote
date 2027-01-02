@@ -45,7 +45,7 @@ What it does was seen on the real service. Do not make it do what you only expec
 
 ## Diagrams of what happened
 
-A test that fails prints the path of a sequence diagram in `target/test-diagrams`: every request, what was answered, what
+A test that fails prints the path of a sequence diagram in `target/test-diagrams`, in a folder for each test program, such as `live`: every request, what was answered, what
 the sync waited for, and what the test did as another app. `OPENNOTE_DIAGRAMS=all` writes one for every test, also for
 those that pass:
 
