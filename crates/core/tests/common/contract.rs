@@ -113,19 +113,58 @@ impl Place {
     /// Send until nothing waits.
     fn send(&mut self) -> Check {
         let start = Instant::now();
+        let mut trouble = String::new();
         loop {
             match self.w.push_all() {
-                Ok(()) | Err(Error::Budget | Error::Offline(_)) => {}
+                Ok(()) => {}
+                Err(e @ (Error::Budget | Error::Offline(_))) => trouble = format!("; last trouble: {e}"),
                 Err(e) => return Err(e.to_string()),
             }
             let left = self.w.store.pending_count().map_err(|e| e.to_string())?;
             if left == 0 {
                 return Ok(());
             }
-            let why = self.w.store.errors().ok().flatten().unwrap_or("no reason given".into());
-            ensure!(start.elapsed() < self.patience, "{left} pages were not sent: {why}");
+            if start.elapsed() >= self.patience {
+                let why = self.w.store.errors().ok().flatten().map_or(String::new(), |e| format!("; {e}"));
+                return Err(format!("{left} pages were not sent{why}{trouble}{}", self.stuck()));
+            }
             std::thread::sleep(self.pause);
         }
+    }
+
+    /// All pages with something to send, also those that are put off.
+    fn waiting(&self) -> rusqlite::Result<Vec<String>> {
+        let c = rusqlite::Connection::open(&self.db)?;
+        let mut st = c.prepare("SELECT id FROM pages WHERE local IS NOT NULL OR pushed IS NOT NULL OR deleted=1")?;
+        st.query_map([], |r| r.get(0))?.collect()
+    }
+
+    /// What is known about pages that were not sent. Only for tests, whose
+    /// text is no secret.
+    fn stuck(&self) -> String {
+        let mut out = String::new();
+        for id in self.waiting().unwrap_or_default() {
+            out += &format!("\n       page {}: ", opennote_core::log::safe(&id));
+            if id.starts_with("local:") {
+                out += "was never made on the service";
+                continue;
+            }
+            match (self.page(&id), self.w.client.content(Interactive, &id)) {
+                (Ok(ours), Ok(h)) => {
+                    let got = html::parse(&h);
+                    out += &opennote_core::sync::compare(&ours, &got);
+                    if ours.words() != got.words() {
+                        out += &format!("\n       sent {:?}\n       got  {:?}", ours.words(), got.words());
+                    }
+                    for s in ours.ink.iter().filter(|s| !ink::covers(&got.ink, std::slice::from_ref(s))) {
+                        out += &format!("\n       sent {s:?}\n       got  {:?}", got.ink);
+                    }
+                }
+                (Err(e), _) => out += &e,
+                (_, Err(e)) => out += &e.to_string(),
+            }
+        }
+        out
     }
 
     fn edit(&mut self, id: &str, f: impl Fn(&mut Doc)) -> Check {

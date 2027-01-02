@@ -123,7 +123,7 @@ impl Server {
             self.tokens += 1;
             return match self.revoked {
                 true => (400, r#"{"error":"invalid_grant"}"#.into()),
-                false => (200, r#"{"access_token":"t","expires_in":3600}"#.into()),
+                false => (200, r#"{"access_token":"SECRET-access","expires_in":3600}"#.into()),
             };
         }
         if let Some(f) = self.fail_once.take().or(self.fail) {
@@ -306,7 +306,7 @@ impl Drop for Rig {
 pub fn rig(name: &str, body: &str) -> Rig {
     let dir = std::env::temp_dir().join(format!("opennote-test-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("token"), "refresh").unwrap();
+    std::fs::write(dir.join("token"), "SECRET-refresh").unwrap();
     let srv = Arc::new(Mutex::new(Server::default()));
     srv.lock().unwrap().pages.insert(
         "p".into(),
@@ -354,7 +354,7 @@ pub fn rig(name: &str, body: &str) -> Rig {
         }
     });
     let store = Store::open(&dir.join("db")).unwrap();
-    let client = Client::with_urls("id", Tokens::file_only(dir.clone()), &format!("{url}/v1.0"), &url);
+    let client = Client::with_urls("SECRET-client", Tokens::file_only(dir.clone()), &format!("{url}/v1.0"), &url);
     let w = Worker {
         client: Arc::new(client),
         store,

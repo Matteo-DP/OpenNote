@@ -23,6 +23,8 @@ pub mod html;
 pub mod ink;
 #[cfg(feature = "desktop")]
 pub mod live;
+#[cfg(feature = "desktop")]
+pub mod log;
 pub mod merge;
 pub mod onenote;
 pub mod order;

@@ -33,6 +33,7 @@ jobs:
         env:
           CLIENT_ID: ${{ secrets.LIVE_CLIENT_ID }}
           TOKEN: ${{ secrets.LIVE_TOKEN }}
+          OPENNOTE_LOG: info
         run: |
           umask 077
           export OPENNOTE_LIVE_DIR="$RUNNER_TEMP/live-account"

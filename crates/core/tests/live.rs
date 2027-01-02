@@ -81,8 +81,10 @@ fn the_service_does_what_opennote_relies_on() {
         patience: Duration::from_secs(300),
     };
     clean(&p); // of a run that was cut off
+    let only = std::env::var("OPENNOTE_LIVE_ONLY").unwrap_or_default();
     let mut failed = 0;
-    for (name, check) in CHECKS {
+    for (name, check) in CHECKS.iter().filter(|c| c.0.contains(&only)) {
+        println!("...  {name}");
         let start = Instant::now();
         let r = check(&mut p);
         failed += r.is_err() as u32;
@@ -90,6 +92,9 @@ fn the_service_does_what_opennote_relies_on() {
         println!("{word} {name} ({} s){why}", start.elapsed().as_secs());
     }
     clean(&p);
+    if failed > 0 && !opennote_core::log::on(opennote_core::log::Level::Info) {
+        println!("For more, run this again with OPENNOTE_LOG=info, or debug for every request");
+    }
     println!("{} requests in the last hour", p.w.client.requests());
     drop(p);
     let _ = std::fs::remove_dir_all(tmp);

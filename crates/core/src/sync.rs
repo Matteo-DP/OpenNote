@@ -1,6 +1,7 @@
 //! Sync engine. Two worker threads share one client and one request budget:
 //! one serves the user (open, send, images), one keeps the store up to date.
 pub use crate::event::{Event, Notify};
+use crate::log::{self, Level};
 use crate::{
     Error, Result,
     auth::Tokens,
@@ -184,6 +185,25 @@ struct Filling {
 
 pub fn cache_path(dir: &Path, url: &str) -> PathBuf {
     dir.join(Sha256::digest(url).iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+/// How a page that came back differs from what was sent, without its text.
+pub fn compare(sent: &Doc, got: &Doc) -> String {
+    let (a, b) = (sent.words(), got.words());
+    let lost = sent.ink.iter().filter(|s| !ink::covers(&got.ink, std::slice::from_ref(s))).count();
+    let mut v = vec![];
+    if lost > 0 || sent.ink.len() > got.ink.len() {
+        v.push(format!("{} strokes came back of {}, and {lost} are not recognised", got.ink.len(), sent.ink.len()));
+    }
+    if a != b {
+        let at = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+        v.push(format!("{} words came back of {}, and number {} differs", b.len(), a.len(), at + 1));
+    }
+    let (a, b) = (sent.attachments().len(), got.attachments().len());
+    if a != b {
+        v.push(format!("{b} files and pictures came back of {a}"));
+    }
+    if v.is_empty() { "nothing differs".into() } else { v.join("; ") }
 }
 
 impl Worker {
@@ -385,6 +405,10 @@ impl Worker {
             }
         }
         let html = html::render_page_from(d, created, &|k| !now[k]);
+        log::write(Level::Info, || {
+            let (words, n) = (d.words().len(), now.iter().filter(|n| **n).count());
+            format!("new page: {} strokes, {words} words, {n} of {} files and pictures", ink.len(), now.len())
+        });
         let send = files.iter().zip(&now).filter(|f| *f.1);
         let send = send.map(|f| Ok(std::fs::read(self.download(f.0.0)?)?)).collect::<Result<Vec<_>>>()?;
         self.client.create(section, &html, &ink, &send)
@@ -546,6 +570,7 @@ impl Worker {
             let id = p.id.clone();
             match self.push(p) {
                 Err(Error::Http(code, m)) => {
+                    log::write(Level::Error, || format!("page {id} waits after error {code}: {m}"));
                     self.store.unmark_pushed(&id)?;
                     // A page that is too large will not shrink by itself.
                     self.store.defer(&id, if code == 413 { 3600 } else { 300 }, &m)?;
@@ -854,6 +879,7 @@ impl Worker {
         let (stamp, html) = match read {
             // A page that was just created may not be readable yet.
             Err(Error::Http(404, _)) if p.acked && now() - p.pushed_at < 120 => {
+                log::write(Level::Info, || format!("page {} cannot be read yet", p.id));
                 return self.store.defer(&p.id, 5, "");
             }
             r => r?,
@@ -876,6 +902,7 @@ impl Worker {
                 || got.words() != sent.words()
                 || got.attachments().len() != sent.attachments().len()
             {
+                log::write(Level::Info, || format!("page {} after {age} s: {}", p.id, compare(sent, &got)));
                 return if age < 300 {
                     self.store.defer(&p.id, (age / 2).clamp(3, 60), "")
                 } else {
@@ -903,6 +930,10 @@ impl Worker {
         } else if landed && !p.owned.is_empty() {
             self.store.set_owned(&p.id, &stamp)?;
         }
+        log::write(Level::Info, || {
+            let what = if landed { "complete" } else { "the change does not show yet" };
+            format!("page {} after {age} s: {what}, date {stamp}", p.id)
+        });
         if landed || (p.acked && age > 600) {
             self.store.settle(&p.id, &html)?;
             self.store.sweep_files(Duration::from_secs(3600))?;

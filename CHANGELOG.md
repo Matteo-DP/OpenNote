@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `OPENNOTE_LOG=error`, `info` or `debug` shows what the sync with OneNote does, without tokens, ids or text from notes.
 - A OneNote page that is replaced, as every change to handwriting does, is no longer lost with its version history. The first
   of each day stays in OneNote for 30 days. **File › OneNote pages…** shows these pages, in grey, or has them copied to a
   section named "Replaced".

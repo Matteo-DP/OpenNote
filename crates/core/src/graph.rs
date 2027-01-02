@@ -3,6 +3,7 @@ use crate::{
     Error, Result,
     auth::{self, Tokens},
     ink::{self, Stroke},
+    log::{self, Level},
     merge::Op,
     store::{Node, NodeKind, PageMeta},
 };
@@ -153,6 +154,18 @@ fn multipart(parts: &[(String, &str, &[u8])]) -> (String, Vec<u8>) {
     (format!("multipart/form-data; boundary={b}"), s)
 }
 
+/// What the service says went wrong, never empty, and its code for that.
+fn reason(body: &str) -> (String, String) {
+    let v = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
+    let text = |k: &str| v["error"][k].as_str().unwrap_or("").to_string();
+    let msg = match (text("message"), body.trim()) {
+        (m, _) if !m.is_empty() => m,
+        (_, "") => "no reason given by Microsoft".into(),
+        (_, b) => b.chars().take(200).collect(),
+    };
+    (msg, text("code"))
+}
+
 type Response = ureq::http::Response<ureq::Body>;
 
 impl Client {
@@ -210,11 +223,16 @@ impl Client {
             .send_form(f)
             .map_err(|e| Error::Offline(e.to_string()))?;
         let status = r.status().as_u16();
+        // Nothing of what is sent or answered here, apart from the kind of error.
+        log::write(Level::Debug, || format!("POST (sign-in, {}) -> {status}", form[0].1));
         let body = r.body_mut().read_to_string().map_err(|e| Error::Offline(e.to_string()))?;
         if status >= 500 || status == 429 {
             return Err(Error::Offline(format!("sign-in service returned {status}")));
         }
         let r: Reply = serde_json::from_str(&body)?;
+        if let Some(e) = &r.error {
+            log::write(Level::Error, || format!("sign-in refused: {e}"));
+        }
         match (r.access_token, r.error.as_deref()) {
             (Some(a), _) => {
                 t.access = a;
@@ -267,12 +285,14 @@ impl Client {
     fn call(
         &self,
         p: Priority,
+        method: &str,
         url: &str,
         send: impl Fn(&ureq::Agent, &str) -> std::result::Result<Response, ureq::Error>,
     ) -> Result<Response> {
         if !self.trusted(url) {
             return Err(Error::Other("refusing to send credentials to another host".into()));
         }
+        let path = url.strip_prefix(self.base.trim_end_matches("/v1.0")).unwrap_or("");
         let mut refreshed = false;
         loop {
             loop {
@@ -286,11 +306,34 @@ impl Client {
                         drop(b);
                         std::thread::sleep(d);
                     }
-                    Some(_) => return Err(Error::Budget),
+                    Some(d) => {
+                        let why = if b.paused_until.is_some_and(|t| t > Instant::now()) {
+                            "Microsoft asked for a pause"
+                        } else {
+                            "our own limit on requests"
+                        };
+                        log::write(Level::Info, || {
+                            format!(
+                                "{method} {path} not sent: {why}, {} s left, {} requests this hour",
+                                d.as_secs(),
+                                b.sent.len()
+                            )
+                        });
+                        return Err(Error::Budget);
+                    }
                 }
             }
             let auth = self.bearer()?;
-            let mut r = send(&self.http, &auth).map_err(|e| Error::Offline(e.to_string()))?;
+            let start = Instant::now();
+            let mut r = send(&self.http, &auth).map_err(|e| {
+                log::write(Level::Error, || format!("{method} {path} -> no answer: {e}"));
+                Error::Offline(e.to_string())
+            })?;
+            log::write(Level::Debug, || {
+                let head = |n: &str| r.headers().get(n).and_then(|h| h.to_str().ok()).unwrap_or("-").to_string();
+                let (size, took) = (head("content-length"), start.elapsed().as_secs_f32());
+                format!("{method} {path} -> {} in {took:.2} s, {size} bytes", r.status().as_u16())
+            });
             match r.status().as_u16() {
                 200..=299 => {
                     self.budget.lock().unwrap().backoff = 0;
@@ -307,14 +350,19 @@ impl Client {
                     let secs = hint.unwrap_or(15 << b.backoff.min(5));
                     b.backoff += 1;
                     b.paused_until = Some(Instant::now() + Duration::from_secs(secs.min(3600)));
+                    let n = b.sent.len();
+                    drop(b);
+                    let status = r.status().as_u16();
+                    let (_, code) = reason(&r.body_mut().read_to_string().unwrap_or_default());
+                    log::write(Level::Error, || {
+                        format!("{method} {path} -> {status} {code}: pause of {secs} s, after {n} requests this hour")
+                    });
                     return Err(Error::Budget);
                 }
                 s => {
                     let body = r.body_mut().read_to_string().unwrap_or_default();
-                    let msg = serde_json::from_str::<serde_json::Value>(&body)
-                        .ok()
-                        .and_then(|v| v["error"]["message"].as_str().map(String::from))
-                        .unwrap_or_else(|| body.chars().take(200).collect());
+                    let (msg, code) = reason(&body);
+                    log::write(Level::Error, || format!("{method} {path} -> {s} {code}: {msg}"));
                     return Err(if s >= 500 { Error::Offline(format!("{s} {msg}")) } else { Error::Http(s, msg) });
                 }
             }
@@ -322,7 +370,7 @@ impl Client {
     }
 
     fn text(&self, p: Priority, url: &str) -> Result<String> {
-        let mut r = self.call(p, url, |h, a| h.get(url).header("Authorization", a).call())?;
+        let mut r = self.call(p, "GET", url, |h, a| h.get(url).header("Authorization", a).call())?;
         r.body_mut().with_config().limit(64 << 20).read_to_string().map_err(|e| Error::Offline(e.to_string()))
     }
 
@@ -428,7 +476,7 @@ impl Client {
         // Only the beta endpoint is known to return handwriting.
         let url =
             format!("{}/content?includeIDs=true&includeinkML=true", self.page_url(id).replacen("/v1.0/", "/beta/", 1));
-        let mut r = self.call(p, &url, |h, a| h.get(&url).header("Authorization", a).call())?;
+        let mut r = self.call(p, "GET", &url, |h, a| h.get(&url).header("Authorization", a).call())?;
         let kind = r.headers().get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("").to_string();
         let body =
             r.body_mut().with_config().limit(128 << 20).read_to_string().map_err(|e| Error::Offline(e.to_string()))?;
@@ -445,7 +493,7 @@ impl Client {
         };
         let url = format!("{}/me/onenote/{path}", self.base);
         let body = serde_json::json!({ "displayName": name }).to_string();
-        let mut r = self.call(Priority::Interactive, &url, |h, a| {
+        let mut r = self.call(Priority::Interactive, "POST", &url, |h, a| {
             h.post(&url).header("Authorization", a).header("Content-Type", "application/json").send(&body)
         })?;
         let c: Container =
@@ -473,12 +521,12 @@ impl Client {
             let mut parts = vec![("Commands".to_string(), "application/json", body.as_bytes())];
             parts.extend(files.iter().map(|(n, f)| (n.clone(), media_type(f), f.as_slice())));
             let (kind, body) = multipart(&parts);
-            self.call(Priority::Interactive, &url, |h, a| {
+            self.call(Priority::Interactive, "PATCH", &url, |h, a| {
                 h.patch(&url).header("Authorization", a).header("Content-Type", &kind).send(&body[..])
             })?;
             return Ok(());
         }
-        self.call(Priority::Interactive, &url, |h, a| {
+        self.call(Priority::Interactive, "PATCH", &url, |h, a| {
             h.patch(&url).header("Authorization", a).header("Content-Type", "application/json").send(&body)
         })?;
         Ok(())
@@ -487,7 +535,7 @@ impl Client {
     pub fn create(&self, section: &str, html: &str, strokes: &[Stroke], files: &[Vec<u8>]) -> Result<(String, String)> {
         let url = format!("{}/me/onenote/sections/{}/pages", self.base, auth::encode(section));
         let mut r = if strokes.is_empty() && files.is_empty() {
-            self.call(Priority::Interactive, &url, |h, a| {
+            self.call(Priority::Interactive, "POST", &url, |h, a| {
                 h.post(&url).header("Authorization", a).header("Content-Type", "text/html").send(html)
             })?
         } else {
@@ -499,7 +547,7 @@ impl Client {
             }
             parts.extend(files.iter().enumerate().map(|(i, f)| (format!("part{i}"), media_type(f), f.as_slice())));
             let (kind, body) = multipart(&parts);
-            self.call(Priority::Interactive, &url, |h, a| {
+            self.call(Priority::Interactive, "POST", &url, |h, a| {
                 h.post(&url).header("Authorization", a).header("Content-Type", &kind).send(&body[..])
             })
             // The service answers ink it dislikes with a plain 500.
@@ -527,7 +575,7 @@ impl Client {
             ),
             ("presentation-onenote-inkml".into(), "application/inkml+xml", ink::render(strokes).as_bytes()),
         ]);
-        self.call(Priority::Interactive, &url, |h, a| {
+        self.call(Priority::Interactive, "PATCH", &url, |h, a| {
             h.patch(&url).header("Authorization", a).header("Content-Type", &kind).send(&body[..])
         })?;
         Ok(())
@@ -535,14 +583,15 @@ impl Client {
 
     pub fn delete(&self, p: Priority, id: &str) -> Result<()> {
         let url = self.page_url(id);
-        match self.call(p, &url, |h, a| h.delete(&url).header("Authorization", a).call()) {
+        match self.call(p, "DELETE", &url, |h, a| h.delete(&url).header("Authorization", a).call()) {
             Ok(_) | Err(Error::Http(404, _)) => Ok(()),
             Err(e) => Err(e),
         }
     }
 
     pub fn resource(&self, url: &str) -> Result<Vec<u8>> {
-        let mut r = self.call(Priority::Interactive, url, |h, a| h.get(url).header("Authorization", a).call())?;
+        let mut r =
+            self.call(Priority::Interactive, "GET", url, |h, a| h.get(url).header("Authorization", a).call())?;
         r.body_mut().with_config().limit(200 << 20).read_to_vec().map_err(|e| Error::Offline(e.to_string()))
     }
 }
